@@ -1,0 +1,43 @@
+From: LinkedIn Job Alerts <jobalerts-noreply@linkedin.com>
+To: sam@example.com
+Subject: "backend engineer": Emailco and 8 more new jobs
+Date: Sat, 12 Dec 2026 07:30:00 +0000
+Message-ID: <alert-eml-1@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="BOUNDARY"
+
+--BOUNDARY
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Your job alert for backend engineer in London
+--------------------------------------------------
+
+Principal Backend Engineer
+Emailco
+London, England, United Kingdom (Hybrid)
+£110K/yr - £130K/yr
+View job: https://www.linkedin.com/comm/jobs/view/2000000001?trackingId=eml1
+
+--------------------------------------------------
+
+Senior .NET Developer
+Examplecorp
+London, England, United Kingdom
+£80K/yr - £95K/yr
+View job: https://www.linkedin.com/comm/jobs/view/1000000001?trackingId=eml2
+
+--------------------------------------------------
+
+Software Engineer, AI
+Modelworks
+Remote, United Kingdom
+View job: https://www.linkedin.com/comm/jobs/view/2000000003?trackingId=eml3
+
+--------------------------------------------------
+--BOUNDARY
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<html><body><p>HTML copy of the alert, ignored when text/plain exists.</p></body></html>
+--BOUNDARY--

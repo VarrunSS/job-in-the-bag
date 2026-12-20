@@ -1,0 +1,29 @@
+# Privacy
+
+## What is stored, and where
+Everything personal lives in your profile folder: `$JOBINTHEBAG_HOME`, or `~/.jobinthebag` by default.
+
+| File | Holds |
+|---|---|
+| `profile.toml` | Your search settings |
+| `tracks/` | Your resumes, one per track, and your DOCX templates |
+| `facts.toml`, `bullets.toml` | Your facts ledger and approved bullets |
+| `jobinthebag.db` | Jobs, scores, run history, your application outcomes |
+| `cache/jd/` | Saved job descriptions |
+| `work/`, `out/` | Tailoring plans and critiques, finished resumes, the dashboard |
+| `inbox/` | Alert emails saved for parsing (moved to `inbox/done/` after parsing) |
+
+Delete the folder to remove everything.
+
+## What leaves your machine
+- **Requests to public job board APIs** (Greenhouse, Lever, Ashby): the boards you list, and, for jobs from alert emails, boards guessed from the company's name. Each one carries only a board name.
+- **Requests for public job pages.** The `browser` step (on by default) opens them in the Claude app's browser pane, signed out of LinkedIn. The `linkedin` step (off by default) requests them directly. The sites see your IP address and which job was opened, as with any visit. Set `[jd] chain = ["boards"]` to turn both off.
+- **A connection to your own mail server, only in `imap` mode.** The engine logs in over TLS with an app password it reads from an environment variable (never from a file), opens one folder read-only, and reads the alert emails from the senders you list. It parses them in memory and writes nothing to disk; no model sees them.
+- **Whatever Claude processes during a run:** your resume text, the job descriptions and the alert emails it saves. This follows your Claude account's data settings.
+
+JobInTheBag has no telemetry, no analytics and no server of its own.
+
+## For contributors
+`tools/pii_scan.py` runs in CI and should run before each commit. It reads text files and Word files (not images or PDFs) and checks two things:
+- **Generic patterns:** emails outside example domains, Google file IDs, personal Windows paths and phone numbers.
+- **Your private denylist,** at `~/.jobinthebag/denylist.txt`. It is never committed.

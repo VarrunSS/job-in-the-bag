@@ -1,0 +1,59 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "bbbb2222-0000-4000-8000-000000000001",
+      "title": "Founding Engineer",
+      "department": "Engineering",
+      "team": "Product",
+      "employmentType": "FullTime",
+      "location": "London, UK",
+      "shouldDisplayCompensationOnJobPostings": true,
+      "publishedAt": "2026-12-09T09:30:00.000+00:00",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "Hybrid",
+      "jobUrl": "https://jobs.ashbyhq.com/demo-labs/bbbb2222-0000-4000-8000-000000000001",
+      "applyUrl": "https://jobs.ashbyhq.com/demo-labs/bbbb2222-0000-4000-8000-000000000001/application",
+      "descriptionHtml": "<h2>About us</h2><p>Demo Labs builds AI tools.</p><ul><li>Own the stack</li><li>Talk to customers</li></ul>",
+      "descriptionPlain": "ABOUT US\n\nDemo Labs builds AI tools.\n\n- Own the stack\n- Talk to customers",
+      "compensation": {
+        "compensationTierSummary": "£90K - £120K • Offers Equity",
+        "scrapeableCompensationSalarySummary": "£90K - £120K",
+        "compensationTiers": [],
+        "summaryComponents": [
+          {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "GBP", "minValue": 90000, "maxValue": 120000},
+          {"compensationType": "EquityPercentage", "interval": "NONE", "currencyCode": null, "minValue": 0.1, "maxValue": 0.5}
+        ]
+      }
+    },
+    {
+      "id": "bbbb2222-0000-4000-8000-000000000002",
+      "title": "Remote Backend Engineer",
+      "location": "Remote",
+      "publishedAt": "2026-12-10T14:00:00.000+00:00",
+      "isListed": true,
+      "isRemote": true,
+      "jobUrl": "https://jobs.ashbyhq.com/demo-labs/bbbb2222-0000-4000-8000-000000000002",
+      "descriptionHtml": "<p>Build APIs.</p>"
+    },
+    {
+      "id": "bbbb2222-0000-4000-8000-000000000003",
+      "title": "Unlisted Role",
+      "location": "London",
+      "publishedAt": "2026-12-10T14:00:00.000+00:00",
+      "isListed": false,
+      "jobUrl": "https://jobs.ashbyhq.com/demo-labs/bbbb2222-0000-4000-8000-000000000003",
+      "descriptionHtml": "<p>Hidden.</p>"
+    },
+    {
+      "id": "bbbb2222-0000-4000-8000-000000000004",
+      "title": "Old Ashby Role",
+      "location": "London",
+      "publishedAt": "2026-08-01T09:00:00.000+00:00",
+      "isListed": true,
+      "jobUrl": "https://jobs.ashbyhq.com/demo-labs/bbbb2222-0000-4000-8000-000000000004",
+      "descriptionHtml": "<p>Old.</p>"
+    }
+  ]
+}

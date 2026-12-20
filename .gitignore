@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.ruff_cache/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+
+# Personal data never belongs in this repo. The profile folder lives outside it (~/.jobinthebag).
+profile.toml
+*.db
+jobinthebag-home/
+inbox/
+cache/
+work/
+# ...except the fictional example profile
+!examples/**/profile.toml

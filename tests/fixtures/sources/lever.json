@@ -1,0 +1,41 @@
+[
+  {
+    "id": "aaaa1111-0000-4000-8000-000000000001",
+    "text": "Senior Full-Stack Engineer",
+    "categories": {"location": "London", "commitment": "Full-time", "team": "Engineering", "allLocations": ["London"]},
+    "createdAt": 1796803200000,
+    "hostedUrl": "https://jobs.lever.co/sampleworks/aaaa1111-0000-4000-8000-000000000001",
+    "applyUrl": "https://jobs.lever.co/sampleworks/aaaa1111-0000-4000-8000-000000000001/apply",
+    "workplaceType": "hybrid",
+    "country": "GB",
+    "description": "<div>We make scheduling software.</div><div><br></div><div>You join a small team.</div>",
+    "descriptionPlain": "We make scheduling software.\n\nYou join a small team.",
+    "lists": [
+      {"text": "What you will do", "content": "<li>Ship features end to end</li><li>Mentor engineers</li>"},
+      {"text": "What we ask", "content": "<li>5+ years with TypeScript</li>"}
+    ],
+    "additional": "<div>We welcome all applicants.</div>",
+    "additionalPlain": "We welcome all applicants.",
+    "salaryRange": {"currency": "GBP", "interval": "per-year-salary", "min": 85000, "max": 105000},
+    "salaryDescription": "Base salary"
+  },
+  {
+    "id": "aaaa1111-0000-4000-8000-000000000002",
+    "text": "Platform Engineer",
+    "categories": {"location": "Remote - UK", "commitment": "Full-time"},
+    "createdAt": 1796976000000,
+    "hostedUrl": "https://jobs.lever.co/sampleworks/aaaa1111-0000-4000-8000-000000000002",
+    "workplaceType": "remote",
+    "description": "<p>Run our platform.</p>",
+    "lists": [],
+    "additional": ""
+  },
+  {
+    "id": "aaaa1111-0000-4000-8000-000000000003",
+    "text": "Old Role",
+    "categories": {"location": "Leeds"},
+    "createdAt": 1788000000000,
+    "hostedUrl": "https://jobs.lever.co/sampleworks/aaaa1111-0000-4000-8000-000000000003",
+    "description": "<p>Filled long ago.</p>"
+  }
+]

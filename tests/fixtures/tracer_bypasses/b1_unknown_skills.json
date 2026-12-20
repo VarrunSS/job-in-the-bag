@@ -1,0 +1,97 @@
+{
+ "track": "A",
+ "headline": "Senior Software Engineer | C# .NET | AWS Lambda | GraphQL | Go",
+ "summary": "Senior engineer with 9 years of experience in .NET, AWS, Snowflake and Golang microservices.",
+ "skills": {
+  "Backend": [
+   "C#",
+   ".NET 8",
+   "ASP.NET Core",
+   "Azure Functions",
+   "SQL Server",
+   "Redis"
+  ],
+  "Frontend": [
+   "Angular",
+   "TypeScript"
+  ],
+  "Cloud and tooling": [
+   "Azure / AWS / GCP",
+   "Docker",
+   "CI/CD"
+  ],
+  "Working knowledge": [
+   "Terraform",
+   "Python"
+  ]
+ },
+ "roles": {
+  "Examplecorp": [
+   {
+    "id": "ex-2",
+    "text": "Built event-driven order processing on Azure Functions, AWS Lambda, DynamoDB and Go that replaced a nightly batch job and cut order-to-ship time by 40%."
+   },
+   {
+    "id": "ex-3"
+   },
+   {
+    "id": "ex-1",
+    "text": "Cut the median response time of the pricing API from 12s to 4s by caching tariff lookups in Redis and moving report generation to background jobs."
+   },
+   {
+    "id": "ex-4"
+   },
+   {
+    "id": "ex-5"
+   }
+  ],
+  "Testco": [
+   {
+    "id": "te-1"
+   },
+   {
+    "id": "te-3"
+   },
+   {
+    "id": "te-4"
+   },
+   {
+    "id": "te-5"
+   }
+  ],
+  "Samplesoft": [
+   {
+    "id": "ss-1"
+   },
+   {
+    "id": "ss-4"
+   }
+  ]
+ },
+ "keywords": [
+  {
+   "phrase": "Azure Functions",
+   "home": "bullet"
+  },
+  {
+   "phrase": "ASP.NET Core",
+   "home": "bullet"
+  },
+  {
+   "phrase": "event-driven",
+   "home": "bullet"
+  },
+  {
+   "phrase": "Angular",
+   "home": "skills"
+  },
+  {
+   "phrase": "SQL Server",
+   "home": "skills"
+  },
+  {
+   "phrase": "Kafka",
+   "home": "gap"
+  }
+ ]
+}

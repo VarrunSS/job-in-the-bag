@@ -1,0 +1,83 @@
+{
+  "track": "A",
+  "headline": "Senior Software Engineer — C# .NET 8 | Azure Functions",
+  "summary": "Passionate, results-driven engineer with 15 years of experience and deep Terraform skills.",
+  "skills": {
+    "Backend": [
+      "C#",
+      ".NET 8",
+      "Kafka"
+    ],
+    "Frontend": [
+      "Angular",
+      "TypeScript"
+    ],
+    "Cloud and tooling": [
+      "Azure",
+      "Docker",
+      "CI/CD"
+    ],
+    "Working knowledge": [
+      "Terraform",
+      "Python"
+    ]
+  },
+  "roles": {
+    "Examplecorp": [
+      {
+        "id": "ex-2"
+      },
+      {
+        "id": "te-2"
+      },
+      {
+        "id": "ex-1",
+        "text": "Cut the pricing API's response time by 60% by caching tariff lookups in Redis."
+      },
+      {
+        "id": "ex-3",
+        "text": "Ran Kubernetes clusters for the order services and used RabbitMQ for the event flow."
+      }
+    ],
+    "Testco": [
+      {
+        "id": "te-1"
+      },
+      {
+        "id": "te-3"
+      },
+      {
+        "id": "te-4"
+      },
+      {
+        "id": "te-5"
+      }
+    ],
+    "Samplesoft": [
+      {
+        "id": "ss-1"
+      },
+      {
+        "id": "ss-4"
+      }
+    ]
+  },
+  "tech_stack": {
+    "Examplecorp": [
+      "C#",
+      "Kubernetes",
+      "RabbitMQ",
+      "GitHub 2x"
+    ]
+  },
+  "keywords": [
+    {
+      "phrase": "Azure Functions",
+      "home": "bullet"
+    },
+    {
+      "phrase": "Kafka",
+      "home": "bullet"
+    }
+  ]
+}

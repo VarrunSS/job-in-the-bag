@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "jobinthebag",
+  "description": "JobInTheBag: a local-first job search pipeline for Claude Code.",
+  "owner": {
+    "name": "The JobInTheBag contributors"
+  },
+  "plugins": [
+    {
+      "name": "jobinthebag",
+      "description": "Collects, filters and scores jobs against your resume. Never applies, sends or submits anything.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

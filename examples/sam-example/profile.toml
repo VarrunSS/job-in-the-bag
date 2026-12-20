@@ -1,0 +1,39 @@
+# A complete fictional profile for trying JobInTheBag. Copy this folder and point JOBINTHEBAG_HOME at the copy:
+#   cp -r examples/sam-example /tmp/sam-home && export JOBINTHEBAG_HOME=/tmp/sam-home
+# Everything in it is made up (Sam Example, Examplecorp, Testco, Samplesoft, example.com).
+
+[candidate]
+name = "Sam Example"
+
+[search]
+# Sam's search is set out in full, so this example does not depend on the shipped defaults.
+locations = ["London", "United Kingdom", "UK"]
+remote_ok = true
+remote_countries = ["United Kingdom", "UK"]
+salary_floor = 70000
+currency = "GBP"
+stack_words = ["full-stack", "full stack", ".net", "c#", "backend", "angular", "react", "ai", "llm"]
+exclude_languages = ["java", "golang", "c++", "rust", "php", "ruby", "scala", "kotlin", "swift"]
+
+[thresholds]
+shortlist = 55
+tailor = 70
+
+[review]
+recheck = "always"   # the demo shows the whole loop, including the recheck
+
+[limits]
+tailor_per_run = 3
+
+[export]
+auto_export = false
+paper = "A4"
+renderer = "auto"
+
+[[tracks]]
+name = "A"
+label = "Hands-on full-stack engineer"
+resume = "tracks/a.json"
+
+[sources.email_alerts]
+enabled = false

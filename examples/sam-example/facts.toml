@@ -1,0 +1,134 @@
+# What is true. The tracer reads this file; the tailor agent may not claim anything outside it.
+#
+# [skills."<name>"]
+#   depth   = "strong"  (can appear in the headline, summary, skills lines and bullets of its roles)
+#           = "working" (a skills line only: never in the headline, summary or a bullet)
+#   roles   = company names (as in work[].name) where the skill was used; "*" means any role
+#   aliases = other spellings that count as the same skill
+#   years   = optional, the most years you can claim for it. A count such as "9 years" in the headline,
+#             summary or a skills line fails when any skill it covers has fewer years, or none stated.
+#   placement     = optional, where the skill may appear: ["tech_stack"] or ["tech_stack", "skills"].
+#                   Anywhere else (headline, summary, bullets, a skills line left out of the list) fails.
+#                   Leave it out and the skill may appear wherever the other rules allow.
+#   depth_by_role = optional {"Company" = "strong" or "working"}: overrides `depth` for that role.
+#                   A working skill in a role may not be in that role's bullets. In the headline and
+#                   summary a skill needs "strong" in at least one role (or a global depth = "strong").
+#                   Skills lines and tech stack lines may always carry a working skill.
+#
+# Skills lines may hold only these names and aliases (optionally with a version: ".NET 8"), and groups or
+# alternatives of them: "Azure (Functions)" (each child is a name as written or "Azure Functions") and
+# ".NET 8 / .NET Core". A whole name or alias is read first, so an alias may contain brackets. Any other
+# technology-like word in a headline, summary or reworded bullet must be in facts.toml or in the
+# source bullet, so add a skill here (only if it is true) before a plan can use it.
+
+[skills."C#"]
+depth = "strong"
+years = 9
+roles = ["Examplecorp", "Testco", "Samplesoft"]
+
+[skills.".NET"]
+depth = "strong"
+years = 9
+roles = ["Examplecorp", "Testco", "Samplesoft"]
+aliases = [".NET Core", "dotnet"]
+
+[skills."ASP.NET Core"]
+depth = "strong"
+roles = ["Examplecorp", "Testco"]
+aliases = ["ASP.NET"]
+
+[skills.Angular]
+depth = "strong"
+years = 9
+roles = ["Examplecorp", "Testco"]
+
+[skills.TypeScript]
+depth = "strong"
+roles = ["Examplecorp", "Testco", "Samplesoft"]
+
+[skills.jQuery]
+depth = "strong"
+roles = ["Samplesoft"]
+
+[skills.Azure]
+depth = "strong"
+roles = ["Examplecorp"]
+aliases = ["Microsoft Azure"]
+
+[skills."Azure Functions"]
+depth = "strong"
+roles = ["Examplecorp"]
+
+[skills."SQL Server"]
+depth = "strong"
+roles = ["Examplecorp", "Testco", "Samplesoft"]
+aliases = ["MSSQL", "T-SQL"]
+
+[skills.Redis]
+depth = "strong"
+roles = ["Examplecorp"]
+
+[skills.RabbitMQ]
+depth = "strong"
+roles = ["Testco"]
+
+[skills.Docker]
+depth = "strong"
+roles = ["Examplecorp", "Testco"]
+
+[skills.NUnit]
+depth = "strong"
+roles = ["Testco", "Samplesoft"]
+
+[skills."CI/CD"]
+depth = "strong"
+roles = ["*"]
+aliases = ["build pipeline"]
+
+[skills."REST APIs"]
+depth = "strong"
+roles = ["*"]
+aliases = ["RESTful APIs"]
+
+[skills.Terraform]
+depth = "working"
+roles = ["Testco"]
+
+[skills.GitHub]
+depth = "strong"
+roles = ["Examplecorp"]
+placement = ["tech_stack"]            # a tech stack line only: never a bullet, the summary or a skills line
+
+[skills.PowerShell]
+depth = "working"
+roles = ["Examplecorp", "Testco"]
+depth_by_role = { Examplecorp = "strong", Testco = "working" }
+
+[skills.Python]
+depth = "working"
+roles = ["Samplesoft"]
+
+[numbers]
+# Numbers that may appear in a headline or summary, or in a reworded bullet. A number that is in
+# the source bullet is always allowed in that bullet. Years in the track's dates are always allowed.
+# Number words count as numbers: "three" and "3" are the same. A list is global. To scope numbers to
+# a role, use a table instead; "*" is the global list:
+#   [numbers.allowed]
+#   "*" = ["9 years"]
+#   Examplecorp = ["40%", "12s to 4s", "3x"]
+allowed = ["40%", "12s to 4s", "3x", "9 years", "80%"]
+
+[wording]
+banned = ["passionate", "results-driven", "proven track record", "leverage", "leveraging", "synergy", "dynamic"]
+
+[never_claim]
+# Things that are not true of this candidate. Any of these on a resume fails the check. Case, dots,
+# hyphens and spaces do not matter ("Ph.D." is "PhD") and inflections match, but a short form such as
+# "K8s" counts only when it is listed as an alias. An item is text, or {name, aliases}.
+items = [
+  { name = "Kubernetes", aliases = ["K8s", "kube"] },
+  { name = "security clearance", aliases = ["security cleared", "SC cleared", "DV cleared"] },
+  "Kafka",
+  { name = "led a team of", aliases = ["leading a team of", "managed a team of", "managing a team of"] },
+  { name = "PhD", aliases = ["doctorate", "doctoral"] },
+]

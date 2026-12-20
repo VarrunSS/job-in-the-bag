@@ -1,0 +1,152 @@
+{
+  "basics": {
+    "name": "Sam Example",
+    "label": "Senior Software Engineer | .NET | Azure | Angular",
+    "email": "sam@example.com",
+    "phone": "+44 20 7946 0000",
+    "url": "https://example.com/sam",
+    "summary": "Software engineer with 9 years of experience building .NET and Angular systems for logistics and retail. Strong in API design, event-driven processing and performance work. Mentors engineers and ships features end to end.",
+    "location": {
+      "city": "London",
+      "countryCode": "GB"
+    },
+    "profiles": [
+      {
+        "network": "GitHub",
+        "url": "https://example.com/sam/code"
+      }
+    ],
+    "rightToWork": "Authorised to work in the UK, no sponsorship needed."
+  },
+  "work": [
+    {
+      "name": "Examplecorp",
+      "position": "Senior Software Engineer",
+      "location": "London",
+      "startDate": "2022-03",
+      "summary": "Client: a national retailer. Team of six engineers on a pricing and ordering platform.",
+      "highlights": [
+        "Cut the pricing API's median response time from 12s to 4s by caching tariff lookups in Redis and moving report generation to background jobs.",
+        "Built event-driven order processing on Azure Functions that replaced a nightly batch job and cut order-to-ship time by 40%.",
+        "Led the move of a monolithic ASP.NET Core API to .NET 8, upgrading 14 projects and cutting build time by 3x.",
+        "Designed an Angular and TypeScript component library used by four product teams, which removed duplicated form code.",
+        "Mentored three engineers through code reviews and pairing; two were promoted within a year."
+      ],
+      "techStack": [
+        "C#",
+        ".NET 8",
+        "ASP.NET Core",
+        "Angular",
+        "TypeScript",
+        "Azure (Functions)",
+        "Redis",
+        "SQL Server",
+        "Docker",
+        "GitHub"
+      ]
+    },
+    {
+      "name": "Testco",
+      "position": "Software Engineer",
+      "location": "London",
+      "startDate": "2019-06",
+      "endDate": "2022-02",
+      "summary": [
+        "Client: a regional travel company.",
+        "Context: a booking platform moving from a monolith to services."
+      ],
+      "highlights": [
+        "Built a RabbitMQ-based messaging layer in C# that let the booking and invoicing services scale independently.",
+        "Automated environment setup with Docker scripts, reducing new developer onboarding from two days to half a day.",
+        "Optimised SQL Server queries and indexes behind the reporting screens, cutting the slowest report from 40s to 5s.",
+        "Introduced NUnit tests and a build pipeline for the booking API, taking coverage from almost none to 80%.",
+        "Delivered an Angular admin portal for support staff, replacing spreadsheets for 25 daily users."
+      ],
+      "techStack": [
+        "C#",
+        "RabbitMQ",
+        "SQL Server",
+        "Docker",
+        "NUnit",
+        "Angular",
+        "Terraform",
+        "PowerShell"
+      ]
+    },
+    {
+      "name": "Samplesoft",
+      "position": "Software Developer",
+      "location": "Leeds",
+      "startDate": "2016-09",
+      "endDate": "2019-05",
+      "highlights": [
+        "Maintained a C# and SQL Server billing application used by around 200 customers.",
+        "Rewrote the customer search screens with jQuery and TypeScript, halving page load time.",
+        "Wrote data import tools that replaced a manual spreadsheet process and saved the support team about 5 hours a week.",
+        "Fixed and documented 30 legacy defects while onboarding, and added NUnit tests around each fix."
+      ],
+      "techStack": [
+        "C#",
+        "SQL Server",
+        "TypeScript",
+        "NUnit",
+        "Python"
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "name": "Backend",
+      "keywords": [
+        "C#",
+        ".NET 8 / .NET Core",
+        "ASP.NET Core",
+        "SQL Server",
+        "Redis",
+        "RabbitMQ"
+      ]
+    },
+    {
+      "name": "Frontend",
+      "keywords": [
+        "Angular",
+        "TypeScript"
+      ]
+    },
+    {
+      "name": "Cloud and tooling",
+      "keywords": [
+        "Azure (Functions)",
+        "Docker",
+        "CI/CD"
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "schema-diff",
+      "description": "An open-source command line tool that compares SQL Server schemas and prints a migration script.",
+      "highlights": [
+        "Published at example.com/sam/code with documentation and a sample database."
+      ]
+    }
+  ],
+  "education": [
+    {
+      "institution": "University of Exampleshire",
+      "area": "Computer Science",
+      "studyType": "BSc",
+      "startDate": "2012-09",
+      "endDate": "2016-06"
+    }
+  ],
+  "meta": {
+    "labels": {
+      "summary": "Summary",
+      "skills": "Core Skills",
+      "experience": "Experience",
+      "projects": "Projects",
+      "education": "Education & Training"
+    }
+  }
+}

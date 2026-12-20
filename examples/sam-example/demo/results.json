@@ -1,0 +1,53 @@
+{
+  "judge": {
+    "decisions": [
+      {
+        "key": "li:2000000103",
+        "keep": false,
+        "reason": "Mainly test automation, not hands-on product engineering."
+      }
+    ]
+  },
+  "score": [
+    {
+      "key": "li:2000000101",
+      "score": 84,
+      "band": "strong",
+      "track": "A",
+      "reason": "C#, ASP.NET Core, Azure Functions and Angular all match the JD; Kafka is a gap.",
+      "flags": []
+    },
+    {
+      "key": "li:2000000102",
+      "score": 63,
+      "band": "possible",
+      "track": "A",
+      "reason": "Backend role, but it wants Python and PostgreSQL as the main stack.",
+      "flags": [
+        "stack-mismatch"
+      ]
+    }
+  ],
+  "critique": {
+    "li:2000000101": {
+      "score": 80,
+      "verdict": "fix",
+      "fixes": [
+        "Open the summary with ASP.NET Core API design, which the JD lists first."
+      ],
+      "gaps": [
+        "Kafka"
+      ]
+    }
+  },
+  "recheck": {
+    "li:2000000101": {
+      "score": 86,
+      "verdict": "send",
+      "fixes": [],
+      "gaps": [
+        "Kafka"
+      ]
+    }
+  }
+}

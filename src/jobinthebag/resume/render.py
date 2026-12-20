@@ -1,0 +1,404 @@
+"""Render a resume.json to HTML, to a text version for the critic, and to PDF with a local program.
+
+PDF order: a Chromium-based browser in headless mode (Chrome, Edge, Chromium), then typst, then HTML only.
+The browser is only ever pointed at the local HTML file (a file:// URL); it never opens a network address.
+"""
+from __future__ import annotations
+
+import html
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from string import Template
+from typing import Any, Callable
+
+TEMPLATES = Path(__file__).resolve().parent.parent / "data" / "templates"
+SECTION_LABELS = {"summary": "Summary", "skills": "Skills", "experience": "Experience",
+                  "projects": "Projects", "education": "Education"}
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+CHROMIUM_NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome",
+                  "msedge", "microsoft-edge")
+RENDER_TIMEOUT = 120
+
+
+# ---------------------------------------------------------------- small helpers
+
+def fmt_date(value: str | None) -> str:
+    """2022-03 -> Mar 2022, 2022 -> 2022, empty -> empty."""
+    if not value:
+        return ""
+    parts = value.split("-")
+    if len(parts) >= 2 and parts[1].isdigit() and 1 <= int(parts[1]) <= 12:
+        return f"{MONTHS[int(parts[1]) - 1]} {parts[0]}"
+    return parts[0]
+
+
+def date_range(item: dict[str, Any], current_word: str = "Present") -> str:
+    start = fmt_date(item.get("startDate"))
+    end = fmt_date(item.get("endDate")) or (current_word if start else "")
+    return f"{start} to {end}" if start and end else (start or end)
+
+
+def contact_items(basics: dict[str, Any]) -> list[tuple[str, str]]:
+    """(text, link) pairs; link is empty when the item is not a link."""
+    out: list[tuple[str, str]] = []
+    loc = basics.get("location") or {}
+    place = ", ".join(x for x in (loc.get("city"), loc.get("region"), loc.get("countryCode")) if x)
+    if place:
+        out.append((place, ""))
+    if basics.get("email"):
+        out.append((basics["email"], "mailto:" + basics["email"]))
+    if basics.get("phone"):
+        out.append((basics["phone"], ""))
+    if basics.get("url"):
+        out.append((basics["url"], basics["url"]))
+    for p in basics.get("profiles", []):
+        if p.get("url"):
+            out.append((p["url"], p["url"]))
+    return out
+
+
+def section_label(resume: dict[str, Any], key: str) -> str:
+    """The heading of a section: meta.labels[key] from the track, else the default."""
+    labels = (resume.get("meta") or {}).get("labels") or {}
+    value = labels.get(key)
+    return value.strip() if isinstance(value, str) and value.strip() else SECTION_LABELS[key]
+
+
+def summary_lines(work: dict[str, Any]) -> list[str]:
+    """work[].summary as lines: it is one string or a list of strings."""
+    value = work.get("summary")
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    return [v for v in value or [] if isinstance(v, str) and v.strip()]
+
+
+def tech_stack_text(work: dict[str, Any]) -> str:
+    items = [t for t in work.get("techStack") or [] if isinstance(t, str) and t.strip()]
+    return ", ".join(items)
+
+
+def _safe_link(url: str) -> bool:
+    return url.lower().startswith(("http://", "https://", "mailto:"))
+
+
+def file_stem(resume: dict[str, Any], file_name: str = "") -> str:
+    """The exported file name without extension. It never names the company or the role, so the file
+    does not show it was tailored: `[export] file_name` when set, else `<Name>_Resume` (`SamExample_Resume`)."""
+    custom = re.sub(r"\.(pdf|docx|html)$", "", (file_name or "").strip(), flags=re.I)
+    custom = re.sub(r"[^A-Za-z0-9_-]+", "_", custom).strip("_-.")[:80].strip("_-")
+    if custom:
+        return custom
+    name = re.sub(r"[^A-Za-z0-9]+", "", str(resume.get("basics", {}).get("name", "") or ""))[:40]
+    return f"{name}_Resume" if name else "Resume"
+
+
+# ---------------------------------------------------------------- HTML
+
+def _e(s: Any) -> str:
+    return html.escape(str(s), quote=True)
+
+
+def _ul(items: list[str]) -> str:
+    return "<ul>\n" + "".join(f"<li>{_e(i)}</li>\n" for i in items) + "</ul>\n" if items else ""
+
+
+def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
+    """The resume as one HTML page. Every value is escaped; the page links to nothing external."""
+    b = resume.get("basics", {})
+    contact = []
+    for text, link in contact_items(b):
+        contact.append(f'<a href="{_e(link)}">{_e(text)}</a>' if link and _safe_link(link) else _e(text))
+    secs: list[str] = []
+    lab = lambda key: _e(section_label(resume, key))      # noqa: E731
+    if b.get("summary"):
+        secs.append(f"<section>\n<h2>{lab('summary')}</h2>\n<p>{_e(b['summary'])}</p>\n</section>\n")
+    if resume.get("skills"):
+        rows = "".join(f"<p><strong>{_e(s['name'])}:</strong> {_e(', '.join(s['keywords']))}</p>\n"
+                       for s in resume["skills"])
+        secs.append(f'<section class="skills">\n<h2>{lab("skills")}</h2>\n{rows}</section>\n')
+    if resume.get("work"):
+        arts = ""
+        for w in resume["work"]:
+            meta = " | ".join(x for x in (date_range(w), w.get("location", "")) if x)
+            stack = tech_stack_text(w)
+            arts += (f"<article>\n<h3>{_e(w['position'])}, {_e(w['name'])}</h3>\n"
+                     + (f'<p class="meta">{_e(meta)}</p>\n' if meta else "")
+                     + "".join(f'<p class="role-summary">{_e(t)}</p>\n' for t in summary_lines(w))
+                     + _ul(w.get("highlights", []))
+                     + (f'<p class="techstack"><strong>Tech stack:</strong> {_e(stack)}</p>\n' if stack else "")
+                     + "</article>\n")
+        secs.append(f"<section>\n<h2>{lab('experience')}</h2>\n{arts}</section>\n")
+    if resume.get("projects"):
+        arts = ""
+        for p in resume["projects"]:
+            arts += f"<article>\n<h3>{_e(p['name'])}</h3>\n"
+            if p.get("description"):
+                arts += f'<p class="desc">{_e(p["description"])}</p>\n'
+            arts += _ul(p.get("highlights", [])) + "</article>\n"
+        secs.append(f"<section>\n<h2>{lab('projects')}</h2>\n{arts}</section>\n")
+    if resume.get("education"):
+        arts = ""
+        for ed in resume["education"]:
+            title = ", ".join(x for x in (" ".join(y for y in (ed.get("studyType"), ed.get("area")) if y),
+                                          ed["institution"]) if x)
+            arts += f"<article>\n<h3>{_e(title)}</h3>\n"
+            rng = date_range(ed, current_word="")
+            if rng:
+                arts += f'<p class="meta">{_e(rng)}</p>\n'
+            arts += "</article>\n"
+        secs.append(f"<section>\n<h2>{lab('education')}</h2>\n{arts}</section>\n")
+    title = f"Resume {b.get('name', '')}".strip()
+    return Template((TEMPLATES / "resume.html").read_text(encoding="utf-8")).safe_substitute(
+        title=_e(title), paper=_e(paper), name=_e(b.get("name", "")),
+        label=f'<p class="headline">{_e(b["label"])}</p>\n' if b.get("label") else "",
+        contact=(f'<p class="contact">{" | ".join(contact)}</p>\n' if contact else "")
+        + (f'<p class="rtw">{_e(b["rightToWork"])}</p>\n' if b.get("rightToWork") else ""),
+        sections="".join(secs))
+
+
+# ---------------------------------------------------------------- plain text for the critic
+
+def render_text(resume: dict[str, Any]) -> str:
+    """The resume as plain text: what a reader or an applicant tracking system would see."""
+    b = resume.get("basics", {})
+    out = [b.get("name", "").upper(), b.get("label", ""), " | ".join(t for t, _ in contact_items(b))]
+    if b.get("rightToWork"):
+        out.append(b["rightToWork"])
+    up = lambda key: section_label(resume, key).upper()      # noqa: E731
+    out += ["", up("summary"), b.get("summary", ""), ""]
+    out.append(up("skills"))
+    out += [f"{s['name']}: {', '.join(s['keywords'])}" for s in resume.get("skills", [])]
+    out += ["", up("experience")]
+    for w in resume.get("work", []):
+        out.append(f"{w['position']}, {w['name']} ({date_range(w)})")
+        out += summary_lines(w)
+        out += [f"- {h}" for h in w.get("highlights", [])]
+        if tech_stack_text(w):
+            out.append("Tech stack: " + tech_stack_text(w))
+        out.append("")
+    if resume.get("projects"):
+        out.append(up("projects"))
+        for p in resume["projects"]:
+            out.append(p["name"] + (": " + p["description"] if p.get("description") else ""))
+            out += [f"- {h}" for h in p.get("highlights", [])]
+        out.append("")
+    if resume.get("education"):
+        out.append(up("education"))
+        for ed in resume["education"]:
+            out.append(f"{ed.get('studyType', '')} {ed.get('area', '')}, {ed['institution']}".strip())
+    return "\n".join(out).rstrip() + "\n"
+
+
+# ---------------------------------------------------------------- typst
+
+def _ts(s: Any) -> str:
+    """A Typst string shown as text (#"..."), so nothing in it is read as markup."""
+    s = str(s).replace("\\", "\\\\").replace('"', '\\"').replace("\r", " ").replace("\n", " ")
+    return f'"{s}"'
+
+
+def render_typst(resume: dict[str, Any], paper: str = "A4") -> str:
+    b = resume.get("basics", {})
+    body = [f'#heading(level: 1)[#{_ts(b.get("name", ""))}]']
+    if b.get("label"):
+        body.append(f'#text(weight: "bold")[#{_ts(b["label"])}]')
+    items = " | ".join(t for t, _ in contact_items(b))
+    if items:
+        body.append(f"#{_ts(items)}")
+    if b.get("rightToWork"):
+        body.append(f"#{_ts(b['rightToWork'])}")
+    h2 = lambda key: f"#heading(level: 2)[#{_ts(section_label(resume, key))}]"      # noqa: E731
+    if b.get("summary"):
+        body += [h2("summary"), f"#{_ts(b['summary'])}"]
+    if resume.get("skills"):
+        body.append(h2("skills"))
+        body += [f'#text(weight: "bold")[#{_ts(s["name"] + ":")}] #{_ts(", ".join(s["keywords"]))}\\'
+                 for s in resume["skills"]]
+    if resume.get("work"):
+        body.append(h2("experience"))
+        for w in resume["work"]:
+            body.append(f'#heading(level: 3)[#{_ts(w["position"] + ", " + w["name"])}]')
+            meta = " | ".join(x for x in (date_range(w), w.get("location", "")) if x)
+            if meta:
+                body.append(f"#{_ts(meta)}")
+            body += [f"#{_ts(t)}" for t in summary_lines(w)]
+            body += [f"- #{_ts(h)}" for h in w.get("highlights", [])]
+            if tech_stack_text(w):
+                body.append(f'#text(weight: "bold")[#"Tech stack:"] #{_ts(tech_stack_text(w))}')
+    if resume.get("projects"):
+        body.append(h2("projects"))
+        for p in resume["projects"]:
+            body.append(f'#heading(level: 3)[#{_ts(p["name"])}]')
+            if p.get("description"):
+                body.append(f"#{_ts(p['description'])}")
+            body += [f"- #{_ts(h)}" for h in p.get("highlights", [])]
+    if resume.get("education"):
+        body.append(h2("education"))
+        for ed in resume["education"]:
+            title = ", ".join(x for x in (f"{ed.get('studyType', '')} {ed.get('area', '')}".strip(),
+                                          ed["institution"]) if x)
+            body.append(f'#heading(level: 3)[#{_ts(title)}]')
+            rng = date_range(ed, current_word="")
+            if rng:
+                body.append(f"#{_ts(rng)}")
+    return Template((TEMPLATES / "resume.typ").read_text(encoding="utf-8")).safe_substitute(
+        doc_title=_ts(f"Resume {b.get('name', '')}".strip()), doc_author=_ts(b.get("name", "")),
+        paper="us-letter" if paper == "Letter" else "a4", body="\n\n".join(body))
+
+
+# ---------------------------------------------------------------- finding programs
+
+def find_chromium(which: Callable[[str], str | None] | None = None,
+                  exists: Callable[[str], bool] | None = None,
+                  env: dict[str, str] | None = None) -> str | None:
+    """A Chromium-based browser: Chrome, Edge or Chromium. Looks on PATH, then in the usual install folders."""
+    which = which or shutil.which
+    exists = exists or os.path.isfile
+    env = os.environ if env is None else env
+    for name in CHROMIUM_NAMES:
+        found = which(name)
+        if found:
+            return found
+    cands: list[str] = []
+    for var in ("ProgramFiles", "ProgramFiles(x86)", "LocalAppData"):
+        root = env.get(var)
+        if root:
+            cands += [os.path.join(root, "Google", "Chrome", "Application", "chrome.exe"),
+                      os.path.join(root, "Microsoft", "Edge", "Application", "msedge.exe"),
+                      os.path.join(root, "Chromium", "Application", "chrome.exe")]
+    cands += ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+              "/Applications/Chromium.app/Contents/MacOS/Chromium",
+              "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium",
+              "/usr/bin/chromium-browser", "/snap/bin/chromium", "/usr/bin/microsoft-edge",
+              "/opt/google/chrome/chrome"]
+    return next((c for c in cands if exists(c)), None)
+
+
+def find_typst(which: Callable[[str], str | None] | None = None) -> str | None:
+    return (which or shutil.which)("typst")
+
+
+# ---------------------------------------------------------------- PDF page count
+
+_PAGE_OBJ = re.compile(rb"/Type\s*/Page(?![A-Za-z])")
+_OBJ_STREAM = re.compile(rb"<<[^<>]*?/Type\s*/ObjStm[^<>]*?>>\s*stream\r?\n(.*?)\r?\nendstream", re.S)
+_ROOT_COUNT = re.compile(rb"<<(?:(?!/Parent)[^<>])*?/Type\s*/Pages(?![A-Za-z])(?:(?!/Parent)[^<>])*?/Count\s+(\d+)", re.S)
+
+
+def count_pdf_pages(source: bytes | str | Path) -> int:
+    """Pages in a PDF: its page objects, plain or inside object streams (Word and LibreOffice use them). When
+    none can be seen, the /Count of the root page tree, then any compressed stream. 0 if nothing is found."""
+    data = source if isinstance(source, bytes) else Path(source).read_bytes()
+    n = len(_PAGE_OBJ.findall(data))
+    for m in _OBJ_STREAM.finditer(data):
+        try:
+            n += len(_PAGE_OBJ.findall(zlib.decompress(m.group(1))))
+        except zlib.error:
+            continue
+    if n:
+        return n
+    root = _ROOT_COUNT.search(data)
+    if root:
+        return int(root.group(1))
+    total = 0
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+        try:
+            total += len(_PAGE_OBJ.findall(zlib.decompress(m.group(1))))
+        except zlib.error:
+            continue
+    return total
+
+
+# ---------------------------------------------------------------- rendering to files
+
+@dataclass
+class RenderResult:
+    renderer: str                       # "chromium", "typst" or "html"; "libreoffice" or "word" for a DOCX template
+    html_path: Path | None
+    pdf_path: Path | None = None
+    pages: int | None = None
+    note: str = ""
+    tried: list[str] = field(default_factory=list)
+    docx_path: Path | None = None       # the filled DOCX, when the track has a template
+    docx_checks: list[Any] = field(default_factory=list)    # tracer Results of the DOCX read-back checks
+
+
+def _usable(pdf: Path) -> bool:
+    return pdf.is_file() and pdf.stat().st_size > 0
+
+
+def _chromium_pdf(exe: str, html_path: Path, pdf: Path, runner: Callable[..., Any]) -> str:
+    """Print the local HTML file to PDF. Returns "" on success, else why not."""
+    url = html_path.resolve().as_uri()
+    if not url.startswith("file://"):
+        return "not a local file"
+    with tempfile.TemporaryDirectory(prefix="jobinthebag-browser-", ignore_cleanup_errors=True) as profile:
+        cmd = [exe, "--headless", "--disable-gpu", "--no-pdf-header-footer", "--no-first-run",
+               "--no-default-browser-check", "--disable-extensions", f"--user-data-dir={profile}",
+               f"--print-to-pdf={pdf}", url]
+        try:
+            proc = runner(cmd, capture_output=True, text=True, timeout=RENDER_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return "" if _usable(pdf) else "the browser timed out"
+        except OSError as e:
+            return f"could not start the browser: {e}"
+    if _usable(pdf):
+        return ""
+    return f"the browser exited with code {getattr(proc, 'returncode', '?')} and wrote no PDF"
+
+
+def _typst_pdf(exe: str, typ: Path, pdf: Path, runner: Callable[..., Any]) -> str:
+    try:
+        proc = runner([exe, "compile", str(typ), str(pdf)], capture_output=True, text=True,
+                      timeout=RENDER_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        return f"typst failed: {e}"
+    if _usable(pdf):
+        return ""
+    return f"typst exited with code {getattr(proc, 'returncode', '?')} and wrote no PDF"
+
+
+def render_files(resume: dict[str, Any], out_dir: Path, pdf_name: str, paper: str = "A4",
+                 renderer: str = "auto", runner: Callable[..., Any] | None = None,
+                 which: Callable[[str], str | None] | None = None,
+                 exists: Callable[[str], bool] | None = None,
+                 env: dict[str, str] | None = None) -> RenderResult:
+    """Write resume.html, then make a PDF with the first renderer that works. `runner` replaces subprocess.run."""
+    runner = runner or subprocess.run
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    html_path = out_dir / "resume.html"
+    html_path.write_text(render_html(resume, paper), encoding="utf-8")
+    pdf = out_dir / (pdf_name if pdf_name.lower().endswith(".pdf") else pdf_name + ".pdf")
+    if pdf.exists():
+        pdf.unlink()
+    res = RenderResult("html", html_path)
+    order = {"auto": ["chromium", "typst"], "chromium": ["chromium"], "typst": ["typst"]}.get(renderer, [])
+    for name in order:
+        if name == "chromium":
+            exe = find_chromium(which, exists, env)
+            why = "no Chrome, Edge or Chromium found" if not exe else _chromium_pdf(exe, html_path, pdf, runner)
+        else:
+            exe = find_typst(which)
+            if exe:
+                typ = out_dir / "resume.typ"
+                typ.write_text(render_typst(resume, paper), encoding="utf-8")
+                why = _typst_pdf(exe, typ, pdf, runner)
+            else:
+                why = "typst not found"
+        if not why:
+            res.renderer, res.pdf_path = name, pdf
+            res.pages = count_pdf_pages(pdf) or None
+            break
+        res.tried.append(f"{name}: {why}")
+    if res.pdf_path is None:
+        res.note = ("No PDF was made (" + "; ".join(res.tried) + "). " if res.tried else "") + \
+            f"Open {html_path} in a browser and print it to PDF (choose Save as PDF, turn headers and footers off)."
+    return res

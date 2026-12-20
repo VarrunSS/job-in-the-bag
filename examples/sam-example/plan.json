@@ -1,0 +1,124 @@
+{
+  "track": "A",
+  "top": [
+    {
+      "need": "Strong C# and .NET experience in production",
+      "bullet": "ex-3",
+      "shown": "ASP.NET Core API design"
+    },
+    {
+      "need": "Event-driven services on Azure Functions",
+      "bullet": "ex-2",
+      "shown": "event-driven processing on Azure Functions"
+    },
+    {
+      "need": "Mentor mid-level engineers",
+      "bullet": "ex-5",
+      "shown": "Mentors engineers"
+    }
+  ],
+  "headline": "Senior Software Engineer | C# .NET 8 | Azure Functions | Angular",
+  "summary": "Senior software engineer with 9 years of experience building .NET and Angular systems. Strong in ASP.NET Core API design, event-driven processing on Azure Functions and performance work. Mentors engineers and ships features end to end.",
+  "skills": {
+    "Backend": [
+      "C#",
+      ".NET 8 / .NET Core",
+      "ASP.NET Core",
+      "SQL Server",
+      "Redis"
+    ],
+    "Frontend": [
+      "Angular",
+      "TypeScript"
+    ],
+    "Cloud and tooling": [
+      "Azure (Functions)",
+      "Docker",
+      "CI/CD"
+    ],
+    "Working knowledge": [
+      "Terraform",
+      "Python"
+    ]
+  },
+  "roles": {
+    "Examplecorp": [
+      {
+        "id": "ex-2"
+      },
+      {
+        "id": "ex-3"
+      },
+      {
+        "id": "ex-1",
+        "text": "Cut the median response time of the pricing API from 12s to 4s by caching tariff lookups in Redis and moving report generation to background jobs."
+      },
+      {
+        "id": "ex-4"
+      },
+      {
+        "id": "ex-5"
+      }
+    ],
+    "Testco": [
+      {
+        "id": "te-1"
+      },
+      {
+        "id": "te-3"
+      },
+      {
+        "id": "te-4"
+      },
+      {
+        "id": "te-5"
+      }
+    ],
+    "Samplesoft": [
+      {
+        "id": "ss-1"
+      },
+      {
+        "id": "ss-4"
+      }
+    ]
+  },
+  "tech_stack": {
+    "Examplecorp": [
+      "C#",
+      ".NET 8",
+      "ASP.NET Core",
+      "Azure (Functions)",
+      "Angular",
+      "Redis",
+      "SQL Server",
+      "GitHub"
+    ]
+  },
+  "keywords": [
+    {
+      "phrase": "Azure Functions",
+      "home": "bullet"
+    },
+    {
+      "phrase": "ASP.NET Core",
+      "home": "bullet"
+    },
+    {
+      "phrase": "event-driven",
+      "home": "bullet"
+    },
+    {
+      "phrase": "Angular",
+      "home": "skills"
+    },
+    {
+      "phrase": "SQL Server",
+      "home": "skills"
+    },
+    {
+      "phrase": "Kafka",
+      "home": "gap"
+    }
+  ]
+}

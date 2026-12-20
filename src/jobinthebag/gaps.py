@@ -1,0 +1,376 @@
+"""The gap store: the critic's gaps, merged into topics the gap interview asks about.
+
+Gaps are kept until their job is forgotten (`jobinthebag forget`); a topic's status decides whether it is asked:
+open and skipped topics are listed, yes and no topics are not."""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from jobinthebag import db
+from jobinthebag.config import job_work_dir
+from jobinthebag.errors import JobInTheBagError
+from jobinthebag.resume.tracer import fold
+
+TEXT_LIMIT = 300
+DUE_DAYS = 7
+STATUSES = ("open", "skipped", "no", "yes")
+_STRENGTH = {"open": 0, "skipped": 1, "no": 2, "yes": 3}
+_LAST = "last_gap_interview"
+MERGED = "merged"          # a topic moved into another by retopic; `note` holds the key it joined
+
+
+def _squash(name: str) -> str:
+    return re.sub(r"[\s._\-]+", "", fold(name).lower())
+
+
+def topic_key(name: str, facts: Any = None) -> str:
+    """The key topics merge on: case, spaces, dots, hyphens and underscores ignored, and a facts
+    skill's aliases counted as that skill."""
+    key = _squash(name)
+    if facts is not None:
+        for skill in facts.skills.values():
+            if key in {_squash(skill.name), *(_squash(a) for a in skill.aliases)}:
+                return _squash(skill.name)
+    return key
+
+
+def _clean(text: Any) -> str:
+    from jobinthebag.workflow import _clean_text      # late import: workflow imports this module
+    return _clean_text(text, TEXT_LIMIT)
+
+
+def _topic_name(name: Any) -> str:
+    clean = _clean(name)[:60].strip()
+    if not clean or not _squash(clean):
+        raise JobInTheBagError("a topic needs a name")
+    return clean
+
+
+def _follow(conn: sqlite3.Connection, key: str) -> sqlite3.Row | None:
+    """The topic row for `key`, following merges (a merged topic points at the one it joined)."""
+    for _ in range(20):
+        row = conn.execute("SELECT * FROM gap_topics WHERE key = ?", (key,)).fetchone()
+        if row is None or row["status"] != MERGED:
+            return row
+        key = row["note"]
+    raise JobInTheBagError(f"gap topic merges loop at {key!r}")
+
+
+def _lookup(conn: sqlite3.Connection, name: str, facts: Any) -> sqlite3.Row | None:
+    """A topic by its own name first, then through the facts aliases."""
+    return _follow(conn, _squash(name)) or _follow(conn, topic_key(name, facts))
+
+
+def _ensure_topic(conn: sqlite3.Connection, name: str, facts: Any) -> str:
+    row = _lookup(conn, name, facts)
+    if row is not None:
+        return row["key"]
+    key = topic_key(name, facts)
+    conn.execute("INSERT INTO gap_topics (key, name, status) VALUES (?, ?, 'open')", (key, name))
+    return key
+
+
+def _topic_row(conn: sqlite3.Connection, name: str, facts: Any = None) -> sqlite3.Row:
+    row = _lookup(conn, name, facts)
+    if row is None:
+        raise JobInTheBagError(f"no gap topic {name!r}; see `jobinthebag gaps list --all`")
+    return row
+
+
+def collect(conn: sqlite3.Connection, key: str, items: list, now: datetime, facts: Any = None) -> list[dict]:
+    """Store a critique's gaps for job `key`: plain strings stay untagged, {"topic","text"} objects
+    join that topic. Idempotent on (job, text). Returns {"id","topic","status"} per gap."""
+    out = []
+    for item in items or []:
+        if isinstance(item, dict):
+            text, topic = _clean(item.get("text")), item.get("topic")
+        else:
+            text, topic = _clean(item), None
+        if not text:
+            continue
+        tkey = None
+        if topic is not None and _squash(_clean(topic)):
+            tkey = _ensure_topic(conn, _topic_name(topic), facts)
+        conn.execute("INSERT OR IGNORE INTO gaps (key, text, topic_key, seen_at) VALUES (?, ?, ?, ?)",
+                     (key, text, tkey, db.iso(now)))
+        if tkey is not None:
+            conn.execute("UPDATE gaps SET topic_key = ? WHERE key = ? AND text = ? AND topic_key IS NULL",
+                         (tkey, key, text))
+        row = conn.execute("SELECT g.id, t.name, t.status FROM gaps g LEFT JOIN gap_topics t ON t.key = g.topic_key "
+                           "WHERE g.key = ? AND g.text = ?", (key, text)).fetchone()
+        out.append({"id": row["id"], "topic": row["name"], "status": row["status"]})
+    conn.commit()
+    return out
+
+
+def topics_only_from(conn: sqlite3.Connection, key: str) -> list[sqlite3.Row]:
+    """Open topics that only this job asks for."""
+    return conn.execute("SELECT * FROM gap_topics WHERE status = 'open' "
+                        "AND key IN (SELECT topic_key FROM gaps WHERE key = ?) "
+                        "AND key NOT IN (SELECT topic_key FROM gaps WHERE key != ? AND topic_key IS NOT NULL) "
+                        "ORDER BY name", (key, key)).fetchall()
+
+
+def forget_job(conn: sqlite3.Connection, key: str) -> None:
+    """Delete a job's gaps and the open topics only it asked for. Topics the user answered stay."""
+    gone = [t["key"] for t in topics_only_from(conn, key)]
+    conn.execute("DELETE FROM gaps WHERE key = ?", (key,))
+    while gone:
+        topic = gone.pop()
+        gone += [r["key"] for r in conn.execute("SELECT key FROM gap_topics WHERE status = ? AND note = ?",
+                                                (MERGED, topic))]
+        conn.execute("DELETE FROM gap_topics WHERE key = ?", (topic,))
+
+
+def _gap_items(path: Path) -> list:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    items = data.get("gaps") if isinstance(data, dict) else None
+    return items if isinstance(items, list) else []
+
+
+def backfill(conn: sqlite3.Connection, home: Path, now: datetime, facts: Any = None) -> int:
+    """Collect gaps from every saved critique.json of a job in the db. Returns how many were new."""
+    before = conn.execute("SELECT COUNT(*) FROM gaps").fetchone()[0]
+    for job in conn.execute("SELECT key FROM jobs ORDER BY key").fetchall():
+        path = job_work_dir(Path(home), job["key"]) / "critique.json"
+        if path.is_file():
+            collect(conn, job["key"], _gap_items(path), now, facts)
+    return conn.execute("SELECT COUNT(*) FROM gaps").fetchone()[0] - before
+
+
+def list_topics(conn: sqlite3.Connection, include_all: bool = False) -> list[dict]:
+    """Topics to ask: open first, then skipped; each by how many jobs asked, then most recent.
+    `include_all` adds yes and no topics after them."""
+    wanted = STATUSES if include_all else ("open", "skipped")
+    topics = []
+    for t in conn.execute("SELECT * FROM gap_topics").fetchall():
+        if t["status"] not in wanted:
+            continue
+        rows = conn.execute("SELECT g.key, g.text, g.seen_at, j.company FROM gaps g LEFT JOIN jobs j ON j.key = g.key "
+                            "WHERE g.topic_key = ? ORDER BY g.seen_at DESC, g.id DESC", (t["key"],)).fetchall()
+        if not rows:
+            continue
+        jobs = list({r["key"]: {"key": r["key"], "company": r["company"] or ""} for r in rows}.values())
+        topics.append({"topic": t["name"], "key": t["key"], "status": t["status"], "jobs": jobs,
+                       "texts": [r["text"] for r in rows], "last_seen": rows[0]["seen_at"],
+                       "answered_at": t["answered_at"], "note": t["note"]})
+    order = {s: i for i, s in enumerate(wanted)}
+    topics.sort(key=lambda t: t["last_seen"], reverse=True)
+    topics.sort(key=lambda t: (order[t["status"]], -len(t["jobs"])))
+    return topics
+
+
+def untagged(conn: sqlite3.Connection) -> list[dict]:
+    rows = conn.execute("SELECT g.id, g.key, g.text, j.company FROM gaps g LEFT JOIN jobs j ON j.key = g.key "
+                        "WHERE g.topic_key IS NULL ORDER BY g.id").fetchall()
+    return [{"id": r["id"], "key": r["key"], "company": r["company"] or "", "text": r["text"]} for r in rows]
+
+
+def tag(conn: sqlite3.Connection, mapping: dict[str, str], now: datetime, facts: Any = None) -> int:
+    """Put untagged gaps (by id) into topics. All or nothing."""
+    if not isinstance(mapping, dict):
+        raise JobInTheBagError('expected {"<gap id>": "<topic>", ...}')
+    plan = []
+    for gid, name in mapping.items():
+        try:
+            row = conn.execute("SELECT id FROM gaps WHERE id = ?", (int(gid),)).fetchone()
+        except (TypeError, ValueError):
+            row = None
+        if row is None:
+            raise JobInTheBagError(f"no gap with id {gid}")
+        plan.append((row["id"], _topic_name(name)))
+    for gid, name in plan:
+        conn.execute("UPDATE gaps SET topic_key = ? WHERE id = ?", (_ensure_topic(conn, name, facts), gid))
+    conn.commit()
+    return len(plan)
+
+
+def retopic(conn: sqlite3.Connection, old: str, new: str, now: datetime, facts: Any = None) -> int:
+    """Move every gap of topic `old` to `new` (a merge when `new` exists). The merged topic keeps the
+    stronger status: yes, then no, then skipped, then open."""
+    src = _topic_row(conn, old, facts)
+    name = _topic_name(new)
+    dst_key = _ensure_topic(conn, name, facts)
+    if dst_key == src["key"]:
+        conn.execute("UPDATE gap_topics SET name = ? WHERE key = ?", (name, dst_key))
+        conn.commit()
+        return 0
+    dst = conn.execute("SELECT * FROM gap_topics WHERE key = ?", (dst_key,)).fetchone()
+    if _STRENGTH[src["status"]] > _STRENGTH[dst["status"]]:
+        conn.execute("UPDATE gap_topics SET status = ?, answered_at = ?, note = ? WHERE key = ?",
+                     (src["status"], src["answered_at"], src["note"], dst_key))
+    n = conn.execute("UPDATE gaps SET topic_key = ? WHERE topic_key = ?", (dst_key, src["key"])).rowcount
+    conn.execute("UPDATE gap_topics SET status = ?, note = ? WHERE key = ?", (MERGED, dst_key, src["key"]))
+    conn.commit()
+    return n
+
+
+def set_status(conn: sqlite3.Connection, topic: str, status: str, now: datetime, note: str = "",
+               facts: Any = None) -> None:
+    if status not in STATUSES:
+        raise JobInTheBagError(f"unknown gap status {status!r}")
+    row = _topic_row(conn, topic, facts)
+    conn.execute("UPDATE gap_topics SET status = ?, answered_at = ?, note = ? WHERE key = ?",
+                 (status, db.iso(now), note, row["key"]))
+    conn.commit()
+
+
+def last_interview(conn: sqlite3.Connection) -> datetime | None:
+    row = conn.execute("SELECT value FROM meta WHERE name = ?", (_LAST,)).fetchone()
+    return db.parse_ts(row["value"]) if row else None
+
+
+def set_last_interview(conn: sqlite3.Connection, now: datetime) -> None:
+    conn.execute("INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                 (_LAST, db.iso(now)))
+    conn.commit()
+
+
+def due(conn: sqlite3.Connection, now: datetime) -> dict:
+    """Is a gap interview due: at least one open or skipped topic, and no interview in the last 7 days."""
+    topics = list_topics(conn)
+    jobs = {j["key"] for t in topics for j in t["jobs"]}
+    last = last_interview(conn)
+    is_due = bool(topics) and (last is None or db.to_utc(now) - last >= timedelta(days=DUE_DAYS))
+    return {"due": is_due, "topics": len(topics), "jobs": len(jobs)}
+
+
+# ---------------------------------------------------------------- interview session (used by the CLI)
+
+def _facts_or_none(home: Path) -> Any:
+    from jobinthebag.config import facts_path
+    from jobinthebag.errors import ResumeError
+    from jobinthebag.resume import model
+    try:
+        return model.load_facts(facts_path(home))
+    except ResumeError:
+        return None
+
+
+def _connect(home: Path) -> sqlite3.Connection:
+    from jobinthebag.config import db_path, ensure_dirs
+    ensure_dirs(Path(home))
+    return db.connect(db_path(Path(home)))
+
+
+def overview(home: Path, now: datetime, include_all: bool = False) -> dict:
+    """Backfill from saved critiques, then {"topics", "untagged", "due"}."""
+    conn = _connect(home)
+    try:
+        backfill(conn, Path(home), now, _facts_or_none(home))
+        return {"topics": list_topics(conn, include_all), "untagged": untagged(conn), "due": due(conn, now)}
+    finally:
+        conn.close()
+
+
+def render_overview(data: dict) -> str:
+    lines = []
+    if data["topics"]:
+        lines.append("Gap topics to ask, most asked first:")
+        for i, t in enumerate(data["topics"], 1):
+            n = len(t["jobs"])
+            who = ", ".join(j["company"] for j in t["jobs"][:4] if j["company"])
+            lines.append(f"{i}. {t['topic']}: {n} job{'s' if n != 1 else ''}"
+                         + (f" ({who})" if who else "") + f" [{t['status']}]")
+            lines += [f"   - {x}" for x in t["texts"][:2]]
+    else:
+        lines.append("No gap topics to ask.")
+    if data["untagged"]:
+        lines += ["", "Untagged gaps (give each a topic with `jobinthebag gaps tag`):"]
+        lines += [f"- {u['id']} | {u['company']} | {u['text']}" for u in data["untagged"]]
+    return "\n".join(lines)
+
+
+def answer(home: Path, topic: str, result: Any, now: datetime) -> str:
+    """Record one answer: no, skip, or yes (written into facts and bullets after the checks)."""
+    from jobinthebag import gapwrite, workflow
+    from jobinthebag.config import bullets_path, facts_path
+    if not isinstance(result, dict) or result.get("answer") not in ("yes", "no", "skip"):
+        raise JobInTheBagError('expected {"answer": "yes" | "no" | "skip", ...}')
+    home = Path(home)
+    conn = _connect(home)
+    try:
+        facts = _facts_or_none(home)
+        row = _topic_row(conn, topic, facts)
+        kind = result["answer"]
+        if kind != "yes":
+            set_status(conn, row["name"], "no" if kind == "no" else "skipped", now, facts=facts)
+            return f"{row['name']}: {'no, not asked again' if kind == 'no' else 'skipped, asked again later'}"
+        before = {"facts": workflow._sha(facts_path(home)), "bullets": workflow._sha(bullets_path(home))}
+        written = gapwrite.write_yes(home, result, db.iso(now)[:10], row["name"])
+        parts = []
+        if written["skill"]:
+            parts.append(f"skill {written['skill']}" + (f" (roles added: {', '.join(written['roles_added'])})"
+                                                        if written["roles_added"] else ""))
+        if written["bullets"]:
+            parts.append(f"bullet(s) {', '.join(written['bullets'])}")
+        note = "; ".join(parts)
+        set_status(conn, row["name"], "yes", now, note, facts=facts)
+        workflow.refresh_open_hashes(conn, home, before)
+        conn.commit()
+        return f"{row['name']}: yes, saved {note or 'nothing new (already in facts)'}"
+    finally:
+        conn.close()
+
+
+def done(home: Path, now: datetime) -> str:
+    """End the interview: count the answers, set the date, and list jobs whose gaps were answered yes."""
+    from jobinthebag.models import EXPORTED, NEEDS_REVIEW, READY, TAILORED, TAILORING
+    home = Path(home)
+    conn = _connect(home)
+    try:
+        since = last_interview(conn)
+        answered = [t for t in conn.execute("SELECT * FROM gap_topics WHERE answered_at != ''").fetchall()
+                    if since is None or (db.parse_ts(t["answered_at"]) or since) >= since]
+        yes = [t["key"] for t in answered if t["status"] == "yes"]
+        counts = {s: sum(1 for t in answered if t["status"] == s) for s in ("yes", "no", "skipped")}
+        lines = [f"Gap interview done: {counts['yes']} yes, {counts['no']} no, {counts['skipped']} skipped."]
+        jobs = []
+        if yes:
+            marks = ", ".join("?" for _ in yes)
+            jobs = conn.execute(f"SELECT DISTINCT j.key, j.company, j.role, j.status FROM gaps g JOIN jobs j "
+                                f"ON j.key = g.key WHERE g.topic_key IN ({marks}) ORDER BY j.key", yes).fetchall()
+        can = [j for j in jobs if j["status"] in (NEEDS_REVIEW, READY, EXPORTED)]
+        busy = [j for j in jobs if j["status"] in (TAILORING, TAILORED)]
+        if can or busy:
+            lines += ["", "Jobs your answers may improve (pick which to re-tailor):"]
+            lines += [f"- {j['company']} | {j['role']}: jobinthebag tailor {j['key']}" for j in can]
+            lines += [f"- {j['company']} | {j['role']}: being tailored now; check after this run" for j in busy]
+        set_last_interview(conn, now)
+        return "\n".join(lines)
+    finally:
+        conn.close()
+
+
+def due_now(home: Path, now: datetime) -> dict:
+    conn = _connect(home)
+    try:
+        backfill(conn, Path(home), now, _facts_or_none(home))
+        return due(conn, now)
+    finally:
+        conn.close()
+
+
+def tag_now(home: Path, mapping: Any, now: datetime) -> str:
+    conn = _connect(home)
+    try:
+        return f"tagged {tag(conn, mapping, now, _facts_or_none(home))} gap(s)"
+    finally:
+        conn.close()
+
+
+def retopic_now(home: Path, old: str, new: str, now: datetime) -> str:
+    conn = _connect(home)
+    try:
+        n = retopic(conn, old, new, now, _facts_or_none(home))
+        return f"moved {n} gap(s) from {old} to {new}"
+    finally:
+        conn.close()

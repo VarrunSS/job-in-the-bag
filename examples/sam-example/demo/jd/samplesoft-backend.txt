@@ -1,0 +1,12 @@
+About the role
+Samplesoft makes scheduling software for clinics. We need a Senior Backend Engineer to grow our booking service.
+
+What you will do
+- Build and run REST services in Python on AWS.
+- Own the booking database and keep queries fast.
+- Work with product managers on what to build next.
+
+What we are looking for
+- Strong Python and PostgreSQL experience.
+- Experience with queues and background workers.
+- Clear written communication.

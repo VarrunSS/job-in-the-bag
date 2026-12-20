@@ -1,0 +1,58 @@
+---
+name: setup
+description: Set up JobInTheBag for a new user. Creates the private profile folder, fills profile.toml from a short conversation, and saves the user's resume as track text. Use for "set up JobInTheBag", "configure JobInTheBag", or when the scout skill reports that there is no profile.
+---
+
+# JobInTheBag setup
+
+`ENGINE` means `<python> "${CLAUDE_PLUGIN_ROOT}/scripts/jobinthebag.py"`. For `<python>`, use the first of `python3`, `python` and `py -3` that reports version 3.11 or newer. If none does, tell the user to install Python 3.11 or newer and stop.
+
+1. **Create the folder.** Run `ENGINE init`.
+   - It creates the profile folder: `$JOBINTHEBAG_HOME`, or `~/.jobinthebag` when that is unset.
+   - It writes `profile.toml` from the example.
+   - If a profile already exists, ask before changing anything in it.
+2. **Fill in `profile.toml`.** Ask these one at a time, and offer the example's value as the default:
+   - where you will work (cities or countries, and whether remote is fine);
+   - the minimum annual salary and its currency (a day rate is never compared with it);
+   - whether contract roles are fine;
+   - the job titles and stack words you want, and titles you never want;
+   - any companies to block.
+   Write the answers into `profile.toml`. Keep its comments.
+3. **Add the resume tracks.**
+   - Ask for the user's resume as a file path or pasted text. If they target two kinds of role, ask for one resume per kind.
+   - Save each as plain text in `tracks/<name>.txt`, and set `[[tracks]]` to match.
+   - Read a PDF or DOCX with your own tools and save its text. Do not change any wording.
+   Then build the tailoring files from that resume. `examples/sam-example/` in the plugin folder shows a complete set.
+   - **`tracks/<name>.json`:** convert the resume to JSON Resume.
+     - Copy names, dates, positions, education and projects exactly.
+     - Put the headline in `basics.label` and each role's bullets in `highlights`.
+   - **`bullets.toml`:** one `[[bullet]]` per resume bullet, with an `id` (a role prefix plus a number), `role` (the company name exactly as in the track), and `text` copied word for word. Add any extra true bullets the user gives you.
+   - **`facts.toml`:** run a **gap interview**, one question at a time.
+     - Go through the skills on the resume, and the skills the user's target jobs often ask for.
+     - For each one, ask: which roles did you use it in, and is it strong or working knowledge?
+     - For their main skills, ask how many years they can honestly claim and write it as `years`. A resume that claims more fails the check.
+     - Record only what the user confirms. Anything they deny goes into `[never_claim]`.
+     - List every number from the bullets in `[numbers].allowed`, after the user confirms it is true.
+   - Run `ENGINE validate-profile-data` and fix what it reports.
+4. **Choose sources.**
+   - **Email alerts:** add the user's alert senders, then pick how the mail reaches JobInTheBag:
+     - `imap` (best for scheduled runs): the engine reads the mailbox itself, read-only, so no model handles the mail. It needs `imap_user` and `imap_password_env`, the NAME of an environment variable that holds an app password. Walk the user through "A Gmail app password" in `docs/architecture.md`. Never ask for the password in chat and never write it into any file.
+     - `agent`: if the user has a mail tool in Claude, Claude saves the alert emails with it.
+     - `dir`: the user drops `.eml` files into `inbox/` themselves.
+   - **Job descriptions** (`[jd] chain`, default `["boards", "browser"]`): ask two yes or no questions.
+     - "Should JobInTheBag read the public LinkedIn job page for jobs from your LinkedIn alerts? LinkedIn's terms forbid automated access, so this is your call." If yes, add `"linkedin"` after `"boards"`.
+     - "Do you use the Claude desktop app? JobInTheBag can read the remaining job pages in its built-in browser pane, signed out of LinkedIn." If no, remove `"browser"`.
+   - **ATS boards:** ask for companies they follow. Find each one's Greenhouse, Lever or Ashby board token from its careers page URL, for example `boards.greenhouse.io/<token>`, and add it.
+5. **Optional: use my own resume's look.** Offer this once the tracks exist. It makes the user's own DOCX the template of a track, so resumes keep their fonts, spacing and layout.
+   - Ask for the DOCX. If the resume is a Google Doc: File, Download, Microsoft Word (.docx).
+   - Tell them what works best: one column, no tables, text boxes or images, and one paragraph per line. Also tell them the paper size in `[export] paper` ("A4" or "Letter") should match the DOCX.
+   - Run `ENGINE template import "<file.docx>" --track <name>`. Show the report: the class of each paragraph, the fixed lines, and every warning or error. Never edit the user's DOCX or their track data to make the import pass; report each mismatch and let the user decide (an error means nothing was imported).
+   - If they want to see it, add a job (or use a shortlisted one) and run `ENGINE render KEY`. Ask them to open the PDF (and the DOCX) and compare it with their original.
+   - The PDF is made with LibreOffice, or Word on Windows (`[render] docx_converter`). With neither, the DOCX is kept and the built-in PDF is made too. `ENGINE doctor` shows the converter found and any missing template fonts.
+   - If they change the DOCX later, run `template import` again with `--yes`; exports of jobs approved before the change are refused until those jobs are tailored again.
+6. **Check.** Run `ENGINE doctor` and fix anything it reports.
+7. **Tell the user:**
+   - The profile folder is stored only on their machine and is never uploaded as a whole. During a run Claude reads what a step needs from it (their resume, facts and bullets, and the job descriptions) and, unless they use IMAP mode, their alert emails, under their own Claude account's data settings. `docs/privacy.md` has the details.
+   - They can run `/jobinthebag:scout` now, or schedule it once a day.
+
+Never put the user's personal details anywhere except the profile folder.

@@ -1,0 +1,111 @@
+# The approved bullet bank. A tailoring plan can only use these ids; it may reword a bullet,
+# and the tracer then judges the reworded text against facts.toml.
+# role = the company name exactly as in work[].name of the track.
+
+# ---- Examplecorp
+[[bullet]]
+id = "ex-1"
+role = "Examplecorp"
+text = "Cut the pricing API's median response time from 12s to 4s by caching tariff lookups in Redis and moving report generation to background jobs."
+tags = ["performance", "backend"]
+skills = ["Redis", "ASP.NET Core"]
+tracks = ["A"]
+
+[[bullet]]
+id = "ex-2"
+role = "Examplecorp"
+text = "Built event-driven order processing on Azure Functions that replaced a nightly batch job and cut order-to-ship time by 40%."
+tags = ["event-driven", "cloud"]
+skills = ["Azure Functions"]
+tracks = ["A"]
+
+[[bullet]]
+id = "ex-3"
+role = "Examplecorp"
+text = "Led the move of a monolithic ASP.NET Core API to .NET 8, upgrading 14 projects and cutting build time by 3x."
+tags = ["migration", "backend"]
+skills = [".NET", "ASP.NET Core"]
+tracks = ["A"]
+
+[[bullet]]
+id = "ex-4"
+role = "Examplecorp"
+text = "Designed an Angular and TypeScript component library used by four product teams, which removed duplicated form code."
+tags = ["frontend"]
+skills = ["Angular", "TypeScript"]
+tracks = ["A"]
+
+[[bullet]]
+id = "ex-5"
+role = "Examplecorp"
+text = "Mentored three engineers through code reviews and pairing; two were promoted within a year."
+
+[[bullet]]
+id = "ex-6"
+role = "Examplecorp"
+text = "Added a contract test suite that runs on every pull request, catching breaking API changes before release."
+
+# ---- Testco
+[[bullet]]
+id = "te-1"
+role = "Testco"
+text = "Built a RabbitMQ-based messaging layer in C# that let the booking and invoicing services scale independently."
+tags = ["event-driven", "backend"]
+skills = ["RabbitMQ", "C#"]
+tracks = ["A"]
+
+[[bullet]]
+id = "te-2"
+role = "Testco"
+text = "Automated environment setup with Docker scripts, reducing new developer onboarding from two days to half a day."
+tags = ["tooling"]
+skills = ["Docker"]
+
+[[bullet]]
+id = "te-3"
+role = "Testco"
+text = "Optimised SQL Server queries and indexes behind the reporting screens, cutting the slowest report from 40s to 5s."
+tags = ["performance", "database"]
+skills = ["SQL Server"]
+tracks = ["A"]
+
+[[bullet]]
+id = "te-4"
+role = "Testco"
+text = "Introduced NUnit tests and a build pipeline for the booking API, taking coverage from almost none to 80%."
+tags = ["testing", "quality"]
+skills = ["NUnit", "CI/CD"]
+
+[[bullet]]
+id = "te-5"
+role = "Testco"
+text = "Delivered an Angular admin portal for support staff, replacing spreadsheets for 25 daily users."
+tags = ["frontend"]
+skills = ["Angular"]
+
+# ---- Samplesoft
+[[bullet]]
+id = "ss-1"
+role = "Samplesoft"
+text = "Maintained a C# and SQL Server billing application used by around 200 customers."
+tags = ["backend"]
+skills = ["C#", "SQL Server"]
+
+[[bullet]]
+id = "ss-2"
+role = "Samplesoft"
+text = "Rewrote the customer search screens with jQuery and TypeScript, halving page load time."
+tags = ["frontend", "performance"]
+skills = ["jQuery", "TypeScript"]
+
+[[bullet]]
+id = "ss-3"
+role = "Samplesoft"
+text = "Wrote data import tools that replaced a manual spreadsheet process and saved the support team about 5 hours a week."
+
+[[bullet]]
+id = "ss-4"
+role = "Samplesoft"
+text = "Fixed and documented 30 legacy defects while onboarding, and added NUnit tests around each fix."
+tags = ["testing", "quality"]
+skills = ["NUnit"]

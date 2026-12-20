@@ -1,0 +1,25 @@
+Key: mn:sample0001
+URL: https://example.com/jobs/senior-dotnet
+Company: Examplecorp
+Title: Senior .NET Engineer
+Location: London, United Kingdom
+Salary: GBP 85,000 to 95,000 a year
+
+About the role
+Examplecorp builds logistics software used by retailers across the UK. We are hiring a Senior .NET Engineer
+to join a product team that owns our order-to-delivery platform.
+
+What you will do
+- Design and build ASP.NET Core APIs on .NET 8 that other teams depend on.
+- Build event-driven services on Azure Functions and Azure Service Bus.
+- Improve performance and reliability of services backed by SQL Server.
+- Work with our Angular front end, and review code from the wider team.
+- Mentor mid-level engineers and take part in design reviews.
+
+What we are looking for
+- Strong C# and .NET experience in production.
+- Experience with Azure Functions or a similar serverless platform.
+- Good knowledge of SQL Server and query tuning.
+- Angular and TypeScript experience is a plus.
+- Kafka or a similar streaming platform is a plus.
+- You write tests and care about quality.

@@ -1,0 +1,18 @@
+[
+  {
+    "key": "gh:examplecorp:1001",
+    "company": "Examplecorp",
+    "role": "Senior .NET Engineer",
+    "location": "London, United Kingdom",
+    "url": "https://example.com/jobs/senior-dotnet",
+    "jd_file": "../jd/examplecorp-senior-dotnet.txt"
+  },
+  {
+    "key": "gh:samplesoft:2002",
+    "company": "Samplesoft",
+    "role": "Senior Backend Engineer",
+    "location": "London, United Kingdom",
+    "url": "https://example.com/jobs/senior-backend",
+    "jd_file": "jd/samplesoft-backend.txt"
+  }
+]

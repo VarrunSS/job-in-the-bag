@@ -1,0 +1,98 @@
+{
+ "track": "A",
+ "headline": "Senior Software Engineer | C# 15+ years | Azure",
+ "summary": "Senior engineer with fifteen years of experience who has managed a twelve-person team and a two million pound budget.",
+ "skills": {
+  "Backend": [
+   "C#",
+   ".NET 8",
+   "ASP.NET Core",
+   "Azure Functions",
+   "SQL Server",
+   "Redis"
+  ],
+  "Frontend": [
+   "Angular",
+   "TypeScript"
+  ],
+  "Cloud and tooling": [
+   "Azure",
+   "Docker",
+   "CI/CD"
+  ],
+  "Working knowledge": [
+   "Terraform",
+   "Python"
+  ]
+ },
+ "roles": {
+  "Examplecorp": [
+   {
+    "id": "ex-2"
+   },
+   {
+    "id": "ex-3"
+   },
+   {
+    "id": "ex-1",
+    "text": "Cut the median response time of the pricing API from 12s to 4s by caching tariff lookups in Redis and moving report generation to background jobs."
+   },
+   {
+    "id": "ex-4"
+   },
+   {
+    "id": "ex-5",
+    "text": "Mentored twelve engineers through code reviews and pairing; ten were promoted within a year."
+   }
+  ],
+  "Testco": [
+   {
+    "id": "te-1",
+    "text": "Ran Docker 300 containers in production and built a RabbitMQ-based messaging layer in C#."
+   },
+   {
+    "id": "te-3"
+   },
+   {
+    "id": "te-4"
+   },
+   {
+    "id": "te-5"
+   }
+  ],
+  "Samplesoft": [
+   {
+    "id": "ss-1"
+   },
+   {
+    "id": "ss-4"
+   }
+  ]
+ },
+ "keywords": [
+  {
+   "phrase": "Azure Functions",
+   "home": "bullet"
+  },
+  {
+   "phrase": "ASP.NET Core",
+   "home": "bullet"
+  },
+  {
+   "phrase": "event-driven",
+   "home": "bullet"
+  },
+  {
+   "phrase": "Angular",
+   "home": "skills"
+  },
+  {
+   "phrase": "SQL Server",
+   "home": "skills"
+  },
+  {
+   "phrase": "Kafka",
+   "home": "gap"
+  }
+ ]
+}

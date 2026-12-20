@@ -1,0 +1,148 @@
+# JobInTheBag profile. Copy to $JOBINTHEBAG_HOME/profile.toml (default ~/.jobinthebag/profile.toml) and edit.
+# Every value here has a default; delete what you do not need. The values below are illustrations:
+# replace them with your own.
+
+[candidate]
+name = "Sam Example"                 # informational; resume file names use the name in your track JSON
+
+[search]
+# A job passes the location rule when its location contains one of these (case-insensitive),
+# or when it is remote and remote_countries contains its country (or the country is unknown).
+locations = ["Remote"]               # for example ["Berlin", "Germany", "Remote"]
+remote_ok = true
+remote_countries = []                # empty means any country; for example ["Germany"] limits remote roles to it
+salary_floor = 0                     # annual, in `currency`; 0 turns the rule off. For example: salary_floor = 80000
+                                     # It is compared with the top of a stated annual range only.
+currency = "USD"                     # a salary in another currency is never compared with the floor
+contracts_ok = true                  # day-rate, fixed-term and contract roles are kept
+max_age_hours = 96                   # unprocessed jobs older than this are dropped as "aged out"
+
+# Ranking: a title that has one of these words AND one of stack_words ranks first.
+rank_salary_first = false            # true: a job that states an annual salary at or above salary_floor ranks above
+                                     # title matches (with no floor, any stated annual salary counts). Then the order below.
+rank_day_rate_first = false          # true, with rank_salary_first: a stated day rate counts as well
+include_titles = ["senior", "lead", "staff", "principal", "founding"]
+stack_words = ["python", "typescript", "java", "go", "react", "cloud", "data", "ai"]
+
+# Rules: a title with one of these words is dropped without asking Claude.
+exclude_titles = ["graduate", "intern", "internship", "apprentice"]
+# Titles with these are sent to Claude to judge (keep or drop), with title_guidance.
+judge_titles = ["qa", "test", "support", "data scientist", "devops", "sre", "sales", "manager"]
+# A title naming one of these languages is dropped, unless it also names a stack word (then Claude judges it).
+exclude_languages = []               # for example ["php", "ruby"]
+title_guidance = """
+Keep hands-on software engineering roles.
+Drop roles that are mainly QA, support, sales, pure DevOps/SRE, data science research,
+or management with no engineering. Keep anything uncertain.
+"""
+blocked_companies = []               # e.g. ["Some Agency"]: always dropped, with reason "blocked company"
+
+[thresholds]
+shortlist = 55                       # score at or above: shortlisted; below: skipped
+tailor = 70                          # shortlisted jobs scoring at or above this are tailored automatically
+
+[review]
+recheck = "low_score"                # after a fix: "always" = recheck every fix (a fresh critique, about $0.15);
+                                     # "low_score" = recheck only when the first critique scored below thresholds.tailor;
+                                     # "never" = a fix that passes the honesty check goes straight to ready
+
+[limits]
+fetch_per_run = 15
+judge_per_action = 40
+score_per_action = 15
+tailor_per_run = 3                   # automatic tailors per run; `jobinthebag tailor KEY` is outside this cap
+
+[jd]
+# Where job descriptions come from for jobs found in alert emails, tried in this order.
+#   boards:   the company's public Greenhouse, Lever or Ashby board, found by name
+#   linkedin: the public LinkedIn job page. LinkedIn's terms forbid automated access, so it is off
+#             unless you add it here: chain = ["boards", "linkedin", "browser"]
+#   browser:  Claude reads the public job page in the Claude app's browser pane, signed out of LinkedIn;
+#             remove it if you do not use the Claude app
+chain = ["boards", "browser"]
+
+[jd.linkedin]
+max_per_run = 30                     # pages read per run at most
+gap_seconds = 3                      # wait between requests; it stops for the run at the first block
+
+[jd.browser]
+max_per_run = 15                     # pages read per run at most; the rest wait for the next run
+gap_seconds = 20                     # wait between pages; doubled after LinkedIn says "too many requests"
+
+[run]
+stale_hours = 12                     # a run left open longer than this is closed as stale and a fresh one starts
+
+[export]
+auto_export = false                  # true: render the PDF as soon as a job is ready; false: `jobinthebag export KEY`
+paper = "A4"                         # "A4" or "Letter"
+renderer = "auto"                    # "auto" (Chrome, Edge or Chromium, then typst, then HTML only),
+                                     # "chromium", "typst" or "html"
+file_name = ""                       # exported file name without extension; "" means <Name>_Resume, for
+                                     # example SamExample_Resume. Never the company or role, so the file does
+                                     # not show it was tailored.
+
+[render]
+# Your own resume's look: `jobinthebag template import FILE.docx --track NAME` turns a Word or Google Docs resume into a
+# template. JobInTheBag fills only the tailored text into a copy of it, so fonts, colours and layout stay yours.
+template = "auto"                    # "auto" = use a track's DOCX template when it has one; "builtin" = always the built-in look
+docx_converter = "auto"              # DOCX to PDF: "auto" (LibreOffice, then Word on Windows), "libreoffice", "word" or "none"
+                                     # (none keeps the DOCX and also renders the built-in HTML and PDF)
+
+[costs]
+# Estimated model cost per action, in US dollars. These are rough numbers you tune, not a bill.
+# The run report ends with the estimate for the run.
+judge_titles = 0.01                  # per judge_titles action
+score = 0.05                         # per job scored
+tailor = 0.60                        # per job tailored
+critique = 0.15                      # per critique action
+fix = 0.30                           # per fix action
+recheck = 0.15                       # per recheck action
+max_per_run = 0                      # 0 means no limit. Above 0: no new model action starts once the next one
+                                     # would pass this estimate; the jobs left carry over to the next run
+
+[stats]
+min_sample = 15                      # `jobinthebag stats` suggests a threshold change only for a score band
+                                     # with at least this many applications
+
+# Tailoring files, all in the profile folder (see examples/sam-example for a complete set):
+#   tracks/<name>.json  the base resume of each track, in JSON Resume format
+#   bullets.toml        the approved bullet bank: [[bullet]] with id, role, text, optional tags/skills/tracks
+#   facts.toml          what is true: [skills."Python"] depth and roles, [numbers], [wording], [never_claim]
+# Run `jobinthebag validate-profile-data` to check them.
+
+# One entry per base resume. The scorer picks the best track for each job.
+[[tracks]]
+name = "main"
+label = "Software engineer"
+resume = "tracks/main.txt"           # relative to the profile folder; scoring reads this file. Tailoring uses the
+                                     # .json file next to it (tracks/main.json), or this path when it already ends in .json
+
+# A second track, for a different kind of role, goes here:
+# [[tracks]]
+# name = "second"
+# label = "Another kind of role"
+# resume = "tracks/second.txt"
+
+[sources.email_alerts]
+enabled = true
+# How alert emails reach JobInTheBag:
+#   "agent": Claude saves them into inbox/ with your mail tool (a model handles the mail)
+#   "imap":  the engine reads them itself over read-only IMAP, so no model sees your mail. Best for scheduled runs.
+#   "dir":   you drop .eml files into inbox/ yourself
+mode = "agent"
+senders = ["jobalerts-noreply@linkedin.com"]
+# For mode = "imap" (see docs/architecture.md for how to make a Gmail app password):
+# imap_host = "imap.gmail.com"
+# imap_user = "you@example.com"
+# imap_password_env = "JOBINTHEBAG_IMAP_PASSWORD"   # the NAME of an environment variable that holds the app password.
+#                                                # Never write the password itself in this file.
+# imap_folder = "INBOX"
+
+[sources.greenhouse]
+boards = []                          # board tokens, e.g. "examplecorp" from boards.greenhouse.io/examplecorp
+
+[sources.lever]
+boards = []
+
+[sources.ashby]
+boards = []

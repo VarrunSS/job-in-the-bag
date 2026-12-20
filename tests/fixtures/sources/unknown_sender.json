@@ -1,0 +1,7 @@
+{
+  "id": "msg-other-0001",
+  "from": "Sam Example <sam@example.com>",
+  "subject": "Lunch on Friday?",
+  "date": "Fri, 11 Dec 2026 12:00:00 +0000",
+  "plaintextBody": "Hi,\n\nAre you free for lunch on Friday?\n\nSam"
+}

@@ -1,0 +1,35 @@
+{
+ "track": "A",
+ "headline": "Senior Software Engineer | C# .NET 8 | Azure Functions | Angular",
+ "summary": "Senior software engineer with 9 years of experience building .NET and Angular systems. Strong in ASP.NET Core API design, event-driven processing on Azure Functions and performance work. Mentors engineers and ships features end to end.",
+ "skills": {
+  "Backend": [
+   "C#",
+   ".NET 8 / Haskell",
+   "ASP.NET Core",
+   "SQL Server (Redis, Kafka)",
+   "Redis"
+  ],
+  "Frontend": [
+   "Angular",
+   "TypeScript (Go)"
+  ],
+  "Cloud and tooling": [
+   "Azure (Functions, Kubernetes / Key Vault)",
+   "Docker",
+   "CI/CD"
+  ]
+ },
+ "roles": {
+  "Examplecorp": [{"id": "ex-2"}, {"id": "ex-3"}, {"id": "ex-4"}, {"id": "ex-5"}],
+  "Testco": [{"id": "te-1"}, {"id": "te-3"}, {"id": "te-4"}, {"id": "te-5"}],
+  "Samplesoft": [{"id": "ss-1"}, {"id": "ss-4"}]
+ },
+ "tech_stack": {
+  "Examplecorp": ["C#", "Docker (Kafka / Redis)", "Azure (Functions)"],
+  "Samplesoft": ["C#", "Azure (Functions, Terraform)"]
+ },
+ "keywords": [
+  {"phrase": "Azure Functions", "home": "skills"}
+ ]
+}
