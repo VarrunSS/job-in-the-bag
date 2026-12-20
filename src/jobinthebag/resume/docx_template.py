@@ -16,18 +16,19 @@ import io
 import json
 import re
 import unicodedata
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 from jobinthebag.errors import ResumeError
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-W = "{%s}" % W_NS
-R = "{%s}" % R_NS
+W = f"{{{W_NS}}}"
+R = f"{{{R_NS}}}"
 MAP_VERSION = 1
 DOCUMENT = "word/document.xml"
 RELS = "word/_rels/document.xml.rels"
@@ -631,12 +632,12 @@ def verify_filled(out: Path | str, template: Template, resume: dict[str, Any]) -
             elif w is None:
                 problems.append(f"paragraph {n} is extra: {preview(h, 90)!r}")
             else:
-                at = next((i for i, (a, b) in enumerate(zip(w, h)) if a != b), min(len(w), len(h)))
+                at = next((i for i, (a, b) in enumerate(zip(w, h, strict=False)) if a != b), min(len(w), len(h)))
                 lo = max(0, at - 25)
                 problems.append(f"paragraph {n} differs at character {at}: expected ...{w[lo:at + 45]!r}, "
                                 f"found ...{h[lo:at + 45]!r}")
     if want != have:
-        diff = sum(1 for a, b in zip(want, have) if a != b) + abs(len(want) - len(have))
+        diff = sum(1 for a, b in zip(want, have, strict=False) if a != b) + abs(len(want) - len(have))
         problems.append(f"{diff} paragraph(s) differ in all (expected {len(want)}, found {len(have)})")
     removed = removed_indexes(template.map)
     want_links = [lk for i, k in enumerate(tpl.kids) if i not in removed for lk in child_links(k, tpl.rels)]
@@ -1089,7 +1090,7 @@ def analyze(docx: Path | str, track: dict[str, Any], bullets: list[Any], track_n
     stack_fmt = None
     stack_proto = None
     first_bullet = None
-    for w, h, end in zip(work, role_at, ends):
+    for w, h, end in zip(work, role_at, ends, strict=False):
         cls[h].append("role_heading")
         j = h + 1
         dates_i = None

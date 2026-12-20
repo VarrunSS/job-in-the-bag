@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jobinthebag import db, workflow
@@ -10,7 +10,7 @@ from jobinthebag.errors import ResumeError, WorkflowError
 from jobinthebag.resume import model
 from tests.resume_fixtures import EXAMPLE, FakeRunner, copy_home, mutated, render_kw
 
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 GOOD = model.read_json(EXAMPLE / "plan.json")
 BAD = model.read_json(EXAMPLE / "plan-bad.json")
 FIXED = mutated(GOOD, summary="Senior software engineer with 9 years of experience building .NET and Angular "
@@ -411,7 +411,7 @@ class Export(TailorCase):
 
     def test_export_refused_unless_ready(self):
         key = self.add_job()
-        c = self.tailor_pass()
+        self.tailor_pass()
         with self.assertRaises(WorkflowError) as cm:
             workflow.export_job(self.home, key, now=NOW)
         self.assertIn("not ready", str(cm.exception))

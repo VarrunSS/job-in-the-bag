@@ -11,9 +11,10 @@ import email.utils
 import json
 import shutil
 import tempfile
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from jobinthebag import db, workflow
 from jobinthebag.config import db_path

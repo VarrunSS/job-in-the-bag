@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 import urllib.request
-from typing import Callable
+from collections.abc import Callable
 from urllib.parse import urlparse
 
 try:  # the engine may define the version; fall back for standalone use

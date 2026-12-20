@@ -13,9 +13,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 CONVERTERS = ("auto", "libreoffice", "word", "none")
 LIBREOFFICE_TIMEOUT = 180

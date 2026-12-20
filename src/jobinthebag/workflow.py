@@ -14,13 +14,44 @@ from typing import Any
 from urllib.parse import urlparse
 
 from jobinthebag import costs, db, gaps, triage
-from jobinthebag.config import (Profile, bullets_path, db_path, ensure_dirs, facts_path, inbox_dir, jd_dir,
-                             job_out_dir, job_work_dir, key_safe, load_profile, out_dir, profile_path,
-                             track_json_path, track_path, work_dir)
+from jobinthebag.config import (
+    Profile,
+    bullets_path,
+    db_path,
+    ensure_dirs,
+    facts_path,
+    inbox_dir,
+    jd_dir,
+    job_out_dir,
+    job_work_dir,
+    key_safe,
+    load_profile,
+    out_dir,
+    profile_path,
+    track_json_path,
+    track_path,
+    work_dir,
+)
 from jobinthebag.errors import JobInTheBagError, ResumeError, WorkflowError
-from jobinthebag.models import (CLOSED, DROPPED, EXPORTED, FETCHED, JUDGE, JDResult, NEEDS_JD,
-                             NEEDS_REVIEW, QUEUED, READY, REQUEST_FLAG, RawJob, SHORTLISTED, SKIPPED,
-                             TAILORED, TAILORING, USER_STATUSES)
+from jobinthebag.models import (
+    CLOSED,
+    DROPPED,
+    EXPORTED,
+    FETCHED,
+    JUDGE,
+    NEEDS_JD,
+    NEEDS_REVIEW,
+    QUEUED,
+    READY,
+    REQUEST_FLAG,
+    SHORTLISTED,
+    SKIPPED,
+    TAILORED,
+    TAILORING,
+    USER_STATUSES,
+    JDResult,
+    RawJob,
+)
 from jobinthebag.resume import build as rbuild
 from jobinthebag.resume import docx_convert as rconvert
 from jobinthebag.resume import docx_template as rtemplate
@@ -968,7 +999,7 @@ def _submit_report(conn, home, profile, action, payload, result, now, **_) -> st
     if not isinstance(result, dict):
         raise _problems(["expected {}"])
     db.finish_run(conn, action["run_id"], now)
-    from jobinthebag import dashboard   # imported here: dashboard imports this module
+    from jobinthebag import dashboard  # imported here: dashboard imports this module
     warning = dashboard.refresh(home, now, conn)
     return f"run {action['run_id']} finished\n" + (warning or f"dashboard: {out_dir(home) / 'dashboard.html'}")
 

@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from jobinthebag import db, workflow
@@ -11,7 +11,7 @@ from jobinthebag.models import JDResult, RawJob
 from jobinthebag.sources.base import SourceError
 from tests.profiles import TRACKS_AB_TOML, UK_SEARCH_TOML
 
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
 PROFILE = UK_SEARCH_TOML + TRACKS_AB_TOML + """
 [limits]

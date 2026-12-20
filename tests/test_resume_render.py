@@ -7,10 +7,8 @@ import unittest
 import zlib
 from pathlib import Path
 
-from jobinthebag.resume import build, render
-from jobinthebag.resume import tracer
-from tests.resume_fixtures import (FakeRunner, browser_found, load_example, long_resume, nothing_found,
-                                   tiny_pdf)
+from jobinthebag.resume import build, render, tracer
+from tests.resume_fixtures import FakeRunner, browser_found, load_example, long_resume, nothing_found, tiny_pdf
 
 
 class RenderCase(unittest.TestCase):

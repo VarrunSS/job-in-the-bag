@@ -199,7 +199,7 @@ class GapWriteTest(unittest.TestCase):
     def test_unexpected_error_restores_files(self):
         before = self.snapshot()
         with mock.patch("jobinthebag.gapwrite.validate_profile_data", side_effect=[[], RuntimeError("boom")]):
-            with self.assertRaises(Exception):
+            with self.assertRaisesRegex(RuntimeError, "boom"):
                 self.write({"skill": RXJS, "bullets": [bullet()]})
         self.assertEqual(self.snapshot(), before)
 

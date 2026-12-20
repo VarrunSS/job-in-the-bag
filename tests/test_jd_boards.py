@@ -3,7 +3,7 @@ import json
 import sqlite3
 import unittest
 import urllib.error
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from jobinthebag import db
@@ -11,7 +11,7 @@ from jobinthebag.jd.base import Blocked
 from jobinthebag.jd.boards import BoardsResolver, board_tokens
 
 FIX = Path(__file__).parent / "fixtures" / "sources"
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
 
 class FakeHttp:

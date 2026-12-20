@@ -1,6 +1,6 @@
 import json
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jobinthebag.models import RawJob
@@ -10,7 +10,7 @@ from jobinthebag.sources.greenhouse import GreenhouseSource
 from jobinthebag.sources.lever import LeverSource
 
 FIX = Path(__file__).parent / "fixtures" / "sources"
-SINCE = datetime(2026, 12, 1, tzinfo=timezone.utc)
+SINCE = datetime(2026, 12, 1, tzinfo=UTC)
 
 
 def fixture(name):
@@ -46,7 +46,7 @@ class GreenhouseTests(unittest.TestCase):
         j = self.jobs["gh:examplecorp:4001001"]
         self.assertEqual((j.company, j.role, j.location), ("Examplecorp", "Senior Backend Engineer", "London, UK"))
         self.assertEqual(j.url, "https://boards.greenhouse.io/examplecorp/jobs/4001001")
-        self.assertEqual(j.posted_at, datetime(2026, 12, 8, 15, 0, tzinfo=timezone.utc))
+        self.assertEqual(j.posted_at, datetime(2026, 12, 8, 15, 0, tzinfo=UTC))
         self.assertIsNone(j.remote)
         self.assertEqual(j.source, "greenhouse")
 
@@ -85,7 +85,7 @@ class LeverTests(unittest.TestCase):
     def test_fields_and_salary(self):
         j = self.jobs["lv:sampleworks:aaaa1111-0000-4000-8000-000000000001"]
         self.assertEqual((j.company, j.role, j.location), ("Sampleworks", "Senior Full-Stack Engineer", "London"))
-        self.assertEqual(j.posted_at, datetime(2026, 12, 9, 8, 0, tzinfo=timezone.utc))
+        self.assertEqual(j.posted_at, datetime(2026, 12, 9, 8, 0, tzinfo=UTC))
         self.assertEqual((j.salary_min, j.salary_max, j.currency, j.salary_period),
                          (85000.0, 105000.0, "GBP", "year"))
         self.assertIsNone(j.remote)
@@ -118,7 +118,7 @@ class AshbyTests(unittest.TestCase):
     def test_fields_and_compensation(self):
         j = self.jobs["ab:demo-labs:bbbb2222-0000-4000-8000-000000000001"]
         self.assertEqual((j.company, j.role, j.location), ("Demo Labs", "Founding Engineer", "London, UK"))
-        self.assertEqual(j.posted_at, datetime(2026, 12, 9, 9, 30, tzinfo=timezone.utc))
+        self.assertEqual(j.posted_at, datetime(2026, 12, 9, 9, 30, tzinfo=UTC))
         self.assertEqual((j.salary_min, j.salary_max, j.currency, j.salary_period),
                          (90000.0, 120000.0, "GBP", "year"))
         self.assertEqual(j.salary_text, "£90K - £120K")

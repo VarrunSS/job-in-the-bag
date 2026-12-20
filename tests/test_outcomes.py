@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jobinthebag import cli, db, outcomes
@@ -9,7 +9,7 @@ from jobinthebag.config import db_path
 from jobinthebag.errors import WorkflowError
 from tests.resume_fixtures import copy_home
 
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
 
 class OutcomeCase(unittest.TestCase):

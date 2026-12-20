@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jobinthebag.resume import docx_convert as dc, render
+from jobinthebag.resume import docx_convert as dc
+from jobinthebag.resume import render
 from tests.resume_fixtures import EXAMPLE_DOCX, tiny_pdf
 
 

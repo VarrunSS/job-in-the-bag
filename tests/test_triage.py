@@ -1,11 +1,12 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from jobinthebag import triage
+from jobinthebag.errors import ProfileError
 from jobinthebag.models import RawJob
 from tests.profiles import uk_profile
 
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
 
 def job(role="Senior .NET Developer", company="Examplecorp", location="London, United Kingdom", **kw):
@@ -212,7 +213,7 @@ class RankTests(unittest.TestCase):
         from jobinthebag import config
         p = config.parse_profile({"search": {"rank_salary_first": True, "rank_day_rate_first": True}})
         self.assertTrue(p.search.rank_salary_first and p.search.rank_day_rate_first)
-        with self.assertRaises(Exception):
+        with self.assertRaises(ProfileError):
             config.parse_profile({"search": {"rank_salary_first": "yes"}})
 
     def test_examples_state_the_setting(self):

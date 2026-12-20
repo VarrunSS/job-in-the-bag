@@ -1,9 +1,9 @@
 """IMAP mail mode. No network: the mailbox is an in-memory fake that only allows what an honest reader needs."""
 import imaplib
-import unittest
-from datetime import datetime, timezone
-from pathlib import Path
 import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
 
 from jobinthebag import db, workflow
 from jobinthebag.config import db_path
@@ -12,7 +12,7 @@ from jobinthebag.sources.email_alerts import EmailAlertsSource, _imap_date
 from tests.test_workflow import WorkflowCase
 
 FIX = Path(__file__).parent / "fixtures" / "sources"
-SINCE = datetime(2026, 12, 1, tzinfo=timezone.utc)
+SINCE = datetime(2026, 12, 1, tzinfo=UTC)
 LINKEDIN = "jobalerts-noreply@linkedin.com"
 PASSWORD = "app-pass-word-1234"
 ENV = {"JOBINTHEBAG_IMAP_PASSWORD": PASSWORD}
@@ -122,8 +122,8 @@ class ImapTests(unittest.TestCase):
                           ("FROM", "alerts@totaljobs.com", "SINCE", "01-Dec-2026")])
 
     def test_since_date_is_always_english(self):
-        self.assertEqual(_imap_date(datetime(2026, 3, 9, tzinfo=timezone.utc)), "09-Mar-2026")
-        self.assertEqual(_imap_date(datetime(2026, 12, 31, tzinfo=timezone.utc)), "31-Dec-2026")
+        self.assertEqual(_imap_date(datetime(2026, 3, 9, tzinfo=UTC)), "09-Mar-2026")
+        self.assertEqual(_imap_date(datetime(2026, 12, 31, tzinfo=UTC)), "31-Dec-2026")
 
     def test_a_folder_with_spaces_is_quoted(self):
         box = self.two_alerts()
@@ -243,6 +243,7 @@ class ImapInTheWorkflow(WorkflowCase):
 
     def now(self, hours=0):
         from datetime import timedelta
+
         from tests.test_workflow import NOW
         return NOW + timedelta(hours=hours)
 

@@ -40,7 +40,7 @@ def topic_key(name: str, facts: Any = None) -> str:
 
 
 def _clean(text: Any) -> str:
-    from jobinthebag.workflow import _clean_text      # late import: workflow imports this module
+    from jobinthebag.workflow import _clean_text  # late import: workflow imports this module
     return _clean_text(text, TEXT_LIMIT)
 
 

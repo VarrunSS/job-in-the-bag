@@ -2,7 +2,7 @@
 import json
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from jobinthebag import db, gaps
@@ -11,7 +11,7 @@ from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model
 from tests.resume_fixtures import copy_home
 
-NOW = datetime(2026, 12, 17, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
 
 
 class GapStoreTest(unittest.TestCase):

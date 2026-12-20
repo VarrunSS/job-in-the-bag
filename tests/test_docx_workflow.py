@@ -13,8 +13,9 @@ from unittest import mock
 
 from jobinthebag import cli, config, workflow
 from jobinthebag.config import job_out_dir, job_work_dir
-from jobinthebag.errors import WorkflowError
-from jobinthebag.resume import docx_template as dt, model
+from jobinthebag.errors import ProfileError, WorkflowError
+from jobinthebag.resume import docx_template as dt
+from jobinthebag.resume import model
 from tests.resume_fixtures import EXAMPLE, EXAMPLE_DOCX, FakeRunner, edit_docx, render_kw
 from tests.test_docx_convert import FakeRun, which_only
 from tests.test_tailoring_workflow import NOW, TailorCase
@@ -218,7 +219,7 @@ class ConfigTests(unittest.TestCase):
 
     def test_bad_values_are_refused(self):
         for bad in ({"docx_converter": "pandoc"}, {"template": "mine"}, {"docx_converter": 3}):
-            with self.assertRaises(Exception):
+            with self.assertRaises(ProfileError):
                 config.parse_profile({"render": bad})
 
     def test_example_profile_states_the_settings(self):

@@ -1,7 +1,11 @@
+import contextlib
+import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobinthebag import cli, costs, dashboard, db, gaps, workflow
 from jobinthebag.config import db_path, job_out_dir, job_work_dir, key_safe, load_profile, work_dir
@@ -9,10 +13,6 @@ from jobinthebag.errors import WorkflowError
 from jobinthebag.forget import forget_job
 from tests.resume_fixtures import EXAMPLE, copy_home
 from tests.test_tailoring_workflow import NOW
-import contextlib
-import io
-import os
-from unittest import mock
 
 
 class ForgetCase(unittest.TestCase):

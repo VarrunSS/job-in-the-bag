@@ -17,6 +17,10 @@ def _list_of_text(v: Any) -> bool:
     return isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)
 
 
+def _has_text(entry: dict[str, Any], key: str) -> bool:
+    return isinstance(entry.get(key), str) and bool(entry[key].strip())
+
+
 def _top_problems(top: Any) -> list[str]:
     if not isinstance(top, list):
         return ["top must be a list of the job's biggest needs"]
@@ -25,11 +29,9 @@ def _top_problems(top: Any) -> list[str]:
     if not lo <= len(top) <= hi:
         out.append(f"top must have {lo} to {hi} entries, it has {len(top)}")
     for i, e in enumerate(top):
-        def text(k: str) -> bool:
-            return isinstance(e.get(k), str) and bool(e[k].strip())
-        if not isinstance(e, dict) or not text("need"):
+        if not isinstance(e, dict) or not _has_text(e, "need"):
             out.append(f'top[{i}] must be an object with a "need"')
-        elif not (e.get("gap") is True or (text("bullet") and text("shown"))):
+        elif not (e.get("gap") is True or (_has_text(e, "bullet") and _has_text(e, "shown"))):
             out.append(f'top[{i}] needs "bullet" and "shown", or "gap": true')
     return out
 

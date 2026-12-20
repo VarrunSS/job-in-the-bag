@@ -9,7 +9,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-from jobinthebag.resume import build, docx_template as dt
+from jobinthebag.resume import build
+from jobinthebag.resume import docx_template as dt
 from tests.resume_fixtures import EXAMPLE_DOCX, base_plan, edit_docx, load_example
 
 W = dt.W
@@ -417,8 +418,8 @@ class FontTests(Base):
             for info in zin.infolist():
                 zout.writestr(info, zin.read(info.filename))
             zout.writestr("word/fontTable.xml",
-                          '<w:fonts xmlns:w="%s" xmlns:r="%s"><w:font w:name="Calibri"/><w:font w:name="Noto Sans Symbols">'
-                          '<w:embedRegular r:id="rId1"/></w:font></w:fonts>' % (dt.W_NS, dt.R_NS))
+                          f'<w:fonts xmlns:w="{dt.W_NS}" xmlns:r="{dt.R_NS}"><w:font w:name="Calibri"/><w:font w:name="Noto Sans Symbols">'
+                          '<w:embedRegular r:id="rId1"/></w:font></w:fonts>')
         names, embedded = dt.docx_fonts(src)
         self.assertEqual(names, ["Calibri", "Noto Sans Symbols"])
         self.assertEqual(embedded, {"Noto Sans Symbols"})

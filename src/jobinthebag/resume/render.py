@@ -12,10 +12,11 @@ import shutil
 import subprocess
 import tempfile
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
-from typing import Any, Callable
+from typing import Any
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "data" / "templates"
 SECTION_LABELS = {"summary": "Summary", "skills": "Skills", "experience": "Experience",

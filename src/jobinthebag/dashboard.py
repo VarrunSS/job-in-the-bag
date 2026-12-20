@@ -152,7 +152,7 @@ def _gaps_state(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
 
 
 def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime) -> dict[str, Any]:
-    from jobinthebag.workflow import _issues_for   # imported here: workflow refreshes the page after a run
+    from jobinthebag.workflow import _issues_for  # imported here: workflow refreshes the page after a run
     home = Path(home)
     st = stats.compute_from(conn, profile)
     applied_at, waiting = {}, set()

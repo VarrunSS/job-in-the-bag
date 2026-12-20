@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jobinthebag.resume import build, docx_template as dt, tracer
+from jobinthebag.resume import build, tracer
+from jobinthebag.resume import docx_template as dt
 from tests.resume_fixtures import EXAMPLE_DOCX, base_plan, edit_docx, load_example
 
 
@@ -68,7 +69,7 @@ class TemplateTextTests(Base):
         self.assertEqual(r.level, "PASS", r.detail)
 
     def test_an_invisible_character_fails(self):
-        r = self.result(self.check(self.edited("Sam Example</w:t>", "Sam​Example</w:t>")), "template-text")
+        r = self.result(self.check(self.edited("Sam Example</w:t>", "Sam\u200bExample</w:t>")), "template-text")
         self.assertEqual(r.level, "FAIL")
         self.assertIn("characters", r.detail)
 

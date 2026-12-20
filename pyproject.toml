@@ -35,3 +35,17 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 jobinthebag = ["data/*.toml", "data/templates/*"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+# Listed here, and the version pinned in CI, so that a new ruff release cannot change what is checked.
+select = [
+    "E4", "E7", "E9", "F",      # pycodestyle and pyflakes: likely mistakes
+    "B",                        # bugbear: common bugs
+    "I",                        # import order
+    "PLE",                      # pylint errors, including invisible characters
+    "RUF100",                   # unused noqa comments
+    "UP",                       # syntax for the oldest Python supported
+]

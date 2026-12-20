@@ -9,14 +9,14 @@ import functools
 import math
 import re
 import unicodedata
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterator
+from typing import Any
 
 from jobinthebag.errors import ResumeError
 from jobinthebag.resume import docx_template
 from jobinthebag.resume.build import build_resume, fixed_parts
-from jobinthebag.resume.model import (Bullet, Facts, Skill, all_skill_terms, resume_plain_text,
-                                work_summary_lines)
+from jobinthebag.resume.model import Bullet, Facts, Skill, all_skill_terms, resume_plain_text, work_summary_lines
 
 DASHES = ("\u2013", "\u2014", "\u2015")
 # Measured against the real browser output (tests/test_resume_render.py): one page of the template holds
@@ -241,7 +241,7 @@ class SkillMatcher:
     def spans(self, text: str) -> list[tuple[int, int, Skill]]:
         """Non-overlapping matches, longest first. A version number after a name belongs to the match."""
         found = []
-        for rx, term, skill in self.terms:
+        for rx, _term, skill in self.terms:
             for m in rx.finditer(text):
                 found.append((m.start(), m.end(), skill, 0))
         toks = _tokens_with_spans(text)
@@ -416,7 +416,7 @@ def _diff(a: Any, b: Any, path: str = "") -> list[str]:
     if isinstance(a, list) and isinstance(b, list):
         if len(a) != len(b):
             return [f"{path} (length {len(a)} vs {len(b)})"]
-        return [d for i, (x, y) in enumerate(zip(a, b)) for d in _diff(x, y, f"{path}[{i}]")]
+        return [d for i, (x, y) in enumerate(zip(a, b, strict=True)) for d in _diff(x, y, f"{path}[{i}]")]
     return [] if a == b else [path or "(top level)"]
 
 

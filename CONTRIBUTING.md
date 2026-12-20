@@ -18,7 +18,7 @@ PYTHONPATH=src python -m unittest discover -s tests -t . -v
 ```
 On Windows PowerShell: `$env:PYTHONPATH="src"; python -m unittest discover -s tests -t . -v`
 
-CI also runs `ruff check .` with the default rules.
+CI also runs `ruff check .` (the version pinned in `.github/workflows/ci.yml`, with the rules listed in `pyproject.toml`).
 
 ## Adding a source
 1. Implement `jobinthebag.sources.base.Source` in `src/jobinthebag/sources/<name>.py`:

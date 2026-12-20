@@ -9,8 +9,20 @@ import sys
 from pathlib import Path
 
 from jobinthebag import __version__, dashboard, db, demo, forget, gaps, outcomes, stats, workflow
-from jobinthebag.config import (bullets_path, db_path, ensure_dirs, get_home, inbox_dir, jd_dir, load_profile,
-                             profile_path, track_docx_path, track_json_path, track_path, work_dir)
+from jobinthebag.config import (
+    bullets_path,
+    db_path,
+    ensure_dirs,
+    get_home,
+    inbox_dir,
+    jd_dir,
+    load_profile,
+    profile_path,
+    track_docx_path,
+    track_json_path,
+    track_path,
+    work_dir,
+)
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.models import USER_STATUSES
 from jobinthebag.resume import docx_convert as rconvert

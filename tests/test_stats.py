@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import StringIO
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from jobinthebag.config import db_path
 from jobinthebag.errors import WorkflowError
 from tests.resume_fixtures import copy_home
 
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
 
 class StatsCase(unittest.TestCase):

@@ -104,6 +104,7 @@ class CLITests(unittest.TestCase):
 
     def test_refresh_failure_warns_and_does_not_fail_mark(self):
         from unittest import mock
+
         from jobinthebag import dashboard
         key = self.add_job()
         with mock.patch.object(dashboard, "write", side_effect=OSError("disk full")):

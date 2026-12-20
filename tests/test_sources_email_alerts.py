@@ -1,13 +1,13 @@
 import shutil
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jobinthebag.sources.email_alerts import EmailAlertsSource
 
 FIX = Path(__file__).parent / "fixtures" / "sources"
-SINCE = datetime(2026, 12, 1, tzinfo=timezone.utc)
+SINCE = datetime(2026, 12, 1, tzinfo=UTC)
 
 
 class EmailAlertsTests(unittest.TestCase):
@@ -45,7 +45,7 @@ class EmailAlertsTests(unittest.TestCase):
         self.assertEqual((j.salary_min, j.salary_max, j.currency, j.salary_period),
                          (80000.0, 95000.0, "GBP", "year"))
         self.assertEqual(j.source, "email_alerts")
-        self.assertEqual(j.posted_at, datetime(2026, 12, 10, 8, 15, tzinfo=timezone.utc))
+        self.assertEqual(j.posted_at, datetime(2026, 12, 10, 8, 15, tzinfo=UTC))
         self.assertIsNone(j.jd_text)
         # Noise lines are not mistaken for the location or salary.
         self.assertEqual(jobs["li:1000000002"].salary_text, "")
@@ -89,7 +89,7 @@ class EmailAlertsTests(unittest.TestCase):
         jobs = self.by_key(self.source().collect(SINCE))
         self.assertEqual(sorted(jobs), ["li:1000000001", "li:2000000001", "li:2000000003"])
         self.assertEqual(jobs["li:2000000001"].salary_min, 110000.0)
-        self.assertEqual(jobs["li:2000000001"].posted_at, datetime(2026, 12, 12, 7, 30, tzinfo=timezone.utc))
+        self.assertEqual(jobs["li:2000000001"].posted_at, datetime(2026, 12, 12, 7, 30, tzinfo=UTC))
 
     def test_html_only_json_falls_back_to_stripped_html(self):
         self.put("linkedin_html_only.json")
@@ -98,7 +98,7 @@ class EmailAlertsTests(unittest.TestCase):
         self.assertEqual(jobs["li:1000000005"].role, "Staff Engineer")
         self.assertEqual(jobs["li:1000000005"].company, "Htmlco")
         # no `date`: internalDate is used
-        self.assertEqual(jobs["li:1000000005"].posted_at, datetime(2026, 12, 11, 8, 15, tzinfo=timezone.utc))
+        self.assertEqual(jobs["li:1000000005"].posted_at, datetime(2026, 12, 11, 8, 15, tzinfo=UTC))
 
     def test_totaljobs(self):
         self.put("totaljobs_alert.json")

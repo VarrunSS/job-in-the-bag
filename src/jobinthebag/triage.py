@@ -11,7 +11,7 @@ from typing import Any
 from jobinthebag.config import Profile
 from jobinthebag.db import parse_ts, to_utc
 from jobinthebag.models import DROPPED, JUDGE, QUEUED
-from jobinthebag.sources.salary import parse_salary  # noqa: F401  (re-exported)
+from jobinthebag.sources.salary import parse_salary
 
 _LEGAL_SUFFIXES = {"ltd", "limited", "inc", "incorporated", "llc", "llp", "lp", "plc", "gmbh",
                    "corp", "corporation", "co"}

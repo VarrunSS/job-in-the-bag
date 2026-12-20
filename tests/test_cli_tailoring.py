@@ -4,14 +4,14 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jobinthebag import cli, db, workflow
 from jobinthebag.config import db_path, job_out_dir, job_work_dir
 from tests.resume_fixtures import EXAMPLE, copy_home
 
-NOW = datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
 
 class TailoringCLI(unittest.TestCase):

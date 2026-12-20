@@ -24,7 +24,7 @@ import re
 import shutil
 import ssl
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jobinthebag.models import JDResult, RawJob
@@ -129,7 +129,7 @@ class EmailAlertsSource:
 
     # -- helpers ----------------------------------------------------------
 
-    def _parse_message(self, msg: "_Message", cutoff: datetime) -> tuple[str, list[RawJob]]:
+    def _parse_message(self, msg: _Message, cutoff: datetime) -> tuple[str, list[RawJob]]:
         """("parsed" | "unknown" | "old", jobs). Counts the message in parsed, skipped or skipped_old."""
         kind = self._classify(msg)
         if kind is None:
@@ -244,7 +244,7 @@ def _parse_date(value) -> datetime | None:
     text = str(value).strip()
     if text.isdigit():  # epoch milliseconds (Gmail internalDate)
         try:
-            return datetime.fromtimestamp(int(text) / 1000, tz=timezone.utc)
+            return datetime.fromtimestamp(int(text) / 1000, tz=UTC)
         except (ValueError, OverflowError, OSError):
             return None
     try:

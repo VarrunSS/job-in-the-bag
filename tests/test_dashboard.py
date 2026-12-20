@@ -3,7 +3,7 @@ import re
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
@@ -12,7 +12,7 @@ from jobinthebag import dashboard, db, outcomes, stats
 from jobinthebag.config import db_path, job_out_dir, job_work_dir, load_profile
 from tests.resume_fixtures import copy_home
 
-NOW = datetime(2026, 12, 16, 9, 40, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 16, 9, 40, tzinfo=UTC)
 
 
 class DashboardCase(unittest.TestCase):
@@ -211,10 +211,10 @@ class CollectTests(DashboardCase):
 
     def test_synced_at_is_last_sync_event(self):
         a = self.add("exported", company="Alpha", role="Dev")
-        b = self.add("exported", company="Beta", role="Dev")
+        self.add("exported", company="Beta", role="Dev")
         outcomes.mark(self.home, a, "applied", "2026-12-01", now=NOW)
         self.assertIsNone(self.collect()["synced_at"])
-        later = datetime(2026, 12, 15, 8, 15, tzinfo=timezone.utc)
+        later = datetime(2026, 12, 15, 8, 15, tzinfo=UTC)
         outcomes.sync_apply(self.home, {"receipts": [
             {"company": "Beta", "role": "Dev", "date": "2026-12-10", "evidence": "x"}]}, now=later)
         self.assertEqual(self.collect()["synced_at"], db.iso(later))
@@ -372,7 +372,7 @@ class RenderTests(DashboardCase):
             self.assertIn(f"'{name}'", html)
 
     def test_main_step_is_a_primary_button(self):
-        short = self.add("shortlisted", key="mn:s1")
+        self.add("shortlisted", key="mn:s1")
         old = self.add("exported", key="mn:o1", company="Old Co")
         outcomes.mark(self.home, old, "applied", "2026-12-01", now=NOW)
         html = self.page()

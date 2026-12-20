@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from jobinthebag.models import JDResult, RawJob
 from jobinthebag.sources.base import SourceError
@@ -12,8 +12,8 @@ from jobinthebag.sources.http import HttpGet, PoliteHttp
 def to_utc(value: datetime) -> datetime:
     """Aware UTC datetime; a naive value is taken as UTC."""
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def parse_iso(value) -> datetime | None:
@@ -27,7 +27,7 @@ def parse_iso(value) -> datetime | None:
 
 def from_millis(value) -> datetime | None:
     try:
-        return datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc)
+        return datetime.fromtimestamp(int(value) / 1000, tz=UTC)
     except (TypeError, ValueError, OverflowError, OSError):
         return None
 

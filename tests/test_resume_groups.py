@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jobinthebag.resume import build, docx_template as dt, model, render, tracer
+from jobinthebag.resume import build, model, render, tracer
+from jobinthebag.resume import docx_template as dt
 from jobinthebag.resume.validate import validate_profile_data
 from tests.resume_fixtures import EXAMPLE_DOCX, base_plan, copy_home, edit_docx, load_example
 
@@ -197,7 +198,7 @@ class InTheTracer(unittest.TestCase):
         self.fail(rep, "dashes")
 
     def test_a_hidden_character_inside_a_group_fails(self):
-        rep = self.run_plan(self.plan_with({"Cloud and tooling": ["Azure (Func​tions)"]}))
+        rep = self.run_plan(self.plan_with({"Cloud and tooling": ["Azure (Func\u200btions)"]}))
         self.fail(rep, "characters")
 
     def test_keyword_coverage_counts_the_children(self):

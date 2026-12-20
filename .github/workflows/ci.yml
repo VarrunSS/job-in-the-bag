@@ -48,7 +48,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Lint
-        run: pipx run ruff check .
+        run: pipx run ruff==0.17.8 check .
       - name: Plugin manifest is valid JSON
         run: |
           python -c "import json; json.load(open('.claude-plugin/plugin.json')); json.load(open('.claude-plugin/marketplace.json'))"
