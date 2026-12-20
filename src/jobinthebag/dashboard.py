@@ -36,8 +36,8 @@ STATUS_LABELS: dict[str, str] = {
     "dropped": "Filtered out",
 }
 TODO_ORDER = ("ready", "review", "jd")
-_SAFE_KEY = re.compile(r"[A-Za-z0-9:._@+=-]+")
-_WEB_URL = re.compile(r"https?://[^\s/]+", re.I)
+_SAFE_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._@+=-]*")   # never a leading dash: it would read as an option
+_WEB_URL = re.compile(r"https?://[^\s/\"'<>`]+[^\s\"'<>`]*", re.I)
 DOT = "\u00b7"
 
 
@@ -207,7 +207,7 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
                 commands.append({"label": "Mark no reply", "command": f"jobinthebag mark {key} no-reply"})
         jobs.append({"key": key, "company": r["company"], "role": r["role"], "score": r["score"],
                      "status": status, "label": STATUS_LABELS.get(status, status), "group": group,
-                     "note": note, "url": url if _WEB_URL.match(url) else "", "pdf": pdf,
+                     "note": note, "url": url if _WEB_URL.fullmatch(url) else "", "pdf": pdf,
                      "commands": commands, "followup": followup, "applied_at": when or "",
                      "from_email": key in from_email, "found_at": r["found_at"] or "",
                      "details": details, "stale": stale, "removed": removed})
@@ -628,8 +628,11 @@ def _open_button(attr: str, value: str, label: str) -> str:
     return f'<button type="button" class="btn needs-js" {attr}="{esc(value)}">{_ACT_ICONS[label]}{label}</button>'
 
 
-def _mark_menu(key: str) -> str:
-    opts = "".join(f'<option value="{s}">{esc(STATUS_LABELS.get(s, s))}</option>' for s in USER_STATUSES)
+def _mark_menu(key: str, status: str, applied: bool) -> str:
+    """The outcomes a job can move to: never its own status, and never applied again once it has been,
+    since that would reset the applied date."""
+    choices = [s for s in USER_STATUSES if s != status and not (applied and s == "applied")]
+    opts = "".join(f'<option value="{s}">{esc(STATUS_LABELS.get(s, s))}</option>' for s in choices)
     return (f'<select class="markas" data-key="{esc(key)}" aria-label="Mark this job as">'
             f'<option value="">Mark as...</option>{opts}</select>')
 
@@ -665,7 +668,7 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
         acts.append(f'<button type="button" class="needs-js{kind}" {target}>'
                     f'{_ACT_ICONS.get(c["label"], "")}{esc(c["label"])}</button>')
     if app and not removed and j["group"] in ("ready", "applied") and _SAFE_KEY.fullmatch(j["key"]):
-        acts.append(_mark_menu(j["key"]))
+        acts.append(_mark_menu(j["key"], j["status"], bool(j["applied_at"])))
     if j["status"] == "applied" and not j.get("followup") and not removed:
         acts.append('<span class="muted small">Waiting for a reply</span>')
     tag = _TAG.get(j["status"], "")

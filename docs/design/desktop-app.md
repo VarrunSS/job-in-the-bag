@@ -34,7 +34,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 - turns runnable commands (mark, remove, unremove, restore, export, check) into buttons that carry their arguments as JSON (`data-run`);
 - keeps commands that need Claude or a file (tailor, paste a JD, the gap interview) as copy buttons;
 - turns Open posting, Open PDF and Open folder into buttons that ask the app to open them;
-- adds a "Mark as" menu (applied, replied, interview, offer, rejected, no reply, withdrawn) to ready and applied jobs;
+- adds a "Mark as" menu of outcomes (applied, replied, interview, offer, rejected, no reply, withdrawn) to ready and applied jobs, leaving out the job's own status, and "applied" once it has an applied date, since marking it again would reset that date;
 - sends every request to the parent window with `postMessage`, never acting on its own.
 
 **App page** (`app/dashboard-app.html`):
@@ -42,8 +42,8 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 - Runs the engine with `childProcess.spawn` (no shell), so nothing in an argument is ever read as a command.
 - Shows the dashboard HTML in an `<iframe sandbox="allow-scripts">`. It accepts messages only from that frame and only in the allowed shapes: a known command, a key that matches the engine's safe-key pattern, a known status, a relative output path with no `..`, an http(s) URL.
 - Asks in the page before Remove ("It stays in your data; Undo brings it back").
-- Runs one command at a time, shows its result in one line (Check shows its full output), then reloads the dashboard.
-- Opens files with the app's `shell.openPath`, and URLs with the system's default browser.
+- Runs one command or reload at a time, shows its result in one line (Check shows its full output), then reloads the dashboard.
+- Opens only PDFs and folders under the output folder, with the app's `shell.openPath`, and http(s) URLs with the system's default browser.
 - Outside the installed app it shows an Install button, as the install test did.
 
 **Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. The README documents it.

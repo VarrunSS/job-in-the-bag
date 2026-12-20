@@ -572,12 +572,36 @@ class AppModeTests(DashboardCase):
         outcomes.mark(self.home, applied, "applied", "2026-12-01", now=NOW)
         self.add("shortlisted", key="ap:m3")
         html = self.page()
-        for key in (ready, applied):
-            menu = re.search(r'<select class="markas" data-key="' + re.escape(key) + r'".*?</select>', self.row(html, key), re.S)
-            self.assertIsNotNone(menu, key)
-            values = re.findall(r'<option value="([^"]*)"', menu.group(0))
-            self.assertEqual(values, ["", "applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"])
+        everything = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"]
+        self.assertEqual(self.menu_values(html, ready), everything)
+        self.assertEqual(self.menu_values(html, applied), everything[1:])
         self.assertNotIn('class="markas"', self.row(html, "ap:m3"))
+
+    def menu_values(self, html, key):
+        menu = re.search(r'<select class="markas" data-key="' + re.escape(key) + r'".*?</select>', self.row(html, key), re.S)
+        return re.findall(r'<option value="([^"]+)"', menu.group(0)) if menu else None
+
+    def test_mark_menu_leaves_out_the_current_status_and_applied_once_applied(self):
+        interview = self.add("exported", key="ap:i")
+        outcomes.mark(self.home, interview, "applied", "2026-12-01", now=NOW)
+        outcomes.mark(self.home, interview, "interview", "2026-12-05", now=NOW)
+        html = self.page()
+        self.assertEqual(self.menu_values(html, interview), ["replied", "offer", "rejected", "no-reply", "withdrawn"])
+
+    def test_keys_starting_with_a_dash_get_no_buttons(self):
+        self.add("exported", key="-h")
+        html = self.page()
+        self.assertNotIn("data-run=", html)
+        self.assertNotIn('class="markas"', html)
+
+    def test_urls_with_quotes_or_angle_brackets_are_not_offered(self):
+        self.add("exported", key="ap:u1", url='https://example.com/a"b')
+        self.add("exported", key="ap:u2", url="https://example.com/a<b>")
+        self.add("exported", key="ap:u3", url="https://example.com/jobs?id=1&ref=x")
+        data = self.collect()
+        self.assertEqual(self.job(data, "ap:u1")["url"], "")
+        self.assertEqual(self.job(data, "ap:u2")["url"], "")
+        self.assertEqual(self.job(data, "ap:u3")["url"], "https://example.com/jobs?id=1&ref=x")
 
     def test_unsafe_key_gets_no_run_buttons(self):
         self.add("exported", key="bad key;rm")

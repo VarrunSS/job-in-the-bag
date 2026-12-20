@@ -115,7 +115,7 @@ If you use the Claude desktop app, the dashboard can run as an app of its own. I
 2. Open it in the Claude desktop app and choose **Install as app**.
 3. In the app, enter your Python command (for example `py -3`) and the plugin folder, then allow full access when asked. The app needs it to run JobInTheBag on your computer.
 
-The artifact holds only the page, never your data: the app reads your profile folder on your computer each time. Only the commands listed above can run from it. The design is in [docs/design/desktop-app.md](docs/design/desktop-app.md).
+The artifact holds only the page, never your data: the app reads your profile folder on your computer each time. It runs only a fixed set of JobInTheBag commands (mark, remove and undo, restore, export and check) and opens only resumes, their folders and job postings. The design is in [docs/design/desktop-app.md](docs/design/desktop-app.md).
 
 ### In Claude Code
 

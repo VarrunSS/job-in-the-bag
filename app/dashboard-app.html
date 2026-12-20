@@ -71,7 +71,7 @@ pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px
 <script type="module">
 {
 const $ = id => document.getElementById(id);
-const KEY = /^[A-Za-z0-9:._@+=-]+$/;
+const KEY = /^[A-Za-z0-9][A-Za-z0-9:._@+=-]*$/;   // as the engine: never a leading dash
 const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"];
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
 const STORE = "jobinthebag-app";
@@ -103,7 +103,9 @@ function drawIcon() {
 
 // Run the engine with fixed arguments: no shell, so nothing in an argument is read as a command.
 function engine(args) {
-  const words = (saved.py || "").trim().split(/\s+/).filter(Boolean);
+  const py = (saved.py || "").trim();
+  const quoted = py.match(/^"([^"]+)"\s*(.*)$/);   // "C:\Program Files\Python\python.exe" -X ...
+  const words = quoted ? [quoted[1], ...quoted[2].split(/\s+/).filter(Boolean)] : py.split(/\s+/).filter(Boolean);
   const sep = plat === "win32" ? "\\" : "/";
   const script = saved.dir.replace(/[\\/]+$/, "") + sep + "scripts" + sep + "jobinthebag.py";
   return new Promise(resolve => {
@@ -115,7 +117,9 @@ function engine(args) {
     p.on("close", code => resolve({ code, out, err }));
   });
 }
-const firstLine = text => (text || "").split(/\r?\n/).map(s => s.trim()).find(Boolean) || "";
+const lines = text => (text || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+const firstLine = text => lines(text)[0] || "";
+const lastLine = text => lines(text).slice(-1)[0] || "";
 
 async function load(note) {
   if (!saved.py || !saved.dir) { showSettings(); return; }
@@ -145,18 +149,22 @@ function showSettings() {
 
 async function runCommand(args, label) {
   busy = true;
+  try { await runIt(args, label); } finally { busy = false; }
+}
+
+async function runIt(args, label) {
   const verb = { mark: "Marking", remove: "Removing", unremove: "Bringing back", restore: "Restoring", export: "Exporting", check: "Checking" }[args[0]];
   say(`${verb} ${label || args[1]}...`);
   const r = await engine(args);
-  busy = false;
-  const line = firstLine(r.out) || firstLine(r.err) || "exit code " + r.code;
+  const line = lastLine(r.out) || lastLine(r.err) || "exit code " + r.code;
+  const warning = lines(r.out).find(s => s.startsWith("warning:"));
   if (args[0] === "check") {
     $("outtext").textContent = (r.out + (r.err ? "\n" + r.err : "")).trim();
     $("output").hidden = false;
   }
   if (r.code !== 0) { say("That did not work: " + (firstLine(r.err) || line), "bad"); return; }
   await load(line);
-  say(line, "ok");
+  if (warning) say(`${line} (${warning})`); else say(line, "ok");
 }
 
 function validRun(a) {
@@ -166,8 +174,9 @@ function validRun(a) {
 }
 
 async function openPath(rel) {
-  if (!outDir || typeof rel !== "string" || !rel || /^[\\/]|^[A-Za-z]:|[\0<>"|?*]/.test(rel) || rel.split(/[\\/]/).includes("..")) {
-    say("That file is outside your JobInTheBag folder, so the app will not open it.", "bad"); return;
+  if (!outDir || typeof rel !== "string" || !rel || /^[\\/]|^[A-Za-z]:|[\0<>"|?*]/.test(rel) || rel.split(/[\\/]/).includes("..")
+      || !(/\.pdf$/i.test(rel) || /\/$/.test(rel))) {
+    say("The app opens only resumes (PDF) and folders in your JobInTheBag output folder.", "bad"); return;
   }
   const sep = plat === "win32" ? "\\" : "/";
   const full = outDir.replace(/[\\/]+$/, "") + sep + rel.replace(/[\\/]+$/, "").split("/").join(sep);
@@ -178,8 +187,12 @@ async function openPath(rel) {
   } catch (e) { say("Could not open it: " + e.message, "bad"); }
 }
 
-function openUrl(url) {
-  if (typeof url !== "string" || !/^https?:\/\/[^\s"'<>`]+$/i.test(url) || url.length > 2000) { say("That link is not a web address.", "bad"); return; }
+function openUrl(raw) {
+  // childProcess.spawn runs no shell (only exec, and spawn with shell: true, use cmd.exe), so characters
+  // such as & ^ | in a query string reach the browser as they are and are never read as commands.
+  let url = "";
+  try { const u = new URL(raw); if (u.protocol === "https:" || u.protocol === "http:") url = u.href; } catch {}
+  if (!url || typeof raw !== "string" || !/^https?:\/\/[^\s"'<>`]+$/i.test(raw) || url.length > 2000) { say("That link is not a web address.", "bad"); return; }
   const [cmd, args] = plat === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
     : plat === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
   const p = desktop.childProcess.spawn(cmd, args);
@@ -222,10 +235,19 @@ window.addEventListener("message", e => {
   runCommand(m.args, label);
 });
 
-$("confirmyes").onclick = () => { const a = pending; pending = null; $("confirm").hidden = true; if (a && !busy) runCommand(a, ""); };
+$("confirmyes").onclick = () => {
+  const a = pending; pending = null; $("confirm").hidden = true;
+  if (!a) return;
+  if (busy) { say("Wait for the current step to finish, then remove it again."); return; }
+  runCommand(a, "");
+};
 $("confirmno").onclick = () => { pending = null; $("confirm").hidden = true; };
 $("outclose").onclick = () => { $("output").hidden = true; };
-$("refresh").onclick = () => { if (!busy) load(); };
+$("refresh").onclick = async () => {
+  if (busy) { say("Wait for the current step to finish."); return; }
+  busy = true;
+  try { await load(); } finally { busy = false; }
+};
 $("setbtn").onclick = showSettings;
 $("setcancel").onclick = () => { $("settings").hidden = true; };
 $("settings").addEventListener("submit", async ev => {
