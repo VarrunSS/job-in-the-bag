@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import quote
 
 from jobinthebag import db, gaps, stats
-from jobinthebag.config import Profile, db_path, ensure_dirs, job_out_dir, load_profile, out_dir
+from jobinthebag.config import Profile, db_path, ensure_dirs, job_out_dir, job_work_dir, load_profile, out_dir
 from jobinthebag.models import DROPPED, EXPORTED, NEEDS_JD, NEEDS_REVIEW, READY, USER_STATUSES
 
 # Plain-language status names shown on the page. Statuses the user never sees named (queued, fetched,
@@ -106,7 +106,8 @@ def _pdf(home: Path, key: str) -> str:
     return f"{rel}/{found[0]}" if found else ""
 
 
-def _commands(key: str, group: str, status: str, pdf: str, reason: str = "") -> list[dict[str, str]]:
+def _commands(key: str, group: str, status: str, pdf: str, reason: str = "",
+              has_plan: bool = True) -> list[dict[str, str]]:
     if not _SAFE_KEY.fullmatch(key):   # never put an odd key in a command the user will paste
         return []
     if group == "dropped":
@@ -114,8 +115,9 @@ def _commands(key: str, group: str, status: str, pdf: str, reason: str = "") -> 
     if group == "ready":
         out = [] if pdf else [{"label": "Export", "command": f"jobinthebag export {key}"}]
         return out + [{"label": "Mark applied", "command": f"jobinthebag mark {key} applied"}]
-    if group == "review":
-        return [{"label": "See issues", "command": f"jobinthebag check {key}"}]
+    if group == "review":   # with no plan (tailoring was skipped or failed) there is nothing to check yet
+        return ([{"label": "See issues", "command": f"jobinthebag check {key}"}] if has_plan else
+                [{"label": "Tailor it", "command": f"jobinthebag tailor {key}"}])
     if group == "jd":
         return [{"label": "Paste JD", "command": f"jobinthebag add --key {key} --jd-file FILE"}]
     if status == "shortlisted":
@@ -197,7 +199,8 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
         details, stale = _details(r, group, now)
         quiet = _age_days(when, now) if key in waiting else None
         followup = quiet is not None and quiet > FOLLOW_UP_DAYS and not removed
-        commands = _commands(key, group, status, pdf, r["reason"] or "")
+        has_plan = group != "review" or (job_work_dir(home, key) / "plan.json").is_file()
+        commands = _commands(key, group, status, pdf, r["reason"] or "", has_plan)
         if removed:   # struck out on the page; Undo is its only action
             note += f" {DOT} removed by you"
             commands = [{"label": "Undo", "command": f"jobinthebag unremove {key}"}] if _SAFE_KEY.fullmatch(key) else []

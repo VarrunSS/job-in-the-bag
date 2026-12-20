@@ -118,8 +118,20 @@ function engine(args) {
   });
 }
 const lines = text => (text || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-const firstLine = text => lines(text)[0] || "";
 const lastLine = text => lines(text).slice(-1)[0] || "";
+// The engine ends a refusal with one "error: ..." line; a crash prints a Python traceback instead.
+function reason(r) {
+  const all = lines(r.err).concat(lines(r.out));
+  const err = all.find(s => s.startsWith("error:"));
+  if (err) return err.slice(6).trim().replace(/`/g, "").replace(/^./, c => c.toUpperCase());
+  if (all.some(s => s.startsWith("Traceback"))) return "JobInTheBag stopped with an unexpected error.";
+  if (r.code === -1) return "Could not start Python. Check the Python command in Settings.";
+  return lastLine(r.err) || lastLine(r.out) || "It stopped with exit code " + r.code + ".";
+}
+function showDetails(r) {
+  $("outtext").textContent = (r.out + (r.err ? "\n" + r.err : "")).trim() || "(no output)";
+  $("output").hidden = false;
+}
 
 async function load(note) {
   if (!saved.py || !saved.dir) { showSettings(); return; }
@@ -128,7 +140,8 @@ async function load(note) {
   let payload = null;
   try { payload = JSON.parse(r.out); } catch {}
   if (r.code !== 0 || !payload || payload.version !== 1 || typeof payload.html !== "string") {
-    say("Could not load the dashboard: " + (firstLine(r.err) || firstLine(r.out) || "exit code " + r.code) + ". Check Settings.", "bad");
+    say("Could not load the dashboard. " + reason(r) + " Check Settings, or see the details below.", "bad");
+    showDetails(r);
     return;
   }
   outDir = String(payload.out_dir || "");
@@ -141,6 +154,7 @@ async function load(note) {
 }
 
 function showSettings() {
+  say("");
   $("py").value = saved.py || (plat === "win32" ? "py -3" : "python3");
   $("dir").value = saved.dir || "";
   $("settings").hidden = false;
@@ -158,11 +172,14 @@ async function runIt(args, label) {
   const r = await engine(args);
   const line = lastLine(r.out) || lastLine(r.err) || "exit code " + r.code;
   const warning = lines(r.out).find(s => s.startsWith("warning:"));
-  if (args[0] === "check") {
-    $("outtext").textContent = (r.out + (r.err ? "\n" + r.err : "")).trim();
-    $("output").hidden = false;
+  $("output").hidden = true;
+  if (r.code !== 0) {
+    const what = { mark: "mark", remove: "remove", unremove: "bring back", restore: "restore", export: "export", check: "check" }[args[0]];
+    say(`Could not ${what} ${label || args[1]}. ${reason(r)}`, "bad");
+    if (!lines(r.err).concat(lines(r.out)).every(s => s.startsWith("error:"))) showDetails(r);   // more than the one line
+    return;
   }
-  if (r.code !== 0) { say("That did not work: " + (firstLine(r.err) || line), "bad"); return; }
+  if (args[0] === "check") showDetails(r);
   await load(line);
   if (warning) say(`${line} (${warning})`); else say(line, "ok");
 }

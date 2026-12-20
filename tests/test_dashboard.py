@@ -110,9 +110,17 @@ class CollectTests(DashboardCase):
         def cmds(k):
             return {c["label"]: c["command"] for c in self.job(d, k)["commands"]}
         self.assertEqual(cmds(ready), {"Export": "jobinthebag export mn:r", "Mark applied": "jobinthebag mark mn:r applied"})
-        self.assertEqual(cmds(review), {"See issues": "jobinthebag check mn:v"})
+        self.assertEqual(cmds(review), {"Tailor it": "jobinthebag tailor mn:v"})   # no plan to check yet
         self.assertEqual(cmds(jd), {"Paste JD": "jobinthebag add --key mn:j --jd-file FILE"})
         self.assertEqual(cmds(short), {"Tailor it": "jobinthebag tailor mn:s"})
+
+    def test_review_job_with_a_plan_offers_see_issues(self):
+        key = self.add("needs_review", key="mn:p")
+        wd = job_work_dir(self.home, key)
+        wd.mkdir(parents=True, exist_ok=True)
+        (wd / "plan.json").write_text("{}", encoding="utf-8")
+        cmds = {c["label"]: c["command"] for c in self.job(self.collect(), key)["commands"]}
+        self.assertEqual(cmds, {"See issues": "jobinthebag check mn:p"})
 
     def test_dropped_jobs_offer_restore_except_duplicates(self):
         kept = self.add("dropped", key="mn:p", reason="location outside search area (Paris)")
@@ -536,7 +544,9 @@ class AppModeTests(DashboardCase):
     def test_export_check_and_undo_are_run_buttons(self):
         from jobinthebag import workflow
         self.add("ready", key="ap:x")
-        self.add("needs_review", key="ap:c")
+        checked = self.add("needs_review", key="ap:c")
+        job_work_dir(self.home, checked).mkdir(parents=True, exist_ok=True)
+        (job_work_dir(self.home, checked) / "plan.json").write_text("{}", encoding="utf-8")
         gone = self.add("shortlisted", key="ap:g")
         workflow.remove(self.home, gone, now=NOW)
         runs = self.runs(self.page())
