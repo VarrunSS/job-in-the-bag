@@ -201,6 +201,9 @@ def _refresh_dashboard(home: Path) -> None:
 
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
+    if args.app:   # for the desktop app: the page as JSON on stdout, no file written
+        print(json.dumps(dashboard.app_payload(get_home()), ensure_ascii=True))
+        return 0
     print(f"dashboard: {dashboard.write(get_home())}")
     return 0
 
@@ -496,6 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--force", action="store_true", help="allow a job to move backwards")
     s.set_defaults(func=cmd_sync_apply)
     s = sub.add_parser("dashboard", help="write one offline HTML page of every job and what needs you (out/dashboard.html)")
+    s.add_argument("--app", action="store_true", help="print the page for the desktop app as JSON instead")
     s.set_defaults(func=cmd_dashboard)
     s = sub.add_parser("stats", help="response and interview rates, funnel counts and threshold suggestions")
     s.add_argument("--since", help="YYYY-MM-DD: applications on or after this date, jobs found on or after it")

@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime
+from html import unescape as html_unescape
 from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
@@ -506,6 +507,122 @@ class WriteTests(DashboardCase):
         conn.rollback()
         conn.close()
         self.assertIn("Unsaved Co", path.read_text(encoding="utf-8"))
+
+
+class AppModeTests(DashboardCase):
+    """`render(data, app=True)`: the page the desktop app hosts. Buttons ask the app (parent window) to act."""
+
+    def page(self):
+        return dashboard.render(self.collect(), app=True)
+
+    def row(self, html, key):
+        return re.search(r'<tr class="job[^"]*"[^>]*>(?:(?!</tr>).)*?' + re.escape(key) + r'.*?</tr>', html, re.S).group(0)
+
+    def runs(self, html):
+        return [json.loads(html_unescape(a)) for a in re.findall(r'data-run="([^"]*)"', html)]
+
+    def test_engine_commands_become_run_buttons(self):
+        self.add("exported", key="ap:r")
+        self.add("dropped", key="ap:d", reason="title: not a fit")
+        html = self.page()
+        runs = self.runs(html)
+        self.assertIn(["mark", "ap:r", "applied"], runs)
+        self.assertIn(["remove", "ap:r"], runs)
+        self.assertIn(["restore", "ap:d"], runs)
+        buttons = re.sub(r"<script.*?</script>", "", html, flags=re.S)
+        self.assertNotIn(" mark ap:r", buttons)
+        self.assertNotIn(" remove ap:r", buttons)
+
+    def test_export_check_and_undo_are_run_buttons(self):
+        from jobinthebag import workflow
+        self.add("ready", key="ap:x")
+        self.add("needs_review", key="ap:c")
+        gone = self.add("shortlisted", key="ap:g")
+        workflow.remove(self.home, gone, now=NOW)
+        runs = self.runs(self.page())
+        self.assertIn(["export", "ap:x"], runs)
+        self.assertIn(["check", "ap:c"], runs)
+        self.assertIn(["unremove", "ap:g"], runs)
+
+    def test_claude_and_file_steps_stay_copy_buttons(self):
+        self.add("shortlisted", key="ap:t")
+        self.add("needs_jd", key="ap:j")
+        html = self.page()
+        self.assertRegex(html, r'data-cmd="[^"]* tailor ap:t"')
+        self.assertRegex(html, r'data-cmd="[^"]* add --key ap:j --jd-file FILE"')
+        self.assertNotIn('"tailor"', " ".join(re.findall(r'data-run="[^"]*"', html)))
+
+    def test_links_become_open_buttons(self):
+        key = self.add("exported", key="li:125", url="https://example.com/j/9")
+        out = job_out_dir(self.home, key, "Acme Ltd", "Dev")
+        out.mkdir(parents=True)
+        (out / "resume.pdf").write_bytes(b"%PDF")
+        row = self.row(self.page(), "li:125")
+        folder = f"{out.parent.name}/Acme Ltd - Dev (li_125)/"
+        self.assertIn('data-url="https://example.com/j/9"', row)
+        self.assertIn(f'data-open="{folder}resume.pdf"', row)
+        self.assertIn(f'data-open="{folder}"', row)
+        self.assertNotIn("href=", row)
+        self.assertIn(">Open posting<", row)
+        self.assertIn(">Open PDF<", row)
+
+    def test_mark_as_menu_on_ready_and_applied_rows_only(self):
+        ready = self.add("exported", key="ap:m1")
+        applied = self.add("exported", key="ap:m2")
+        outcomes.mark(self.home, applied, "applied", "2026-12-01", now=NOW)
+        self.add("shortlisted", key="ap:m3")
+        html = self.page()
+        for key in (ready, applied):
+            menu = re.search(r'<select class="markas" data-key="' + re.escape(key) + r'".*?</select>', self.row(html, key), re.S)
+            self.assertIsNotNone(menu, key)
+            values = re.findall(r'<option value="([^"]*)"', menu.group(0))
+            self.assertEqual(values, ["", "applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"])
+        self.assertNotIn('class="markas"', self.row(html, "ap:m3"))
+
+    def test_unsafe_key_gets_no_run_buttons(self):
+        self.add("exported", key="bad key;rm")
+        html = self.page()
+        self.assertNotIn("data-run=", html)
+        self.assertNotIn('class="markas"', html)
+
+    def test_hostile_text_is_inert_in_app_mode(self):
+        company = "</script><img src=x onerror=alert(1)>"
+        self.add(company=company, status="exported", key="ap:h", url="https://example.com/a?b=\"><i>")
+        html = self.page()
+        self.assertNotIn(company, html)
+        self.assertNotIn("<img", html)
+        self.assertNotIn("<i>", html)
+
+    def test_page_talks_only_to_its_parent(self):
+        html = self.page()
+        self.assertIn("parent.postMessage", html)
+        self.assertIn("Content-Security-Policy", html)
+        self.assertIn("Buttons here run on this computer", html)
+        self.assertNotIn("Read-only page", html)
+
+    def test_file_page_is_unchanged(self):
+        self.add("exported", key="ap:f", url="https://example.com/j/1")
+        html = dashboard.render(self.collect())
+        self.assertNotIn("data-run=", html)
+        self.assertNotIn("postMessage", html)
+        self.assertNotIn('class="markas"', html)
+        self.assertIn("Read-only page", html)
+
+    def test_no_en_or_em_dashes_in_app_page(self):
+        self.add("exported")
+        html = self.page()
+        self.assertNotIn("\u2013", html)
+        self.assertNotIn("\u2014", html)
+
+    def test_app_payload_is_json_with_html_and_out_dir(self):
+        self.add("exported", company="Alpha")
+        payload = dashboard.app_payload(self.home, NOW)
+        self.assertEqual(payload["version"], 1)
+        self.assertEqual(payload["out_dir"], str(self.home / "out"))
+        self.assertIn("Alpha", payload["html"])
+        self.assertIn("parent.postMessage", payload["html"])
+        self.assertFalse((self.home / "out" / "dashboard.html").exists())
+        json.dumps(payload, ensure_ascii=True)
 
 
 if __name__ == "__main__":

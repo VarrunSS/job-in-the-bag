@@ -79,6 +79,17 @@ class CLITests(unittest.TestCase):
         self.assertEqual(out.strip(), f"dashboard: {path}")
         self.assertIn("Examplecorp", path.read_text(encoding="utf-8"))
 
+    def test_cli_dashboard_app_prints_json_and_writes_no_file(self):
+        self.add_job()
+        code, out, _ = self.run_cli("dashboard", "--app")
+        self.assertEqual(code, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["version"], 1)
+        self.assertIn("Examplecorp", payload["html"])
+        self.assertEqual(payload["out_dir"], str(self.home / "out"))
+        self.assertFalse((self.home / "out" / "dashboard.html").exists())
+        out.encode("ascii")
+
     def test_mark_refreshes_dashboard(self):
         key = self.add_job()
         page = self.home / "out" / "dashboard.html"

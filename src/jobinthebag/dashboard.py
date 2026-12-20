@@ -412,7 +412,7 @@ function apply(){
 var FILTERS=chips.map(function(c){return c.getAttribute('data-filter-chip');}).concat(['followup']);
 function readHash(){
   var h={};
-  (location.hash||'').replace(/^#/,'').split('&').forEach(function(kv){
+  (location.hash||'#'+(root.getAttribute('data-hash')||'')).replace(/^#/,'').split('&').forEach(function(kv){
     var i=kv.indexOf('=');if(i>0){try{h[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1));}catch(e){}}
   });
   if(FILTERS.indexOf(h.f)>=0)current=h.f;
@@ -428,6 +428,7 @@ function writeHash(q){
   if(q)parts.push('q='+encodeURIComponent(q));
   if(PAGE!==SIZES[0])parts.push('n='+PAGE);
   if(page>0)parts.push('p='+(page+1));
+  root.setAttribute('data-hash',parts.join('&'));
   try{history.replaceState(null,'',parts.length?'#'+parts.join('&'):location.pathname+location.search);}catch(e){}
 }
 function goPage(d){page+=d;apply();document.getElementById('jobs').scrollIntoView({behavior:'smooth'});}
@@ -464,7 +465,7 @@ function showTheme(t){
   if(t==='auto')root.removeAttribute('data-theme');else root.setAttribute('data-theme',t);
   themeBtn.textContent='Theme: '+t.charAt(0).toUpperCase()+t.slice(1);
 }
-var theme='auto';
+var theme=root.getAttribute('data-theme')||'auto';
 try{var saved=localStorage.getItem('jobinthebag-theme');if(THEMES.indexOf(saved)>=0)theme=saved;}catch(e){}
 showTheme(theme);
 themeBtn.addEventListener('click',function(){
@@ -475,6 +476,45 @@ readHash();
 apply();
 })();
 """
+
+# In the desktop app (render(app=True)) the page acts on nothing itself: every button asks the parent
+# window, which checks the request and runs the engine. See docs/design/desktop-app.md.
+_APP_SCRIPT = """
+(function(){
+var root=document.documentElement;
+function send(m){m.jitb=1;try{parent.postMessage(m,'*');}catch(e){}}
+function company(el){var tr=el.closest('tr.job'),c=tr&&tr.querySelector('.company');return c?c.textContent:'';}
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-run],[data-open],[data-url],[data-cmd]');
+  if(!b)return;
+  e.preventDefault();e.stopPropagation();
+  if(b.hasAttribute('data-run')){var a;try{a=JSON.parse(b.getAttribute('data-run'));}catch(x){return;}
+    send({type:'run',args:a,label:company(b)});}
+  else if(b.hasAttribute('data-open'))send({type:'open',path:b.getAttribute('data-open')});
+  else if(b.hasAttribute('data-url'))send({type:'url',url:b.getAttribute('data-url')});
+  else send({type:'copy',text:b.getAttribute('data-cmd')});
+},true);
+document.addEventListener('change',function(e){
+  var s=e.target;if(!s.classList||!s.classList.contains('markas')||!s.value)return;
+  send({type:'run',args:['mark',s.getAttribute('data-key'),s.value],label:company(s)});s.value='';
+});
+new MutationObserver(function(){
+  send({type:'state',theme:root.getAttribute('data-theme')||'auto',hash:root.getAttribute('data-hash')||''});
+}).observe(root,{attributes:true,attributeFilter:['data-theme','data-hash']});
+})();
+"""
+
+# Engine commands the app may run from a button. Everything else (tailor, paste a JD, the gap interview)
+# needs Claude or a file, so it stays a copy button.
+RUNNABLE = ("mark", "remove", "unremove", "restore", "export", "check")
+
+
+def _run_args(command: str) -> list[str] | None:
+    words = command.split()
+    if len(words) >= 2 and words[0] == "jobinthebag" and words[1] in RUNNABLE:
+        return words[1:]
+    return None
+
 
 _ICONS = {
     "ready": '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" '
@@ -579,16 +619,33 @@ def _score_badge(score: Any, th: dict[str, int]) -> str:
     return f'<span class="badge {cls}">{esc(int(round(score)))}</span>'
 
 
-def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str) -> str:
+def _open_button(attr: str, value: str, label: str) -> str:
+    return f'<button type="button" class="btn needs-js" {attr}="{esc(value)}">{_ACT_ICONS[label]}{label}</button>'
+
+
+def _mark_menu(key: str) -> str:
+    opts = "".join(f'<option value="{s}">{esc(STATUS_LABELS.get(s, s))}</option>' for s in USER_STATUSES)
+    return (f'<select class="markas" data-key="{esc(key)}" aria-label="Mark this job as">'
+            f'<option value="">Mark as...</option>{opts}</select>')
+
+
+def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bool = False) -> str:
     acts = []
     if j["url"]:   # where the user applies and uploads the PDF
-        acts.append(f'<a class="btn" href="{esc(j["url"])}" target="_blank" rel="noopener noreferrer">'
+        acts.append(_open_button("data-url", j["url"], "Open posting") if app else
+                    f'<a class="btn" href="{esc(j["url"])}" target="_blank" rel="noopener noreferrer">'
                     f'{_ACT_ICONS["Open posting"]}Open posting</a>')
     if j["pdf"]:
         folder = j["pdf"].rsplit("/", 1)[0] + "/" if "/" in j["pdf"] else ""
-        acts.append(f'<a class="btn" href="{esc(quote(j["pdf"], safe="/"))}">{_ACT_ICONS["Open PDF"]}Open PDF</a>')
-        if folder:
-            acts.append(f'<a class="btn" href="{esc(quote(folder, safe="/"))}">{_ACT_ICONS["Open folder"]}Open folder</a>')
+        if app:
+            acts.append(_open_button("data-open", j["pdf"], "Open PDF"))
+            if folder:
+                acts.append(_open_button("data-open", folder, "Open folder"))
+        else:
+            acts.append(f'<a class="btn" href="{esc(quote(j["pdf"], safe="/"))}">{_ACT_ICONS["Open PDF"]}Open PDF</a>')
+            if folder:
+                acts.append(f'<a class="btn" href="{esc(quote(folder, safe="/"))}">{_ACT_ICONS["Open folder"]}'
+                            'Open folder</a>')
     removed = j.get("removed")
     if removed:
         acts = []
@@ -597,8 +654,13 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str) -> str:
         commands.append({"label": "Remove", "command": f"jobinthebag remove {j['key']}"})
     for n, c in enumerate(commands):
         kind = " attn" if c["label"] == "Mark no reply" else " primary" if n == 0 and c["label"] != "Remove" else ""
-        acts.append(f'<button type="button" class="needs-js{kind}" data-cmd="{esc(_full_command(c["command"], prefix))}">'
+        run = _run_args(c["command"]) if app else None
+        target = (f'data-run="{esc(json.dumps(run))}"' if run else
+                  f'data-cmd="{esc(_full_command(c["command"], prefix))}"')
+        acts.append(f'<button type="button" class="needs-js{kind}" {target}>'
                     f'{_ACT_ICONS.get(c["label"], "")}{esc(c["label"])}</button>')
+    if app and not removed and j["group"] in ("ready", "applied") and _SAFE_KEY.fullmatch(j["key"]):
+        acts.append(_mark_menu(j["key"]))
     if j["status"] == "applied" and not j.get("followup") and not removed:
         acts.append('<span class="muted small">Waiting for a reply</span>')
     tag = _TAG.get(j["status"], "")
@@ -622,7 +684,7 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str) -> str:
             f'<td><div class="acts">{"".join(acts)}</div></td></tr>')
 
 
-def render(data: dict[str, Any]) -> str:
+def render(data: dict[str, Any], app: bool = False) -> str:
     t, th = data["tiles"], data["thresholds"]
     gaps_state = data.get("gaps") or {"open": 0, "due": False}
     need = sum(g["count"] for g in data["todo"]) + (1 if gaps_state["due"] else 0)
@@ -657,7 +719,12 @@ def render(data: dict[str, Any]) -> str:
     chips = "".join(f'<button type="button" class="chip" data-filter-chip="{f}" aria-pressed="{"true" if f == "all" else "false"}">'
                     f'{esc(label)} <span class="n"></span></button>' for f, label in _FILTERS)
     sorts = "".join(f'<option value="{v}">{esc(label)}</option>' for v, label in _SORTS)
-    rows = "".join(_job_row(j, th, i, data["command_prefix"]) for i, j in enumerate(data["jobs"]))
+    rows = "".join(_job_row(j, th, i, data["command_prefix"], app) for i, j in enumerate(data["jobs"]))
+    footer = ("Buttons here run on this computer. Steps that need Claude copy a command to paste in Claude."
+              if app else
+              f'Read-only page. Changes happen in the terminal; run <code>{esc(data["command_prefix"])} dashboard</code>'
+              " to refresh it.")
+    app_script = f"<script>{_APP_SCRIPT}</script>\n" if app else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -692,17 +759,31 @@ def render(data: dict[str, Any]) -> str:
 <p id="copied" role="status" aria-live="polite"></p>
 <input id="cmdbox" readonly hidden aria-label="Command to copy">
 </section>
-<p class="muted small">Read-only page. Changes happen in the terminal; run <code>{esc(data["command_prefix"])} dashboard</code> to refresh it.</p>
+<p class="muted small">{footer}</p>
 </main>
 <script type="application/json" id="jobs-data">{_json_block(data)}</script>
 <script>{_SCRIPT}</script>
-</body>
+{app_script}</body>
 </html>
 """
 
 
 def build(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime) -> str:
     return render(collect(conn, home, profile, now))
+
+
+def app_payload(home: Path, now: datetime | None = None) -> dict[str, Any]:
+    """What `jobinthebag dashboard --app` prints for the desktop app: the page in app mode and where the
+    output folder is (Open PDF paths are relative to it). Writes no file."""
+    home = Path(home)
+    now = db.to_utc(now) if now else db.utcnow()
+    profile = load_profile(home)
+    conn = db.connect(db_path(home))
+    try:
+        page = render(collect(conn, home, profile, now), app=True)
+    finally:
+        conn.close()
+    return {"version": 1, "html": page, "out_dir": str(out_dir(home))}
 
 
 def write(home: Path, now: datetime | None = None, conn: sqlite3.Connection | None = None) -> Path:
