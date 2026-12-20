@@ -50,8 +50,12 @@ description: Set up JobInTheBag for a new user. Creates the private profile fold
    - If they want to see it, add a job (or use a shortlisted one) and run `ENGINE render KEY`. Ask them to open the PDF (and the DOCX) and compare it with their original.
    - The PDF is made with LibreOffice, or Word on Windows (`[render] docx_converter`). With neither, the DOCX is kept and the built-in PDF is made too. `ENGINE doctor` shows the converter found and any missing template fonts.
    - If they change the DOCX later, run `template import` again with `--yes`; exports of jobs approved before the change are refused until those jobs are tailored again.
-6. **Check.** Run `ENGINE doctor` and fix anything it reports.
-7. **Tell the user:**
+6. **Optional: the dashboard app.** Offer this only if the user uses the Claude desktop app and you have the claude-artifacts tools.
+   - Explain: the dashboard opens as an app of its own, reads their data on this computer each time, and its buttons run simple actions. The artifact holds only the page, never their data, and starts private to them.
+   - If they want it, create a new artifact from `${CLAUDE_PLUGIN_ROOT}/app/dashboard-app.html` exactly as it is, titled "JobInTheBag". Never add anything from the profile folder to it. Then declare its `desktop` capability.
+   - Tell them to open it in the Claude desktop app, choose Install as app, and in the app enter the Python command you found and this plugin folder (`${CLAUDE_PLUGIN_ROOT}`). It asks once for full access, which it needs to run the engine.
+7. **Check.** Run `ENGINE doctor` and fix anything it reports.
+8. **Tell the user:**
    - The profile folder is stored only on their machine and is never uploaded as a whole. During a run Claude reads what a step needs from it (their resume, facts and bullets, and the job descriptions) and, unless they use IMAP mode, their alert emails, under their own Claude account's data settings. `docs/privacy.md` has the details.
    - They can run `/jobinthebag:scout` now, or schedule it once a day.
 

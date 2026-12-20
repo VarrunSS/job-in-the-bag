@@ -15,6 +15,7 @@ The first public version.
 - **Export:** local PDF rendering with Chrome, Edge, Chromium or typst, or your own DOCX as the template through LibreOffice or Word.
 - **Gap interview:** turns what the critics could not find into confirmed facts and approved bullets.
 - **Dashboard:** one offline page with your to-do list, pipeline and jobs, in light and dark themes.
+- **Dashboard app:** the dashboard as an app installed from the Claude desktop app. It reads your data on your own computer, and its buttons mark outcomes, remove jobs, export and open resumes (`app/dashboard-app.html`, `dashboard --app`).
 - **Outcomes:** application tracking, status sync from email, and response statistics with threshold suggestions.
 - **Costs:** an estimate for each run and an optional budget per run.
 - **Demo:** `jobinthebag demo` runs everything offline on a fictional candidate.

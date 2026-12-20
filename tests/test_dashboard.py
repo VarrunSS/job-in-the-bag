@@ -597,6 +597,8 @@ class AppModeTests(DashboardCase):
         html = self.page()
         self.assertIn("parent.postMessage", html)
         self.assertIn("Content-Security-Policy", html)
+        self.assertIn("data-scroll", html)
+        self.assertIn(".markas{", html)
         self.assertIn("Buttons here run on this computer", html)
         self.assertNotIn("Read-only page", html)
 

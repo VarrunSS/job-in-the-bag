@@ -107,6 +107,16 @@ Run `/jobinthebag:scout` once a day, by hand or [on a schedule](docs/scheduling.
 3. **Apply yourself,** then record it with `mark KEY applied`. `/jobinthebag:sync-status` can find receipts, replies and rejections in your email for you.
 4. **Now and then, run `/jobinthebag:gaps`.** It asks about skills that jobs wanted and your resume did not show, so future resumes can include them if they are true.
 
+### The dashboard as an app (optional)
+
+If you use the Claude desktop app, the dashboard can run as an app of its own. It shows fresh data each time it opens, and its buttons do the work: mark an outcome, remove a job (after you confirm), export, and open the PDF, its folder or the posting. Steps that need Claude, such as tailoring, still copy a command for you.
+
+1. Ask Claude to set it up (`/jobinthebag:setup` offers it), or create a private artifact from `app/dashboard-app.html` yourself and give it the `desktop` capability.
+2. Open it in the Claude desktop app and choose **Install as app**.
+3. In the app, enter your Python command (for example `py -3`) and the plugin folder, then allow full access when asked. The app needs it to run JobInTheBag on your computer.
+
+The artifact holds only the page, never your data: the app reads your profile folder on your computer each time. Only the commands listed above can run from it. The design is in [docs/design/desktop-app.md](docs/design/desktop-app.md).
+
 ### In Claude Code
 
 | Command | What it does |
@@ -123,7 +133,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | Command | What it does |
 |---|---|
 | `status` | Lists your jobs and their state |
-| `dashboard` | Writes the dashboard, a single offline HTML page, and prints its path |
+| `dashboard` | Writes the dashboard, a single offline HTML page, and prints its path (`--app` prints it for the dashboard app instead) |
 | `export KEY` | Makes the PDF for a job that is ready |
 | `tailor KEY` | Tailors a job in the next run, outside the per-run limit and even below the threshold |
 | `mark KEY applied` | Records that you applied, or an outcome such as `interview` or `rejected` |

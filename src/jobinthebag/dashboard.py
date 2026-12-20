@@ -330,6 +330,8 @@ tr[hidden]{display:none}
 .company{font-weight:650}
 tr.removed td:not(:last-child){opacity:.5}
 tr.removed td:first-child,tr.removed .tag{text-decoration:line-through}
+.markas{font:inherit;font-size:13.5px;font-weight:550;padding:5px 10px;border:1px solid var(--line);border-radius:10px;
+background:var(--card);color:var(--text)}
 #size{font:inherit;font-size:13.5px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;
 background:var(--card);color:var(--text)}
 .stale{color:var(--warn)}
@@ -501,6 +503,9 @@ document.addEventListener('change',function(e){
 new MutationObserver(function(){
   send({type:'state',theme:root.getAttribute('data-theme')||'auto',hash:root.getAttribute('data-hash')||''});
 }).observe(root,{attributes:true,attributeFilter:['data-theme','data-hash']});
+var y=parseInt(root.getAttribute('data-scroll')||'0',10);if(y>0)window.scrollTo(0,y);   /* back where the user was */
+var t;window.addEventListener('scroll',function(){clearTimeout(t);
+  t=setTimeout(function(){send({type:'scroll',y:Math.round(window.scrollY)});},150);});
 })();
 """
 
