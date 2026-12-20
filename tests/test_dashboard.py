@@ -301,7 +301,7 @@ class RenderTests(DashboardCase):
         self.assertNotIn("@import", html)
         self.assertNotIn("url(http", html)
         hrefs = re.findall(r'href="([^"]*)"', html)
-        self.assertEqual([h for h in hrefs if h.startswith("http")], ["https://example.com/j/1"])
+        self.assertEqual({h for h in hrefs if h.startswith("http")}, {"https://example.com/j/1"})
 
     def test_hostile_text_is_inert(self):
         company, role = "</script><img src=x onerror=alert(1)>", "\"'><b>x"
@@ -408,7 +408,7 @@ class RenderTests(DashboardCase):
         self.add("exported", key="ic:e1", company="Ready Co")
         html = self.page()
         self.assertRegex(html, r'data-cmd="jobinthebag tailor ic:s1"><svg[^>]*aria-hidden="true".*?</svg>Tailor it</button>')
-        self.assertRegex(html, r'target="_blank" rel="noopener noreferrer"><svg.*?</svg>Open posting</a>')
+        self.assertRegex(html, r'target="_blank" rel="noopener noreferrer"><svg.*?</svg>Posting</a>')
         self.assertRegex(html, r'data-show="ready"><svg.*?</svg>Show (it|them)</button>')
 
     def test_remove_button_on_live_rows_not_dropped(self):
@@ -464,6 +464,65 @@ class RenderTests(DashboardCase):
         self.assertIn('data-company="zeta ltd"', rows[0])
         self.assertIn('data-found="2026-12-16', rows[0])
         self.assertIn('data-score="-1"', rows[1])
+
+    def split_row(self, html, company):
+        row = re.search(r'<tr class="job[^"]*"[^>]*>(?:(?!</tr>).)*?>' + re.escape(company) + r'<.*?</tr>', html, re.S).group(0)
+        acts = re.search(r'<div class="acts">(.*)</div></td></tr>', row, re.S).group(1)
+        line, _, menu = acts.partition('<details class="more">')
+        return row, line, menu
+
+    def test_ready_row_is_one_line_with_the_rest_in_a_menu(self):
+        key = self.add("exported", key="li:7", company="Acme", url="https://example.com/j/7")
+        out = job_out_dir(self.home, key, "Acme", "Dev")
+        out.mkdir(parents=True)
+        (out / "resume.pdf").write_bytes(b"%PDF")
+        _, line, menu = self.split_row(self.page(), "Acme")
+        self.assertIn("Mark applied", line)
+        self.assertIn(">PDF<", line)
+        for gone in ("Open posting", "Open folder", "Remove"):
+            self.assertNotIn(gone, line)
+            self.assertIn(gone, menu)
+        self.assertIn('aria-label="More actions"', menu)
+        self.assertLess(menu.index("Open folder"), menu.index("Remove"))
+
+    def test_applied_and_review_rows_show_the_posting_button(self):
+        self.add("applied", key="mn:a", company="Applied Co", url="https://example.com/j/a")
+        self.add("needs_review", key="mn:r", company="Review Co", url="https://example.com/j/r")
+        html = self.page()
+        for company in ("Applied Co", "Review Co"):
+            _, line, menu = self.split_row(html, company)
+            self.assertIn(">Posting<", line)
+            self.assertNotIn("Open posting", menu)
+            self.assertIn("Remove", menu)
+
+    def test_filtered_out_row_has_only_restore(self):
+        self.add("dropped", company="Gone Co", reason="title")
+        _, line, menu = self.split_row(self.page(), "Gone Co")
+        self.assertIn("Restore", line)
+        self.assertEqual(menu, "")
+
+    def test_job_title_links_to_the_posting(self):
+        self.add("shortlisted", company="Linked", role="Dev Lead", url="https://example.com/j/1")
+        self.add("shortlisted", company="Plain", role="QA Lead")
+        html = self.page()
+        row, _, _ = self.split_row(html, "Linked")
+        self.assertIn('<a class="role" href="https://example.com/j/1" target="_blank" rel="noopener noreferrer">'
+                      'Dev Lead</a>', row)
+        row, _, _ = self.split_row(html, "Plain")
+        self.assertIn('<div class="muted">QA Lead</div>', row)
+
+    def test_rows_with_a_folder_open_it_on_double_click(self):
+        key = self.add("applied", key="li:8", company="Folder Co")
+        job_out_dir(self.home, key, "Folder Co", "Dev").mkdir(parents=True)
+        self.add("shortlisted", company="No Folder")
+        html = self.page()
+        row, _, menu = self.split_row(html, "Folder Co")
+        self.assertIn('data-folder="1"', row)
+        self.assertIn('title="Double-click to open the folder"', row)
+        self.assertIn("Open folder", menu)
+        row, _, _ = self.split_row(html, "No Folder")
+        self.assertNotIn("data-folder", row)
+        self.assertIn("dblclick", html)
 
     def test_status_menu_lists_present_statuses_with_counts(self):
         from jobinthebag import workflow
@@ -584,6 +643,18 @@ class AppModeTests(DashboardCase):
         self.assertRegex(html, r'data-cmd="[^"]* add --key ap:j --jd-file FILE"')
         self.assertNotIn('"tailor"', " ".join(re.findall(r'data-run="[^"]*"', html)))
 
+    def test_app_title_link_and_applied_menu(self):
+        key = self.add("applied", key="ap:t1", company="App Co", role="Dev", url="https://example.com/j/t")
+        job_out_dir(self.home, key, "App Co", "Dev").mkdir(parents=True)
+        row = self.row(self.page(), "ap:t1")
+        self.assertIn('<button type="button" class="role" data-url="https://example.com/j/t">Dev</button>', row)
+        line, _, menu = re.search(r'<div class="acts">(.*)</div></td></tr>', row, re.S).group(1).partition(
+            '<details class="more">')
+        self.assertIn('class="markas"', line)
+        self.assertIn(">Posting<", line)
+        self.assertRegex(menu, r'data-open="[^"]*\(ap_t1\)/"')
+        self.assertIn('data-folder="1"', row)
+
     def test_links_become_open_buttons(self):
         key = self.add("exported", key="li:125", url="https://example.com/j/9")
         out = job_out_dir(self.home, key, "Acme Ltd", "Dev")
@@ -596,7 +667,7 @@ class AppModeTests(DashboardCase):
         self.assertIn(f'data-open="{folder}"', row)
         self.assertNotIn("href=", row)
         self.assertIn(">Open posting<", row)
-        self.assertIn(">Open PDF<", row)
+        self.assertIn(">PDF<", row)
 
     def test_mark_as_menu_on_ready_and_applied_rows_only(self):
         ready = self.add("exported", key="ap:m1")

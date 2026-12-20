@@ -107,6 +107,15 @@ def _pdf(home: Path, key: str) -> str:
     return f"{rel}/{found[0]}" if found else ""
 
 
+def _folder(home: Path, key: str) -> str:
+    """The job's resume folder relative to out/, ending in a slash, or "" when it has none yet."""
+    try:
+        folder = job_out_dir(home, key)
+        return folder.relative_to(out_dir(home)).as_posix() + "/" if folder.is_dir() else ""
+    except (OSError, ValueError):
+        return ""
+
+
 def _commands(key: str, group: str, status: str, pdf: str, reason: str = "",
               has_plan: bool = True) -> list[dict[str, str]]:
     if not _SAFE_KEY.fullmatch(key):   # never put an odd key in a command the user will paste
@@ -212,6 +221,7 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
         jobs.append({"key": key, "company": r["company"], "role": r["role"], "score": r["score"],
                      "status": status, "label": STATUS_LABELS.get(status, status), "group": group,
                      "note": note, "url": url if _WEB_URL.fullmatch(url) else "", "pdf": pdf,
+                     "folder": "" if group == "dropped" or not _SAFE_KEY.fullmatch(key) else _folder(home, key),
                      "commands": commands, "followup": followup, "applied_at": when or "",
                      "from_email": key in from_email, "found_at": r["found_at"] or "",
                      "details": details, "stale": stale, "removed": removed})
@@ -348,7 +358,24 @@ font-weight:700;background:var(--mute-bg);color:var(--muted)}
 .tag.warn{background:var(--warn-bg);color:var(--warn)}
 .tag.accent{background:var(--accent-bg);color:var(--accent)}
 .tag.bad{background:var(--bad-bg);color:var(--bad)}
-.acts{display:flex;flex-wrap:wrap;gap:6px}
+.acts{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;white-space:nowrap}
+.role{display:block;color:var(--muted);text-decoration:none}
+button.role{font:inherit;font-size:15px;background:none;border:0;padding:0;border-radius:0;text-align:left;cursor:pointer}
+a.role:hover,button.role:hover{color:var(--accent);text-decoration:underline}
+.more{position:relative}
+.more summary{list-style:none;cursor:pointer;width:34px;height:32px;display:flex;align-items:center;justify-content:center;
+border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text)}
+.more summary::-webkit-details-marker{display:none}
+.more summary:hover,.more[open] summary{border-color:var(--accent);color:var(--accent)}
+.more summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:190px;padding:6px;display:flex;
+flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.menu .item{width:100%;justify-content:flex-start;border:0;background:none;border-radius:8px;padding:7px 10px}
+.menu .item:hover{background:var(--accent-bg)}
+.menu .danger,.menu .danger:hover{color:var(--bad)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.menu .markas{width:100%}
+tr[data-folder]{cursor:default}
 #theme{white-space:nowrap}
 #copied{min-height:1.4em;margin:12px 0 0;color:var(--muted);font-size:13.5px}
 #cmdbox{width:100%;margin-top:6px;padding:6px 8px;font:13px ui-monospace,Consolas,monospace}
@@ -483,6 +510,30 @@ themeBtn.addEventListener('click',function(){
   theme=THEMES[(THEMES.indexOf(theme)+1)%THEMES.length];showTheme(theme);
   try{localStorage.setItem('jobinthebag-theme',theme);}catch(e){}
 });
+function closeMenus(keep){Array.prototype.forEach.call(document.querySelectorAll('details.more[open]'),
+  function(d){if(d!==keep)d.open=false;});}
+function place(d){   /* fixed, so the table's scroll box cannot clip it; above the button when there is no room below */
+  var m=d.querySelector('.menu'),r=d.querySelector('summary').getBoundingClientRect();
+  m.style.position='fixed';m.style.right='auto';
+  m.style.left=Math.max(8,r.right-m.offsetWidth)+'px';
+  var top=r.bottom+4;if(top+m.offsetHeight>window.innerHeight-8)top=Math.max(8,r.top-4-m.offsetHeight);
+  m.style.top=top+'px';
+}
+document.addEventListener('toggle',function(e){var d=e.target;
+  if(d.classList&&d.classList.contains('more')&&d.open){closeMenus(d);place(d);}},true);
+document.addEventListener('click',function(e){   /* capture: the app's own click handler stops the event */
+  Array.prototype.forEach.call(document.querySelectorAll('details.more[open]'),function(d){
+    if(!d.contains(e.target)||(e.target.closest&&e.target.closest('.menu .item')))d.open=false;});
+},true);
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenus(null);});
+window.addEventListener('scroll',function(){closeMenus(null);},true);
+document.addEventListener('dblclick',function(e){   /* double-click a row to open its folder */
+  var t=e.target,tr=t.closest&&t.closest('tr.job[data-folder]');
+  if(!tr||t.closest('button,a,select,summary,.menu'))return;
+  var f=tr.querySelector('.menu .folder');if(!f)return;
+  if(window.getSelection)window.getSelection().removeAllRanges();
+  f.click();
+});
 readHash();
 apply();
 })();
@@ -547,6 +598,7 @@ def _svg(path: str) -> str:
             f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>')
 
 
+_DOTS = '<circle cx="3" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="13" cy="8" r=".9"/>'
 _ACT_ICONS = {
     "Open posting": _svg('<path d="M9 2h5v5M14 2L7 9M12 9.5V13a1 1 0 01-1 1H3a1 1 0 01-1-1V5a1 1 0 011-1h3.5"/>'),
     "Open PDF": _svg('<path d="M9 1.5H4a1 1 0 00-1 1v11a1 1 0 001 1h8a1 1 0 001-1V5.5zM9 1.5v4h4"/>'),
@@ -646,41 +698,71 @@ def _mark_menu(key: str, status: str, applied: bool) -> str:
             f'<option value="">Mark as...</option>{opts}</select>')
 
 
+def _link(j: dict[str, Any], what: str, label: str, app: bool, cls: str = "btn") -> str:
+    """A button that opens the posting ("url"), the PDF ("pdf") or the folder ("folder"). The app asks its
+    parent window to open it; the file page uses a plain link."""
+    value, icon = j[what], _ACT_ICONS[{"url": "Open posting", "pdf": "Open PDF", "folder": "Open folder"}[what]]
+    if app:
+        attr = "data-url" if what == "url" else "data-open"
+        return f'<button type="button" class="{cls} needs-js" {attr}="{esc(value)}">{icon}{label}</button>'
+    href = value if what == "url" else quote(value, safe="/")
+    blank = ' target="_blank" rel="noopener noreferrer"' if what == "url" else ""
+    return f'<a class="{cls}" href="{esc(href)}"{blank}>{icon}{label}</a>'
+
+
+def _command_button(c: dict[str, str], prefix: str, app: bool, cls: str) -> str:
+    run = _run_args(c["command"]) if app else None
+    target = (f'data-run="{esc(json.dumps(run))}"' if run else
+              f'data-cmd="{esc(_full_command(c["command"], prefix))}"')
+    return (f'<button type="button" class="{cls}" {target}>'
+            f'{_ACT_ICONS.get(c["label"], "")}{esc(c["label"])}</button>')
+
+
 def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bool = False) -> str:
-    acts = []
-    if j["url"]:   # where the user applies and uploads the PDF
-        acts.append(_open_button("data-url", j["url"], "Open posting") if app else
-                    f'<a class="btn" href="{esc(j["url"])}" target="_blank" rel="noopener noreferrer">'
-                    f'{_ACT_ICONS["Open posting"]}Open posting</a>')
-    if j["pdf"]:
-        folder = j["pdf"].rsplit("/", 1)[0] + "/" if "/" in j["pdf"] else ""
-        if app:
-            acts.append(_open_button("data-open", j["pdf"], "Open PDF"))
-            if folder:
-                acts.append(_open_button("data-open", folder, "Open folder"))
-        else:
-            acts.append(f'<a class="btn" href="{esc(quote(j["pdf"], safe="/"))}">{_ACT_ICONS["Open PDF"]}Open PDF</a>')
-            if folder:
-                acts.append(f'<a class="btn" href="{esc(quote(folder, safe="/"))}">{_ACT_ICONS["Open folder"]}'
-                            'Open folder</a>')
+    """One line of actions: the step that moves the job on, the thing opened most, and a menu for the rest."""
     removed = j.get("removed")
-    if removed:
-        acts = []
+    line, menu = [], []
     commands = list(j["commands"])
-    if not removed and j["group"] != "dropped" and _SAFE_KEY.fullmatch(j["key"]):
-        commands.append({"label": "Remove", "command": f"jobinthebag remove {j['key']}"})
     for n, c in enumerate(commands):
-        kind = " attn" if c["label"] == "Mark no reply" else " primary" if n == 0 and c["label"] != "Remove" else ""
-        run = _run_args(c["command"]) if app else None
-        target = (f'data-run="{esc(json.dumps(run))}"' if run else
-                  f'data-cmd="{esc(_full_command(c["command"], prefix))}"')
-        acts.append(f'<button type="button" class="needs-js{kind}" {target}>'
-                    f'{_ACT_ICONS.get(c["label"], "")}{esc(c["label"])}</button>')
-    if app and not removed and j["group"] in ("ready", "applied") and _SAFE_KEY.fullmatch(j["key"]):
-        acts.append(_mark_menu(j["key"], j["status"], bool(j["applied_at"])))
-    if j["status"] == "applied" and not j.get("followup") and not removed:
-        acts.append('<span class="muted small">Waiting for a reply</span>')
+        if c["label"] == "Mark no reply":
+            line.append(_command_button(c, prefix, app, "needs-js attn"))
+        elif n == 0:
+            line.append(_command_button(c, prefix, app, "needs-js primary"))
+        else:
+            menu.append(_command_button(c, prefix, app, "item needs-js"))
+    live = not removed and j["group"] != "dropped"
+    if live and app and j["group"] == "applied" and _SAFE_KEY.fullmatch(j["key"]):
+        line.append(_mark_menu(j["key"], j["status"], bool(j["applied_at"])))
+    if live and j["pdf"]:
+        line.append(_link(j, "pdf", "PDF", app))
+    if live and j["url"]:   # where the user applies and uploads the PDF
+        if j["pdf"]:
+            menu.insert(0, _link(j, "url", "Open posting", app, "btn item"))
+        else:
+            line.append(_link(j, "url", "Posting", app))
+    if live and j.get("folder"):
+        menu.append(_link(j, "folder", "Open folder", app, "btn item folder"))
+    if live and app and j["group"] == "ready" and _SAFE_KEY.fullmatch(j["key"]):
+        menu.append(_mark_menu(j["key"], j["status"], bool(j["applied_at"])))
+    if live and _SAFE_KEY.fullmatch(j["key"]):
+        if menu:
+            menu.append('<hr>')
+        menu.append(_command_button({"label": "Remove", "command": f"jobinthebag remove {j['key']}"},
+                                    prefix, app, "item danger needs-js"))
+    if j["status"] == "applied" and not j.get("followup") and not removed and not app:
+        line.append('<span class="muted small">Waiting for a reply</span>')
+    acts = line + ([f'<details class="more"><summary aria-label="More actions" title="More actions">'
+                    f'{_svg(_DOTS)}</summary><div class="menu">{"".join(menu)}</div></details>'] if menu else [])
     tag = _TAG.get(j["status"], "")
+    if j["url"] and app:   # the job title opens the posting
+        role = f'<button type="button" class="role" data-url="{esc(j["url"])}">{esc(j["role"])}</button>'
+    elif j["url"]:
+        role = (f'<a class="role" href="{esc(j["url"])}" target="_blank" rel="noopener noreferrer">'
+                f'{esc(j["role"])}</a>')
+    else:
+        role = f'<div class="muted">{esc(j["role"])}</div>'
+    folder_attr = (' data-folder="1" title="Double-click to open the folder"'
+                   if j.get("folder") and not removed and j["group"] != "dropped" else "")
     search = f"{j['company']} {j['role']}".lower()
     hidden = " hidden" if j["group"] == "dropped" else ""
     score = -1 if j["score"] is None else j["score"]
@@ -693,9 +775,10 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
             f'data-group="{esc(j["group"])}" data-status="{esc(j["label"])}" data-search="{esc(search)}" data-i="{i}" '
             f'data-score="{esc(score)}" data-found="{esc(j["found_at"])}" '
             f'data-company="{esc((j["company"] or "").lower())}" data-followup="{1 if j.get("followup") else 0}"'
+            f'{folder_attr}'
             f'{hidden}>'
             f'<td><div class="company">{esc(j["company"] or "(no company)")}</div>'
-            f'<div class="muted">{esc(j["role"])}</div>{details}</td>'
+            f'{role}{details}</td>'
             f'<td>{_score_badge(j["score"], th)}</td>'
             f'<td><span class="tag {tag}">{esc(j["label"])}</span><div class="muted small">{esc(j["note"])}</div></td>'
             f'<td><div class="acts">{"".join(acts)}</div></td></tr>')
