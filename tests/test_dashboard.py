@@ -465,6 +465,28 @@ class RenderTests(DashboardCase):
         self.assertIn('data-found="2026-12-16', rows[0])
         self.assertIn('data-score="-1"', rows[1])
 
+    def test_status_menu_lists_present_statuses_with_counts(self):
+        from jobinthebag import workflow
+        self.add("withdrawn", company="W Co")
+        self.add("rejected", company="R1")
+        self.add("rejected", company="R2")
+        self.add("exported", company="Ready Co")
+        workflow.remove(self.home, self.add("offer", company="Gone"), now=NOW)
+        html = self.page()
+        sel = re.search(r'<select id="status".*?</select>', html, re.S).group(0)
+        self.assertIn('aria-label="Filter by status"', sel)
+        self.assertEqual(re.findall(r'<option value="([^"]*)">([^<]*)</option>', sel),
+                         [("", "Any status"), ("Ready to send", "Ready to send (1)"),
+                          ("Rejected", "Rejected (2)"), ("Withdrawn", "Withdrawn (1)")])
+        row = re.search(r'<tr class="job"[^>]*>(?=<td><div class="company">W Co)', html).group(0)
+        self.assertIn('data-status="Withdrawn"', row)
+
+    def test_status_filter_overrides_chips_and_is_kept_in_the_address(self):
+        html = self.page()
+        self.assertIn("statusSel", html)
+        self.assertIn("'st='", html)
+        self.assertIn("data-status", html)
+
     def test_script_keeps_place_in_the_address(self):
         html = self.page()
         self.assertIn("history.replaceState", html)

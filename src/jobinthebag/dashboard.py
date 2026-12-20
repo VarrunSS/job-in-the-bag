@@ -14,6 +14,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -370,6 +371,7 @@ var rows=Array.prototype.slice.call(document.querySelectorAll('tr.job'));
 var chips=Array.prototype.slice.call(document.querySelectorAll('[data-filter-chip]'));
 var search=document.getElementById('q'),empty=document.getElementById('empty');
 var copied=document.getElementById('copied'),box=document.getElementById('cmdbox');
+var statusSel=document.getElementById('status'),status='';
 var current='all',SIZES=[10,25,50],PAGE=10,page=0,sortBy='next';
 try{var ps=parseInt(localStorage.getItem('jobinthebag-page-size'),10);if(SIZES.indexOf(ps)>=0)PAGE=ps;}catch(e){}
 var body=document.querySelector('tbody'),sortSel=document.getElementById('sort'),sizeSel=document.getElementById('size');
@@ -399,7 +401,7 @@ function apply(){
   sortSel.value=sortBy;
   var q=(search.value||'').trim().toLowerCase();
   var list=rows.filter(function(r){
-    return inFilter(r.getAttribute('data-group'),current,r.getAttribute('data-followup')==='1')&&(!q||r.getAttribute('data-search').indexOf(q)>=0);
+    return (status?r.getAttribute('data-status')===status:inFilter(r.getAttribute('data-group'),current,r.getAttribute('data-followup')==='1'))&&(!q||r.getAttribute('data-search').indexOf(q)>=0);
   });
   var pages=Math.max(1,Math.ceil(list.length/PAGE));
   if(page>=pages)page=pages-1;
@@ -412,7 +414,8 @@ function apply(){
   info.textContent='Page '+(page+1)+' of '+pages+' ('+(list.length-gone)+' jobs'+(gone?', '+gone+' removed':'')+')';
   prev.disabled=page===0;next.disabled=page>=pages-1;
   writeHash(q);
-  chips.forEach(function(c){c.setAttribute('aria-pressed',c.getAttribute('data-filter-chip')===current?'true':'false');});
+  statusSel.value=status;
+  chips.forEach(function(c){c.setAttribute('aria-pressed',!status&&c.getAttribute('data-filter-chip')===current?'true':'false');});
 }
 var FILTERS=chips.map(function(c){return c.getAttribute('data-filter-chip');}).concat(['followup']);
 function readHash(){
@@ -425,11 +428,13 @@ function readHash(){
   if(/^[0-9]{1,4}$/.test(h.p||''))page=parseInt(h.p,10)-1;
   if(SIZES.indexOf(parseInt(h.n,10))>=0)PAGE=parseInt(h.n,10);
   if(h.q)search.value=h.q.slice(0,100);
+  if(h.st&&Array.prototype.some.call(statusSel.options,function(o){return o.value===h.st;}))status=h.st;
 }
 function writeHash(q){
   var parts=[];
   if(current!=='all')parts.push('f='+current);
   if(sortBy!=='next')parts.push('s='+sortBy);
+  if(status)parts.push('st='+encodeURIComponent(status));
   if(q)parts.push('q='+encodeURIComponent(q));
   if(PAGE!==SIZES[0])parts.push('n='+PAGE);
   if(page>0)parts.push('p='+(page+1));
@@ -439,12 +444,13 @@ function writeHash(q){
 function goPage(d){page+=d;apply();document.getElementById('jobs').scrollIntoView({behavior:'smooth'});}
 prev.addEventListener('click',function(){goPage(-1);});
 next.addEventListener('click',function(){goPage(1);});
-function setFilter(f,scroll){current=f;page=0;apply();if(scroll)document.getElementById('jobs').scrollIntoView({behavior:'smooth'});}
+function setFilter(f,scroll){current=f;status='';page=0;apply();if(scroll)document.getElementById('jobs').scrollIntoView({behavior:'smooth'});}
 chips.forEach(function(c){c.addEventListener('click',function(){setFilter(c.getAttribute('data-filter-chip'),false);});});
 Array.prototype.forEach.call(document.querySelectorAll('[data-show]'),function(b){
   b.addEventListener('click',function(){setFilter(b.getAttribute('data-show'),true);});
 });
 search.addEventListener('input',function(){page=0;apply();});
+statusSel.addEventListener('change',function(){status=statusSel.value;page=0;apply();});
 sortSel.addEventListener('change',function(){sortBy=sortSel.value;page=0;apply();});
 sizeSel.addEventListener('change',function(){PAGE=parseInt(sizeSel.value,10)||SIZES[0];page=0;
   try{localStorage.setItem('jobinthebag-page-size',String(PAGE));}catch(e){}
@@ -684,7 +690,7 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
         tip = ' title="Old posting: it may have closed"' if j.get("stale") else ""
         details = f'<div class="{cls}"{tip}>{esc(j["details"])}</div>'
     return (f'<tr class="job{" removed" if removed else ""}" data-removed="{1 if removed else 0}" '
-            f'data-group="{esc(j["group"])}" data-search="{esc(search)}" data-i="{i}" '
+            f'data-group="{esc(j["group"])}" data-status="{esc(j["label"])}" data-search="{esc(search)}" data-i="{i}" '
             f'data-score="{esc(score)}" data-found="{esc(j["found_at"])}" '
             f'data-company="{esc((j["company"] or "").lower())}" data-followup="{1 if j.get("followup") else 0}"'
             f'{hidden}>'
@@ -693,6 +699,15 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
             f'<td>{_score_badge(j["score"], th)}</td>'
             f'<td><span class="tag {tag}">{esc(j["label"])}</span><div class="muted small">{esc(j["note"])}</div></td>'
             f'<td><div class="acts">{"".join(acts)}</div></td></tr>')
+
+
+def _status_menu(jobs: list[dict[str, Any]]) -> str:
+    """The Status menu: only labels that live jobs have, in pipeline order, with counts."""
+    counts = Counter(j["label"] for j in jobs if not j["removed"])
+    known = list(dict.fromkeys(STATUS_LABELS.values()))
+    labels = [x for x in known if x in counts] + sorted(x for x in counts if x not in known)
+    opts = "".join(f'<option value="{esc(x)}">{esc(x)} ({counts[x]})</option>' for x in labels)
+    return f'<select id="status" aria-label="Filter by status"><option value="">Any status</option>{opts}</select>'
 
 
 def render(data: dict[str, Any], app: bool = False) -> str:
@@ -758,7 +773,7 @@ def render(data: dict[str, Any], app: bool = False) -> str:
 {top_html}
 <section id="jobs" aria-label="Jobs">
 <h2>Jobs</h2>
-<div class="bar needs-js">{chips}<select id="sort" aria-label="Sort jobs">{sorts}</select><input type="search" id="q" placeholder="Search company or role" aria-label="Search company or role"></div>
+<div class="bar needs-js">{chips}{_status_menu(data["jobs"])}<select id="sort" aria-label="Sort jobs">{sorts}</select><input type="search" id="q" placeholder="Search company or role" aria-label="Search company or role"></div>
 <div class="tablewrap"><table>
 <thead><tr><th>Job</th><th>Fit</th><th>Status</th><th>Next step</th></tr></thead>
 <tbody>{rows}</tbody>
