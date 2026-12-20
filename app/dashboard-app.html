@@ -279,7 +279,10 @@ async function start() {
       }, err => { gm.textContent = "Failed: " + err.message; });
       $("gate").append(b);
     } else {
-      gm.textContent = "This page works only as an app: open it in the Claude desktop app and choose Install as app.";
+      gm.textContent = state === "installed"
+        ? "The app is installed. Open JobInTheBag from your apps (on Windows, the Start menu)."
+        : "This page works only as an app. In the Claude desktop app, open this artifact beside a chat or on its own page "
+          + "and choose Install as app, or use Install as app in the artifact's menu. (Install here: " + (state || "not offered") + ".)";
     }
     return;
   }
