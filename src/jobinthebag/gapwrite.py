@@ -5,7 +5,6 @@ Only adds: a new [skills."X"] block, new roles on an existing skill (its one-lin
 is re-read and checked; on any problem both files are put back byte for byte."""
 from __future__ import annotations
 
-import json
 import re
 import tomllib
 from pathlib import Path
@@ -16,6 +15,7 @@ from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import model
 from jobinthebag.resume.tracer import source_text_problems
 from jobinthebag.resume.validate import validate_profile_data
+from jobinthebag.tomledit import quote, quote_list
 
 DEPTHS = ("strong", "working")
 _HEADER = re.compile(r"^\s*\[\s*skills\s*\.\s*(.+?)\s*\]\s*(?:#.*)?$")
@@ -24,15 +24,6 @@ _ANY_HEADER = re.compile(r"^\s*\[")
 
 def _squash(text: str) -> str:
     return re.sub(r"[\s._\-]+", "", str(text).lower())
-
-
-def _q(value: str) -> str:
-    """A TOML basic string (JSON's escaping is valid TOML)."""
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _qlist(values: list[str]) -> str:
-    return "[" + ", ".join(_q(v) for v in values) + "]"
 
 
 def _texts(v: Any) -> bool:
@@ -110,12 +101,12 @@ def _add_roles(text: str, nl: str, sk: model.Skill, roles: list[str], depth: str
     if ri is None:
         raise JobInTheBagError(f"{sk.name} has no roles line; edit it in facts.toml by hand")
     indent = re.match(r"\s*", lines[ri]).group(0)
-    lines[ri] = f"{indent}roles = {_qlist(list(current) + new)}" + (f"  {comment.strip()}" if comment else "")
+    lines[ri] = f"{indent}roles = {quote_list(list(current) + new)}" + (f"  {comment.strip()}" if comment else "")
     if depth != sk.depth:
         di, by_role, dcomment = _value_line(lines, start, end, "depth_by_role", sk.name)
         merged = dict(by_role or {})
         merged.update({r: depth for r in new})
-        inline = "depth_by_role = { " + ", ".join(f"{_q(k)} = {_q(v)}" for k, v in merged.items()) + " }"
+        inline = "depth_by_role = { " + ", ".join(f"{quote(k)} = {quote(v)}" for k, v in merged.items()) + " }"
         if di is None:
             lines.insert(ri + 1, f"{indent}{inline}")
         else:
@@ -256,10 +247,10 @@ def write_yes(home: Path, answer: dict, today: str, topic: str) -> dict:
         if skill is not None:
             existing = _find_skill(facts, skill["name"])
             if existing is None:
-                block = [f"[skills.{_q(skill['name'].strip())}]", f"depth = {_q(skill['depth'])}",
-                         f"roles = {_qlist(skill['roles'])}"]
+                block = [f"[skills.{quote(skill['name'].strip())}]", f"depth = {quote(skill['depth'])}",
+                         f"roles = {quote_list(skill['roles'])}"]
                 if skill.get("aliases"):
-                    block.append(f"aliases = {_qlist(skill['aliases'])}")
+                    block.append(f"aliases = {quote_list(skill['aliases'])}")
                 ftext = _append(ftext, fnl, block)
                 out["skill"] = skill["name"].strip()
             else:
@@ -280,9 +271,9 @@ def write_yes(home: Path, answer: dict, today: str, topic: str) -> dict:
                 n += 1
                 bid = f"gap-{n}"
                 block = [f"# added by the gap interview on {today}, topic {topic}", "[[bullet]]",
-                         f"id = {_q(bid)}", f"role = {_q(b['role'])}", f"text = {_q(b['text'].strip())}",
-                         f"tags = {_qlist(b.get('tags', []))}", f"skills = {_qlist(b.get('skills', []))}",
-                         f"tracks = {_qlist(b['tracks'])}"]
+                         f"id = {quote(bid)}", f"role = {quote(b['role'])}", f"text = {quote(b['text'].strip())}",
+                         f"tags = {quote_list(b.get('tags', []))}", f"skills = {quote_list(b.get('skills', []))}",
+                         f"tracks = {quote_list(b['tracks'])}"]
                 btext = _append(btext, bnl, block)
                 out["bullets"].append(bid)
             bf.write_bytes(btext.encode("utf-8"))
