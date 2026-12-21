@@ -129,12 +129,9 @@ After that the engine decides alone:
   - otherwise the job stays `ready`, and `jobinthebag export <key>` renders it.
 - **`needs_review`:** anything else, with the open issues in the report.
 
-Statuses added: `tailoring`, `tailored`, `ready`, `needs_review`, `exported`.
+Statuses used: `tailoring`, `tailored`, `ready`, `needs_review`, `exported`.
 
 ## What this design gives
 - **Local, repeatable rendering.** It is deterministic and costs no model use.
 - **The critic never shares a context with the tailor, and every fix passes the honesty check.** A PDF reaches `ready` only through a passing tracer, and through a passing recheck unless `[review] recheck` skips it.
 - **The rules are executable.** The honesty rules are code with tests, not a prompt.
-
-## Optional Google Docs backend (later)
-`[export] backend = "google_docs"` copies a template Doc and writes the tailored text. It needs the user's own Google OAuth client, so it is not on by default.

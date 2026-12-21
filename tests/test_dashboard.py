@@ -570,6 +570,18 @@ class RenderTests(DashboardCase):
         for text in ("Response rate", "Interviews", "Pipeline", "matched filters", "resumes made"):
             self.assertIn(text, html)
 
+    def test_pipeline_says_resume_when_there_is_exactly_one(self):
+        data = self.collect()
+        for n, text in ((0, "resumes made"), (1, "resume made"), (2, "resumes made")):
+            with self.subTest(n=n):
+                data["funnel"] = [("resumes made", n)]
+                self.assertIn(f"<strong>{n}</strong> {text}<", dashboard.render(data))
+
+    def test_response_rate_with_no_applications_says_none_yet(self):
+        self.add("exported", company="Alpha", role="Dev", score=84)
+        html = self.outside_scripts(self.page())
+        self.assertIn('<div class="num">None yet</div><div class="lab">Response rate</div>', html)
+
     def test_no_en_or_em_dashes_in_page(self):
         self.add("exported", company="Alpha", role="Dev", score=84)
         html = self.page()

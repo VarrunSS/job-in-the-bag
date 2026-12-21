@@ -39,9 +39,9 @@ description: Set up JobInTheBag for a new user. Creates the private profile fold
      - `imap` (best for scheduled runs): the engine reads the mailbox itself, read-only, so no model handles the mail. It needs `imap_user` and `imap_password_env`, the NAME of an environment variable that holds an app password. Walk the user through "A Gmail app password" in `docs/architecture.md`. Never ask for the password in chat and never write it into any file.
      - `agent`: if the user has a mail tool in Claude, Claude saves the alert emails with it.
      - `dir`: the user drops `.eml` files into `inbox/` themselves.
-   - **Job descriptions** (`[jd] chain`, default `["boards", "browser"]`): ask two yes or no questions.
-     - "Should JobInTheBag read the public LinkedIn job page for jobs from your LinkedIn alerts? LinkedIn's terms forbid automated access, so this is your call." If yes, add `"linkedin"` after `"boards"`.
-     - "Do you use the Claude desktop app? JobInTheBag can read the remaining job pages in its built-in browser pane, signed out of LinkedIn." If no, remove `"browser"`.
+   - **Job descriptions** (`[jd] chain`, default `["boards"]`): alert emails carry no description, and many jobs are not on a company board. Tell the user that JobInTheBag can read the public job page for those, and that LinkedIn's terms forbid automated access, even to public pages, so it is off unless they choose it. Without it, those jobs wait for a pasted description. Then ask:
+     - If they use the Claude desktop app: "Should Claude read those pages in the app's built-in browser pane, slowly and signed out of LinkedIn?" If yes, add `"browser"` after `"boards"`.
+     - "Should the engine request the public LinkedIn page itself?" If yes, add `"linkedin"` after `"boards"`.
    - **ATS boards:** ask for companies they follow. Find each one's Greenhouse, Lever or Ashby board token from its careers page URL, for example `boards.greenhouse.io/<token>`, and add it.
 5. **Optional: use my own resume's look.** Offer this once the tracks exist. It makes the user's own DOCX the template of a track, so resumes keep their fonts, spacing and layout.
    - Ask for the DOCX. If the resume is a Google Doc: File, Download, Microsoft Word (.docx).

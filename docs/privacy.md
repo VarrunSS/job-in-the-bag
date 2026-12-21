@@ -17,7 +17,7 @@ Delete the folder to remove everything.
 
 ## What leaves your machine
 - **Requests to public job board APIs** (Greenhouse, Lever, Ashby): the boards you list, and, for jobs from alert emails, boards guessed from the company's name. Each one carries only a board name.
-- **Requests for public job pages.** The `browser` step (on by default) opens them in the Claude app's browser pane, signed out of LinkedIn. The `linkedin` step (off by default) requests them directly. The sites see your IP address and which job was opened, as with any visit. Set `[jd] chain = ["boards"]` to turn both off.
+- **Requests for public job pages.** Off unless you turn it on. The `browser` step opens them in the Claude app's browser pane, signed out of LinkedIn, and the `linkedin` step requests them directly. The sites then see your IP address and which job was opened, as with any visit. The default, `[jd] chain = ["boards"]`, uses neither.
 - **A connection to your own mail server, only in `imap` mode.** The engine logs in over TLS with an app password it reads from an environment variable (never from a file), opens one folder read-only, and reads the alert emails from the senders you list. It parses them in memory and writes nothing to disk; no model sees them.
 - **Whatever Claude processes during a run:** your resume text, the job descriptions and the alert emails it saves. This follows your Claude account's data settings.
 

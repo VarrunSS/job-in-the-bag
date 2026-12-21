@@ -5,16 +5,17 @@
 <h1 align="center">JobInTheBag</h1>
 
 <p align="center">
-  <strong>Your daily job search, done for you in Claude Code. Applying stays with you.</strong><br>
-  It finds new jobs, scores them against your resume, and writes an honest, tailored resume for the best ones.
+  <strong>Wake up to a shortlist, not an inbox.</strong><br>
+  A Claude Code plugin that finds new jobs, scores them against your resume, and drafts a tailored resume<br>
+  for the best ones, using only what you have confirmed is true. You review and apply.
 </p>
 
 <p align="center">
   <a href="https://github.com/VarrunSS/job-in-the-bag/actions/workflows/ci.yml"><img src="https://github.com/VarrunSS/job-in-the-bag/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/dependencies-none-brightgreen" alt="No dependencies">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
-  <img src="https://img.shields.io/badge/status-alpha-orange" alt="Status: alpha">
+  <a href="#requirements"><img src="https://img.shields.io/badge/python-3.11%2B-4f46e5" alt="Python 3.11+"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/dependencies-none-4f46e5" alt="No dependencies"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4f46e5" alt="MIT license"></a>
+  <a href="#project-status"><img src="https://img.shields.io/badge/status-alpha-ff8f78" alt="Status: alpha"></a>
 </p>
 
 <p align="center">
@@ -23,10 +24,16 @@
   <a href="#daily-use">Daily use</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#configuration">Configuration</a> ·
+  <a href="#privacy-and-safety">Privacy</a> ·
   <a href="#faq">FAQ</a>
 </p>
 
-![The dashboard, showing the fictional demo data](docs/images/dashboard.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+    <img src="docs/images/dashboard-light.png" alt="The JobInTheBag dashboard with fictional data: tiles, a to-do list, the pipeline and a scored job list" width="900">
+  </picture>
+</p>
 
 ## Why JobInTheBag
 
@@ -35,8 +42,26 @@ Searching for a job means doing the same things every day: reading alert emails,
 - **Honest by design.** The model never writes your resume freely. It picks and rewords bullets you approved, and code rejects any skill, number or title you have not confirmed.
 - **You stay in control.** It never applies to a job, sends a message or submits a form. There is no code for any of these.
 - **Private.** Your resume and history live in a folder on your machine. There is no server, no account and no telemetry.
-- **Cheap and predictable.** Plain code does everything that has a right answer, so the model is used only for judgment. Every run ends with a cost estimate, and you can set a limit.
+- **Predictable cost.** Plain code does everything that has a right answer, so the model is used only for judgment. Every run ends with a cost estimate, and you can set a limit.
 - **Nothing to install but Python.** The engine uses only the Python standard library.
+
+## It says no to a dishonest resume
+
+Give it a plan that stretches the truth, and code, not a prompt, refuses it. This is part of the real output for [a plan that is wrong on purpose](examples/sam-example/plan-bad.json):
+
+```text
+FAIL skills-by-role: RabbitMQ in Examplecorp bullet ex-3 is not confirmed for Examplecorp
+FAIL numbers: 60% in Examplecorp bullet ex-1 is not in the source bullet or numbers.allowed
+FAIL never-claim: 'Kubernetes' in Examplecorp bullet ex-3
+FAIL banned-wording: 'passionate' in the summary; 'results-driven' in the summary
+RESULT: FAIL (11 fail, 1 warn)
+```
+
+An honest plan passes, goes to a separate critic, and becomes a clean one-page resume:
+
+<p align="center">
+  <img src="docs/images/resume.png" alt="A tailored resume for the fictional candidate Sam Example" width="480">
+</p>
 
 ## Quick start
 
@@ -65,7 +90,10 @@ Ready to send (render with `jobinthebag export KEY`):
 Estimated model cost this run: $1.31
 ```
 
-Add `--keep` to keep the tailored PDF and the dashboard it makes.
+Add `--keep` to keep the dashboard and the tailored resume (a PDF if you have Chrome, Edge, Chromium or typst, otherwise HTML).
+
+> [!TIP]
+> If `python` is not found, use `python3` on macOS and Linux, or `py -3` on Windows. The same goes for every command below.
 
 ## Install
 
@@ -107,15 +135,8 @@ Run `/jobinthebag:scout` once a day, by hand or [on a schedule](docs/scheduling.
 3. **Apply yourself,** then record it with `mark KEY applied`. `/jobinthebag:sync-status` can find receipts, replies and rejections in your email for you.
 4. **Now and then, run `/jobinthebag:gaps`.** It asks about skills that jobs wanted and your resume did not show, so future resumes can include them if they are true.
 
-### The dashboard as an app (optional)
-
-If you use the Claude desktop app, the dashboard can run as an app of its own. It shows fresh data each time it opens, and its buttons do the work: mark an outcome, remove a job (after you confirm), export, and open the PDF, its folder or the posting. Steps that need Claude, such as tailoring, still copy a command for you.
-
-1. Ask Claude to set it up (`/jobinthebag:setup` offers it), or create a private artifact from `app/dashboard-app.html` yourself and give it the `desktop` capability.
-2. Open it in the Claude desktop app, click the **⋯** menu and choose **Install as app (beta)**.
-3. In the app, enter your Python command (for example `py -3`) and the plugin folder, then allow full access when asked. The app needs it to run JobInTheBag on your computer.
-
-The artifact holds only the page, never your data: the app reads your profile folder on your computer each time. It runs only a fixed set of JobInTheBag commands (mark, remove and undo, restore, export and check) and opens only resumes, their folders and job postings. The design is in [docs/design/desktop-app.md](docs/design/desktop-app.md).
+> [!TIP]
+> **Prefer an app?** The dashboard can also run in its own window from the Claude desktop app, with buttons that do the work. See [The dashboard app](docs/dashboard-app.md).
 
 ### In Claude Code
 
@@ -128,6 +149,9 @@ The artifact holds only the page, never your data: the app reads your profile fo
 
 ### In a terminal
 
+<details>
+<summary>The commands you are most likely to use</summary>
+
 Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, or run `pip install .` once and use `jobinthebag <command>`.
 
 | Command | What it does |
@@ -139,10 +163,15 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | `mark KEY applied` | Records that you applied, or an outcome such as `interview` or `rejected` |
 | `add --url URL --jd-file FILE` | Adds a job you found yourself |
 | `remove KEY` / `restore KEY` | Hides a job / brings back one the filters dropped |
+| `report` | Shows the last run's report again |
 | `stats` | Shows your reply and interview rates, with suggestions |
+| `template import FILE --track NAME` | Uses your own DOCX resume as the design for a track |
+| `forget KEY` | Lists the data and files kept for a job. With `--yes`, deletes them |
 | `doctor` | Checks your setup and says what to fix |
 
-`KEY` is a job's id, such as `li:4012345678`, as shown by `status`. Run any command with `--help` for its options.
+`KEY` is a job's id, such as `li:4012345678`, as shown by `status`. Run any command with `--help` for its options, or see [every command](docs/architecture.md#commands).
+
+</details>
 
 ## How it works
 
@@ -198,11 +227,11 @@ When a check fails, the tailor gets the reason and tries again, up to 3 times. A
 Alert emails don't include the job description, so the engine looks for it in this order:
 
 1. The company's own public job board.
-2. The public job page, read slowly in the Claude app's browser pane, signed out of LinkedIn. Your LinkedIn account is never used.
+2. The public job page, **only if you turn it on.** Claude reads it slowly in the Claude app's browser pane, signed out of LinkedIn. Your LinkedIn account is never used.
 3. You, by pasting it.
 
 > [!NOTE]
-> LinkedIn's terms forbid automated access, including to public pages. Step 2 is on by default. To turn it off, set `chain = ["boards"]` under `[jd]` in your profile. See [decision 0002](docs/decisions/0002-jd-chain.md).
+> LinkedIn's terms forbid automated access, including to public pages, so reading them is off by default. Setup asks whether you want it. See [decision 0002](docs/decisions/0002-jd-chain.md).
 
 ## Configuration
 
@@ -216,13 +245,14 @@ Your settings are in `~/.jobinthebag/profile.toml`. The [example profile](src/jo
 | `[thresholds] shortlist` | `55` | Jobs scoring this or higher are shortlisted |
 | `[thresholds] tailor` | `70` | Shortlisted jobs scoring this or higher get a tailored resume |
 | `[limits] tailor_per_run` | `3` | Most resumes tailored automatically in one run |
+| `[jd] chain` | `["boards"]` | Where job descriptions come from. Add `"browser"` to let Claude read public job pages |
 | `[costs] max_per_run` | `0` (no limit) | Stops starting new model work at this estimated cost, in US dollars |
 
 To keep your profile somewhere else, set the `JOBINTHEBAG_HOME` environment variable to that folder.
 
 ### What a run costs
 
-The engine filters jobs before any model sees them, so you pay only for the jobs that pass. Scoring a job is cheap. Tailoring is the expensive step, because it includes the critic and any fixes, which is why only the top few jobs are tailored per run. Each report ends with an estimate based on figures you can adjust under `[costs]`. It is an estimate, not a bill.
+The engine filters jobs before any model sees them, so you pay only for the jobs that pass. Scoring a job is cheap. Tailoring is the expensive step, because it includes the critic and any fixes, which is why only the top few jobs are tailored per run. Each report ends with an estimate based on figures you can adjust under `[costs]`. It is an estimate, not a bill: with a Claude subscription, runs use your plan's allowance, and with an API key you pay for the tokens used.
 
 ## Privacy and safety
 
@@ -239,7 +269,7 @@ See [Privacy](docs/privacy.md) and [Security](SECURITY.md).
 No. It prepares the shortlist and the resumes. You decide and you apply.
 
 **Does it use my LinkedIn account?**
-No. It reads public job pages signed out, slowly and with a limit per run, and you can turn that off completely.
+No, never. If you turn on reading public job pages, it reads them signed out, slowly and with a limit per run.
 
 **Does it work outside the UK?**
 Yes. Locations, currency and salary floor are your settings. Alert emails are parsed for LinkedIn and Totaljobs today. Indeed is on the [roadmap](docs/roadmap.md).
@@ -256,39 +286,20 @@ The honesty check failed 3 times, usually because a job asks for something your 
 **Can my resume keep its own design?**
 Yes. Setup can import your DOCX as the template for a track, so tailored resumes keep its fonts and layout. This needs LibreOffice, or Word on Windows.
 
+**How do I update or remove it?**
+Update with `/plugin marketplace update jobinthebag`, and remove it with `/plugin uninstall jobinthebag@jobinthebag`. Removing the plugin leaves your data in `~/.jobinthebag`. Delete that folder yourself if you want it gone.
+
 ## Project status
 
-JobInTheBag is alpha software (0.1.0-dev). Its tests run on Windows, macOS and Linux with Python 3.11 to 3.13, but settings and file formats may still change before the first release. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
+JobInTheBag is alpha software (0.1.0-dev). Its tests run on Windows, macOS and Linux with Python 3.11 to 3.14, but settings and file formats may still change before the first release. See the [roadmap](docs/roadmap.md) and the [changelog](CHANGELOG.md).
 
 ## Documentation
 
-| Read | For |
-|---|---|
-| [Architecture](docs/architecture.md) | The engine, its data, every command and every status |
-| [Tailoring design](docs/design/tailoring.md) | Facts, plans and the honesty checks |
-| [Scheduling](docs/scheduling.md) | Daily runs on Windows, macOS and Linux |
-| [Decisions](docs/decisions) | Why it is built this way |
-| [Privacy](docs/privacy.md) and [Security](SECURITY.md) | What is stored, what is shared, how to report a problem |
+Start at the [docs index](docs/README.md): [architecture](docs/architecture.md), [tailoring design](docs/design/tailoring.md), [the dashboard app](docs/dashboard-app.md), [scheduling](docs/scheduling.md), [decisions](docs/decisions), [privacy](docs/privacy.md) and [security](SECURITY.md).
 
 ## Contributing
 
-Contributions are welcome. New job sources are a good place to start. Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
-
-```text
-.claude-plugin/   plugin manifest
-skills/           the /jobinthebag commands Claude follows
-agents/           the score, tailor, critique, fetch and mail agents
-src/jobinthebag/  the Python engine
-tests/            unit tests (standard library only)
-examples/         Sam Example, the fictional profile used by the demo
-docs/             architecture, design and decisions
-```
-
-To run the tests:
-
-```bash
-PYTHONPATH=src python -m unittest discover -s tests -t .
-```
+Contributions are welcome. New job sources are a good place to start. [CONTRIBUTING.md](CONTRIBUTING.md) has the first steps, the folder layout and how to run the tests.
 
 ## License
 

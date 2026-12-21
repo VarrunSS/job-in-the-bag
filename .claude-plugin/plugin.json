@@ -1,12 +1,12 @@
 {
   "name": "jobinthebag",
   "version": "0.1.0-dev",
-  "description": "A local-first job search pipeline for Claude Code: collects jobs from your alert emails and public job boards, filters and scores them against your resume, and reports a shortlist. It never applies, sends or submits anything.",
+  "description": "Finds jobs, scores them against your resume and drafts honest, tailored resumes. Local-first. It never applies for you.",
   "author": {
     "name": "The JobInTheBag contributors"
   },
   "homepage": "https://github.com/VarrunSS/job-in-the-bag",
   "repository": "https://github.com/VarrunSS/job-in-the-bag",
   "license": "MIT",
-  "keywords": ["jobs", "job-search", "resume", "career"]
+  "keywords": ["jobs", "job-search", "resume", "resume-tailoring", "ats", "local-first", "career"]
 }

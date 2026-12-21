@@ -1,0 +1,55 @@
+name: New job source
+description: Suggest a job board or feed that JobInTheBag could read.
+labels: ["enhancement", "source"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        JobInTheBag reads only public APIs and files you already have. It never signs in to a job site or automates one. See [CONTRIBUTING](https://github.com/VarrunSS/job-in-the-bag/blob/main/CONTRIBUTING.md#adding-a-source).
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: Any sample below is fictional or public, with no personal details.
+          required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board or feed name
+      placeholder: Examplecorp Jobs
+    validations:
+      required: true
+  - type: input
+    id: api
+    attributes:
+      label: Link to the public API or its documentation
+      placeholder: https://example.com/api/jobs
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: How is it read?
+      options:
+        - Public JSON API, no sign-in
+        - Public feed (RSS or similar), no sign-in
+        - Alert emails
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample response
+      description: A short response with fictional data (Examplecorp, example.com). Trim it to two or three jobs.
+      render: json
+    validations:
+      required: false
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Rate limits, terms of use, or how job descriptions are fetched.
+    validations:
+      required: false

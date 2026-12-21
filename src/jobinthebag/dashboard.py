@@ -316,7 +316,8 @@ justify-content:center;gap:5px;font-size:13.5px;color:#fff;background:#4338ca;wh
 .bar select,.bar input[type=search]{font:inherit;font-size:14px;padding:7px 12px;border:1px solid var(--line);
 border-radius:10px;background:var(--card);color:var(--text)}
 .bar select{border-radius:999px;font-weight:550;padding:6px 14px}
-.bar input[type=search]{margin-left:auto;min-width:200px;border-radius:999px}
+.bar #status{width:130px}
+.bar input[type=search]{margin-left:auto;width:190px;border-radius:999px}
 .bar label{display:flex;align-items:center;gap:6px}
 button,.btn{font:inherit;font-size:13.5px;font-weight:550;color:var(--text);background:var(--card);
 border:1px solid var(--line);border-radius:10px;padding:6px 14px;cursor:pointer;text-decoration:none;
@@ -804,13 +805,13 @@ def render(data: dict[str, Any], app: bool = False) -> str:
     sub = [f"Updated {_updated(data['updated'])}" + (f" after run {data['run_id']}" if data["run_id"] else "")]
     if data["synced_at"]:
         sub.append(f"applications synced from email {_updated(data['synced_at'])}")
-    rate = "-" if t["response_rate"] is None else f"{t['response_rate'] * 100:.0f}%"
-    rate_note = f"{t['responded']} of {t['applied']}" if t["applied"] else "no applications yet"
+    rate = "None yet" if t["response_rate"] is None else f"{t['response_rate'] * 100:.0f}%"
+    rate_note = f", {t['responded']} of {t['applied']}" if t["applied"] else ""
     tiles = [(t["ready"], "Ready to send"),
              (t["applied"], "Applied" + (f", {t['from_email']} found in email" if t["from_email"] else "")),
-             (rate, f"Response rate, {rate_note}"), (t["interviews"], "Interviews")]
+             (rate, f"Response rate{rate_note}"), (t["interviews"], "Interviews")]
     def tile_cls(i: int, n: Any) -> str:
-        if n in (0, "0%", "-"):
+        if n in (0, "0%", "None yet"):
             return "tile zero"
         return "tile hero" if i == 0 else "tile"
     tile_html = "".join(f'<div class="{tile_cls(i, n)}"><div class="num">{esc(n)}</div>'
@@ -822,6 +823,7 @@ def render(data: dict[str, Any], app: bool = False) -> str:
             _todo_row(g) for g in data["todo"]) + "</section>"
     last, stages = len(data["funnel"]) - 1, []
     for i, (name, n) in enumerate(data["funnel"]):   # a funnel shape: each stage a step narrower
+        name = "resume made" if name == "resumes made" and n == 1 else name
         cls = "pbar" + (" last" if i == last else "") + (" zero" if not n else "")
         stages.append(f'<div class="prow"><div class="{cls}" style="width:{100 - 10 * i}%">'
                       f'<strong>{esc(n)}</strong> {esc(name)}</div></div>')

@@ -183,11 +183,15 @@ class ConfigTests(unittest.TestCase):
 
     def test_jd_defaults(self):
         jd = config.parse_profile({}).jd
-        self.assertEqual(jd.chain, ["boards", "browser"])
+        self.assertEqual(jd.chain, ["boards"])   # reading public job pages is opt-in
         self.assertEqual(jd.linkedin["gap_seconds"], 3)
         self.assertEqual(jd.linkedin["max_per_run"], 30)
         self.assertEqual(jd.browser["max_per_run"], 15)
         self.assertEqual(jd.browser["gap_seconds"], 20)
+
+    def test_the_example_profile_reads_no_public_job_pages(self):
+        text = (Path(config.__file__).parent / "data" / "profile.example.toml").read_text(encoding="utf-8")
+        self.assertEqual(config.parse_profile(tomllib.loads(text)).jd.chain, ["boards"])
 
     def test_jd_browser_gap_seconds(self):
         jd = config.parse_profile({"jd": {"browser": {"gap_seconds": 30}}}).jd

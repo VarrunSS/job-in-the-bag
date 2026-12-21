@@ -110,7 +110,7 @@ _JD_TABLES = {"linkedin": {"max_per_run": 30, "gap_seconds": 3}, "browser": {"ma
 @dataclass
 class JD:
     """Where job descriptions come from, tried in `chain` order (see docs/decisions/0002-jd-chain.md)."""
-    chain: list[str] = field(default_factory=lambda: ["boards", "browser"])
+    chain: list[str] = field(default_factory=lambda: ["boards"])   # the rest is opt-in
     linkedin: dict[str, Any] = field(default_factory=lambda: dict(_JD_TABLES["linkedin"]))
     browser: dict[str, Any] = field(default_factory=lambda: dict(_JD_TABLES["browser"]))
 

@@ -37,7 +37,7 @@ class CLITests(unittest.TestCase):
         code, out, _ = self.run_cli("doctor")
         self.assertEqual(code, 0, out)
         self.assertIn("profile", out)
-        self.assertIn("ok   JD chain: boards, browser", out)
+        self.assertIn("ok   JD chain: boards\n", out)
 
     def test_doctor_fails_on_bad_profile(self):
         self.run_cli("init")

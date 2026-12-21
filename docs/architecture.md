@@ -16,25 +16,80 @@ loop:
 
 Every step is saved to SQLite before the next one starts. A run that is killed or paused continues from the same place on the next `jobinthebag next`.
 
+## Contents
+
+- [Profile folder](#profile-folder)
+- [Commands](#commands)
+- [State (SQLite)](#state-sqlite)
+- [Job statuses](#job-statuses)
+- [Actions](#actions)
+- [Your own resume as the template](#your-own-resume-as-the-template)
+- [What the critic approved](#what-the-critic-approved)
+- [Data that changes while an action is open](#data-that-changes-while-an-action-is-open)
+- [Stale runs](#stale-runs)
+- [Budget](#budget)
+- [Outcomes, status sync and stats](#outcomes-status-sync-and-stats)
+- [Gap interview](#gap-interview)
+- [Dashboard](#dashboard)
+- [Statistics](#statistics)
+- [Mail mode: IMAP](#mail-mode-imap), with [A Gmail app password](#a-gmail-app-password)
+- [Demo](#demo)
+- [Sources](#sources)
+- [Ranking](#ranking-before-the-fetch-limit)
+- [Forgetting a job](#forgetting-a-job)
+- [What the engine never does](#what-the-engine-never-does)
+
 ## Profile folder
 
 `$JOBINTHEBAG_HOME`, or `~/.jobinthebag` when that is unset. It is never in git.
 
 ```
-profile.toml      settings (see src/jobinthebag/data/profile.example.toml)
-tracks/*.json     one resume per track (JSON Resume format)
-facts.toml        what is true per role
-bullets.toml      approved bullets
-jobinthebag.db       SQLite state
-cache/jd/<name>.txt  saved job descriptions (<name> is the job key as a safe file name, see below)
-inbox/            alert emails saved for parsing (.eml or Gmail JSON)
-work/<action id>/ files exchanged with Claude for one action
-out/<YYYY-MM>/<Company> - <Role> (<name>)/  the job's resume files and a copy of its job description
+profile.toml          settings (see src/jobinthebag/data/profile.example.toml)
+tracks/*.json         one resume per track (JSON Resume format)
+facts.toml            what is true per role
+bullets.toml          approved bullets
+jobinthebag.db        SQLite state
+cache/jd/<name>.txt   saved job descriptions (<name> is the job key as a safe file name, see below)
+inbox/                alert emails saved for parsing (.eml or Gmail JSON)
+work/<action id>/     files exchanged with Claude for one action
+out/<YYYY-MM>/<Company> - <Role> (<name>)/   the job's resume files and a copy of its job description
 ```
 
 **File names from job keys.** One function (`config.key_safe`) turns a key into a file or folder name, wherever a key becomes a path (`cache/jd`, `work/<key>`, `out/<key>`). `:` becomes `_`, so `li:123` is `li_123`. Only `A-Z a-z 0-9 . _ -` survive: any other character is replaced by `_`, `..` is collapsed, leading dots and dashes are dropped, and the name is cut at 80 characters. When anything beyond the `:` changed, an 8 character hash of the original key is appended, so two odd keys never share a name (`gh:b:12?34` is `gh_b_12_34-<hash>`). A name can never leave its folder.
 
 **The job description beside the resume.** Whenever the engine writes a resume into a job's folder, it copies the cached job description there as `Job description.txt`, for interview prep. A run also adds the copy to any job folder that lacks one. The cache copy stays, because scoring and tailoring read it.
+
+## Commands
+
+Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. When the plugin is not installed as a command, use `python scripts/jobinthebag.py` in the same place (`py -3 scripts/jobinthebag.py` on Windows).
+
+| Command | What it does |
+|---|---|
+| `init` | Creates the profile folder from the example profile. It never overwrites an existing `profile.toml`. |
+| `doctor` | Checks the setup: Python, the profile folder, profile, tracks and database, the PDF and DOCX renderers, the job description chain and the mail settings. |
+| `validate-profile-data` | Checks the tracks JSON, `bullets.toml` and `facts.toml`. |
+| `demo [--keep]` | Runs the whole pipeline offline on a fictional candidate (see "Demo"). |
+| `next [--json]` | Does every automatic step, then prints the next action for Claude, or `done`. |
+| `submit ID (--file F or --json J)` | Submits the result of an action. `--accept-data-change` is for you only (see "Data that changes while an action is open"). |
+| `skip ID` | Closes an action without a result. |
+| `report` | Shows the last run report. |
+| `status [--status S] [--limit N]` | Lists jobs, optionally of one status. |
+| `add` | Adds a job by hand (`--url`, `--company`, `--role`, `--location`), or pastes a description for a `needs_jd` job (`--key`, with `--jd-file` or `--jd-text`). |
+| `tailor KEY` | Queues a manual tailor for a job, outside the per-run cap. |
+| `check KEY [--plan F] [--track T]` | Runs the honesty, keyword and length checks on a job's plan. |
+| `render KEY [--plan F] [--track T]` | Writes the job's resume (DOCX from your template, or HTML) and PDF into its output folder. |
+| `export KEY [--force]` | Renders a ready job and sets it to `exported`. |
+| `template import FILE --track T [--yes]` | Keeps your own DOCX resume as the look of a track's resumes. |
+| `mark KEY STATUS [--date D] [--note T]` | Records an outcome you report. |
+| `mark-stale [--days N]` | Sets `no-reply` on `applied` jobs older than N days with no outcome. |
+| `sync-plan [--days N]` | Prints JSON for Claude: a mail query and the open applications. |
+| `sync-apply --file F [--force]` | Applies the status updates and receipts Claude found in mail. |
+| `restore KEY` | Brings back a filtered-out job. |
+| `remove KEY` and `unremove KEY` | Soft delete a job, and undo that. |
+| `forget KEY [--yes]` | Deletes a job and the data and files kept for it. |
+| `dashboard [--app]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints the page for the desktop app as JSON instead. |
+| `stats [--since D] [--json]` | Response and interview rates, funnel counts and threshold suggestions. |
+| `gaps list`, `tag`, `retopic`, `answer`, `done`, `due` | The gap interview (see "Gap interview"). |
 
 ## State (SQLite)
 
@@ -93,7 +148,7 @@ It then returns the first action that needs Claude.
 |---|---|---|---|---|
 | `save_emails` | Email source mode is `agent` and this run has not saved emails yet | `query` (Gmail search string), `since_epoch`, `inbox_dir` | Searches mail with whatever mail tool it has; saves each matching message as `<message id>.json` (Gmail FULL_CONTENT result) or `.eml` in `inbox_dir`, with no reading or retyping | `{"saved": <n>}` |
 | `judge_titles` | Jobs in status `judge` | `jobs: [{key, title, company, location}]` (title, company and location are cut to 150 characters and stripped of control and format characters, because they come from outside), `rules` (the profile's title guidance) | Decides keep or drop for each job | `{"decisions": [{"key", "keep": bool, "reason", "strong": bool (optional)}]}`. `"strong": true` ranks the job higher |
-| `fetch_pages` | `browser` is in `[jd] chain` and jobs still need a JD (once per run, up to `[jd.browser] max_per_run`) | `jobs: [{key, company, role, url, out_path}]`, `gap_seconds` | The `fetch` agent reads each public page in the Claude app's browser pane, signed out of LinkedIn, and writes its text to `out_path` | `{"saved": [keys], "closed": [keys], "failed": [{"key", "reason"}], "stopped": "<reason>" (optional)}`. A saved page must look like a job description; otherwise the job stays `needs_jd` |
+| `fetch_pages` | `browser` is in `[jd] chain` (it is not by default) and jobs still need a JD (once per run, up to `[jd.browser] max_per_run`) | `jobs: [{key, company, role, url, out_path}]`, `gap_seconds` | The `fetch` agent reads each public page in the Claude app's browser pane, signed out of LinkedIn, and writes its text to `out_path` | `{"saved": [keys], "closed": [keys], "failed": [{"key", "reason"}], "stopped": "<reason>" (optional)}`. A saved page must look like a job description; otherwise the job stays `needs_jd` |
 | `score` | Jobs in status `fetched` | `jobs: [{key, jd_path, company, role}]`, `tracks: [{name, label, resume_path}]`, `out_path` | The `score` agent writes `out_path` | `[{"key", "score": 0-100, "band", "track", "reason", "flags": [], "closed": bool (optional)}]`. `"closed": true`, or `"closed"` in `flags`, sets the job to `closed` |
 | `tailor` | A job is `shortlisted` at or above `thresholds.tailor` (up to `limits.tailor_per_run` per run), or `jobinthebag tailor KEY` was run (no cap) | `key`, `company`, `role`, `track`, `jd_path`, `track_path`, `bullets_path`, `facts_path`, `plan_out`, `attempt`, `max_attempts`, `check_fails` | The `tailor` agent writes the plan (see docs/design/tailoring.md) to `plan_out`. The engine builds and checks it; check FAILs reject the submit and come back in `check_fails` on the same action, at most 3 tries in all (then `needs_review`) | `{"plan": "<path>"}` |
 | `critique` | After a passing check | `key`, `company`, `role`, `jd_path`, `resume_path` (text of the resume), `facts_path`, `critique_out`, `reworded: [{id, role, source, text}]` (every bullet whose text differs from its bank source), `no_topics` (gap topics the user answered no), `top` (the needs the headline and summary answer), `pages` | A fresh `critique` agent writes `critique_out` | `{"score": 0-100, "verdict": "send" or "fix", "fixes": [], "gaps": []}` |
@@ -110,9 +165,11 @@ A recheck `send` that still lists fixes sets the job `ready`, and the report sho
 
 A submit with a missing or malformed result is rejected with a clear message, and the action stays open. `jobinthebag next` returns the same open action again until it is submitted or `jobinthebag skip <id>` is run.
 
-## What the critic approved
+## Your own resume as the template
 
 A track can carry a DOCX template (`tracks/<name>.docx` plus `<name>.docx.map.json`, made by `jobinthebag template import`); see "Your own resume as the template" in `docs/design/tailoring.md`. With one, `render` and `export` write `<Name>_Resume.docx` into the job's output folder (or `[export] file_name`) and a PDF converted from it by LibreOffice or Word, and `check.json` gains `template-text` and `docx-text` results. `[render] docx_converter` and `[render] template` control it.
+
+## What the critic approved
 
 `jobinthebag check KEY --plan FILE` and `jobinthebag render KEY --plan FILE` try a plan without adopting it: the plan is copied to `work/<key>/plan-adhoc.json`, results go to `check-adhoc.json`, `resume-adhoc.json` and `resume-adhoc.txt`, and a render goes to its own output folder, keyed `<key>-adhoc`. The job's own `plan.json`, `resume.*` and `check.json` (the ones the critic saw) are never touched by these commands.
 
@@ -176,7 +233,41 @@ The critic writes gaps as `{"topic", "text"}` objects (plain strings are still a
 
 ## Dashboard
 
-`dashboard.py` has three steps. `collect(conn, home, profile, now)` reads the database into a plain dict (tiles, to-do groups, the funnel from `stats.compute_from`, and every job with its status label, note, PDF path, location, salary, posting age and the commands its buttons copy). A job row keeps its actions on one line: the step that moves the job on (the first command, as the main button), PDF for a ready job or Posting otherwise, and a More actions menu (a `details` element, placed by the script so the table's scroll box cannot clip it) holding the rest: Open posting, Open folder, any further commands and Remove. The job title links the posting (new tab), and double-clicking a row that has a resume folder opens it. A Status menu beside the filter chips shows every job with one status label (kept in the address as `st=`); picking a chip clears it. The page script pages the table 10, 25 or 50 rows at a time (10 by default; the choice is kept in local storage under `jobinthebag-page-size` and in the address as `n=`), sorts it (next step, fit, newest, company) and keeps the filter, sort, search and page in the address `#` part, so a reload keeps the user's place. A Theme button cycles Auto (follows the system), Light and Dark; the choice is kept in the browser's local storage under `jobinthebag-theme`, and a small script in the page head applies it before the page draws. Applications still `applied` after 14 days get a follow-up to-do item; filtered-out jobs other than duplicates offer `jobinthebag restore KEY`. Every other row offers `jobinthebag remove KEY`; a removed job stays in its list, struck out and faded, at the bottom, with Undo (`jobinthebag unremove KEY`) as its only action, and it is left out of the tiles, to-do items, filter counts and funnel. `render(data)` turns the dict into one HTML string with inline CSS and script, no network loads and a Content-Security-Policy; job text is HTML-escaped, the embedded JSON escapes `<`, `>` and `&`, and only `http(s)` URLs become links. The buttons copy commands that run as they are: `command_prefix` gives `jobinthebag` when it is installed, else this copy's `scripts/jobinthebag.py` with the Python that wrote the page. `write(home)` saves it to `out/dashboard.html` through a temp file and `os.replace`. `refresh` is the best-effort wrapper that `mark`, `mark-stale`, `restore`, `remove`, `unremove`, `sync-apply` and the run report call; a failure prints one warning and never fails the command. A job key with characters outside a plain safe set gets no copy buttons, so an odd key is never put in a command.
+`dashboard.py` has three steps: `collect` reads the database, `render` makes the page, and `write` saves it.
+
+### Layout
+
+`collect(conn, home, profile, now)` reads the database into a plain dict: tiles, to-do groups, the funnel from `stats.compute_from`, and every job with its status label, note, PDF path, location, salary, posting age and the commands its buttons copy. `render(data)` turns the dict into one HTML string with inline CSS and script. `write(home)` saves it to `out/dashboard.html` through a temp file and `os.replace`.
+
+- **A job row keeps its actions on one line.** The step that moves the job on (the first command) is the main button. Next to it is PDF for a ready job, or Posting otherwise. A More actions menu holds the rest: Open posting, Open folder, any further commands and Remove. The menu is a `details` element, placed by the script so the table's scroll box cannot clip it.
+- **Opening things.** The job title links the posting (new tab). Double-clicking a row that has a resume folder opens it.
+- **Filters.** A Status menu beside the filter chips shows every job with one status label (kept in the address as `st=`). Picking a chip clears it.
+- **The table.** The page script pages it 10, 25 or 50 rows at a time (10 by default), sorts it (next step, fit, newest, company) and searches it.
+- **Themes.** A Theme button cycles Auto (follows the system), Light and Dark. A small script in the page head applies the choice before the page draws.
+- **Removed jobs** stay in their list, struck out and faded, at the bottom, with Undo as their only action. They are left out of the tiles, to-do items, filter counts and funnel.
+- **App mode.** `jobinthebag dashboard --app` prints the page for the desktop app as JSON. See [the desktop app design](design/desktop-app.md).
+
+### Buttons
+
+- **Buttons copy commands that run as they are.** `command_prefix` gives `jobinthebag` when it is installed, else this copy's `scripts/jobinthebag.py` with the Python that wrote the page.
+- **Follow-ups and restores.** Applications still `applied` after 14 days get a follow-up to-do item. Filtered-out jobs other than duplicates offer `jobinthebag restore KEY`.
+- **Remove and Undo.** Every other row offers `jobinthebag remove KEY`. Undo is `jobinthebag unremove KEY`.
+- **Refresh.** `refresh` is the best-effort wrapper that `mark`, `mark-stale`, `restore`, `remove`, `unremove`, `sync-apply` and the run report call. A failure prints one warning and never fails the command.
+- **Odd keys.** A job key with characters outside a plain safe set gets no copy buttons, so an odd key is never put in a command.
+
+### Saved preferences
+
+- The theme is kept in the browser's local storage under `jobinthebag-theme`.
+- The page size is kept in local storage under `jobinthebag-page-size`, and in the address as `n=`.
+- The filter, sort, search and page are kept in the address `#` part, so a reload keeps the user's place.
+
+### Safety
+
+- The page makes no network loads and carries a Content-Security-Policy.
+- Job text is HTML-escaped, and the embedded JSON escapes `<`, `>` and `&`.
+- Only `http(s)` URLs become links.
+
+## Statistics
 
 `jobinthebag stats [--since YYYY-MM-DD] [--json]` reads the database only. For applied jobs it gives the reply rate (`replied`, `interview` or `offer` at any time, so an interview later rejected still counts) and the interview rate (`interview` or `offer`), by score band (edges at `thresholds.shortlist`, `thresholds.tailor` and 85), track, source and verdict path (send first time, after a fix round, needs_review then sent anyway, or not tailored here). It also prints funnel counts. When a score band has at least `[stats] min_sample` applications (default 15) and a reply rate under half of the best band's, it prints a suggestion to raise the threshold at the bottom of that band, by 5 points when the bottom 5 points are themselves weak, otherwise to the top of the band. With too little data it says so. It never edits the profile.
 
@@ -239,7 +330,7 @@ Sources in core:
 
 | Source | Key prefix | Collect | JD |
 |---|---|---|---|
-| `email_alerts` | `li:` (LinkedIn), `tj:` (Totaljobs) | Parses alert emails: saved in `inbox/` (`agent` and `dir` modes), or read from the mailbox (`imap` mode, below) | None: the JD is found by `enrich` (below), then the JD chain (`[jd] chain`: `boards`, `linkedin`, `browser`; see `docs/decisions/0002-jd-chain.md`), or left `needs_jd` |
+| `email_alerts` | `li:` (LinkedIn), `tj:` (Totaljobs) | Parses alert emails: saved in `inbox/` (`agent` and `dir` modes), or read from the mailbox (`imap` mode, below) | None: the JD is found by `enrich` (below), then the JD chain (`[jd] chain`: `boards`, `linkedin`, `browser`; the default is `["boards"]`, see `docs/decisions/0002-jd-chain.md`), or left `needs_jd` |
 | `greenhouse` | `gh:<board>:<id>` | `https://boards-api.greenhouse.io/v1/boards/<board>/jobs?content=true` | Included in collect |
 | `lever` | `lv:<board>:<id>` | `https://api.lever.co/v0/postings/<board>?mode=json` | Included |
 | `ashby` | `ab:<board>:<id>` | `https://api.ashbyhq.com/posting-api/job-board/<board>?includeCompensation=true` | Included |
@@ -272,4 +363,4 @@ Files go first and the database last, so when a file cannot be deleted (a resume
 
 ## What the engine never does
 
-It never applies to a job, sends a message or submits a form. There is no code path for any of these. Job pages are read only by the optional `linkedin` resolver (a plain GET of the public page) and the optional `fetch_pages` action (read-only, in the Claude app's browser pane, signed out of LinkedIn).
+It never applies to a job, sends a message or submits a form. There is no code path for any of these. Job pages are read only by the `linkedin` resolver (a plain GET of the public page) and the `fetch_pages` action (read-only, in the Claude app's browser pane, signed out of LinkedIn). Both are off by default: they run only when you add `linkedin` or `browser` to `[jd] chain`.

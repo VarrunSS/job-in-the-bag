@@ -55,11 +55,12 @@ tailor_per_run = 3                   # automatic tailors per run; `jobinthebag t
 [jd]
 # Where job descriptions come from for jobs found in alert emails, tried in this order.
 #   boards:   the company's public Greenhouse, Lever or Ashby board, found by name
-#   linkedin: the public LinkedIn job page. LinkedIn's terms forbid automated access, so it is off
-#             unless you add it here: chain = ["boards", "linkedin", "browser"]
-#   browser:  Claude reads the public job page in the Claude app's browser pane, signed out of LinkedIn;
-#             remove it if you do not use the Claude app
-chain = ["boards", "browser"]
+#   browser:  Claude reads the public job page in the Claude app's browser pane, signed out of LinkedIn
+#   linkedin: the engine requests the public LinkedIn job page itself
+# LinkedIn's terms forbid automated access, including to public pages, so browser and linkedin are off
+# unless you add them, for example: chain = ["boards", "browser"]. Without them, jobs that are not on a
+# company board wait for you to paste the description.
+chain = ["boards"]
 
 [jd.linkedin]
 max_per_run = 30                     # pages read per run at most

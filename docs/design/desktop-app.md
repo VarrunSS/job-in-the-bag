@@ -1,5 +1,7 @@
 # The dashboard as a desktop app
 
+Status: built, not yet released (2026-12-20).
+
 ## Why
 
 The dashboard is an offline HTML page. Its buttons can only copy a command for the user to paste in a terminal. The Claude desktop app can install a Claude artifact as an app of its own, and with full access that app can run programs on the user's computer. So the dashboard can live in its own window, show fresh data every time it opens, and run the engine's simple actions from its buttons. The user's data stays on their computer: the artifact holds only a generic page, and the page reads everything from the engine at run time.
@@ -44,10 +46,6 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 - Asks in the page before Remove ("It stays in your data; Undo brings it back").
 - Runs one command or reload at a time, shows its result in one line (Check shows its full output), then reloads the dashboard.
 - Opens only PDFs and folders under the output folder, with the app's `shell.openPath`, and http(s) URLs with the system's default browser.
-- Outside the installed app it shows an Install button, as the install test did.
+- Outside the installed app it shows an Install button.
 
-**Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. The README documents it.
-
-## Left to the builder
-
-The layout of the settings form, result line and confirm bar; the app icon; error wording.
+**Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. [The dashboard app](../dashboard-app.md) documents it.

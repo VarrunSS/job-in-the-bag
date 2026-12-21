@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "jobinthebag"
 version = "0.1.0.dev0"
-description = "A job-search pipeline: collect, filter, rank and score postings. It never applies for you."
+description = "Finds jobs, scores them against your resume and drafts honest, tailored resumes. Local-first. It never applies for you."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "The JobInTheBag contributors" }]
 keywords = ["jobs", "job-search", "resume", "ats", "claude-code"]
 classifiers = [
@@ -19,10 +20,12 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
 ]
 dependencies = []
 
 [project.urls]
+Documentation = "https://github.com/VarrunSS/job-in-the-bag/tree/main/docs"
 Repository = "https://github.com/VarrunSS/job-in-the-bag"
 Issues = "https://github.com/VarrunSS/job-in-the-bag/issues"
 Changelog = "https://github.com/VarrunSS/job-in-the-bag/blob/main/CHANGELOG.md"
