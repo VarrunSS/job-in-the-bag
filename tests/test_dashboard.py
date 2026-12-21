@@ -511,6 +511,10 @@ class RenderTests(DashboardCase):
         row, _, _ = self.split_row(html, "Plain")
         self.assertIn('<div class="muted">QA Lead</div>', row)
 
+    def test_linked_title_has_a_dotted_underline(self):
+        html = self.page()
+        self.assertIn("a.role,button.role{text-decoration:underline dotted", html)
+
     def test_rows_with_a_folder_open_it_on_double_click(self):
         key = self.add("applied", key="li:8", company="Folder Co")
         job_out_dir(self.home, key, "Folder Co", "Dev").mkdir(parents=True)

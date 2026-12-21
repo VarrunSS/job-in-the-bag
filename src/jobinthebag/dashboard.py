@@ -341,6 +341,7 @@ td{padding:14px 16px;border-top:1px solid var(--line);vertical-align:top}
 tbody tr:first-child td{border-top:0}
 tbody tr:hover td{background:var(--accent-bg)}
 tr[hidden]{display:none}
+td:first-child{min-width:240px}
 .company{font-weight:650}
 tr.removed td:not(:last-child){opacity:.5}
 tr.removed td:first-child,tr.removed .tag{text-decoration:line-through}
@@ -361,7 +362,8 @@ font-weight:700;background:var(--mute-bg);color:var(--muted)}
 .acts{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;white-space:nowrap}
 .role{display:block;color:var(--muted);text-decoration:none}
 button.role{font:inherit;font-size:15px;background:none;border:0;padding:0;border-radius:0;text-align:left;cursor:pointer}
-a.role:hover,button.role:hover{color:var(--accent);text-decoration:underline}
+a.role,button.role{text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px}
+a.role:hover,button.role:hover{color:var(--accent);text-decoration-style:solid}
 .more{position:relative}
 .more summary{list-style:none;cursor:pointer;width:34px;height:32px;display:flex;align-items:center;justify-content:center;
 border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text)}
