@@ -15,6 +15,7 @@ The first public version.
 - **Export:** local PDF rendering with Chrome, Edge, Chromium or typst, or your own DOCX as the template through LibreOffice or Word.
 - **Gap interview:** turns what the critics could not find into confirmed facts and approved bullets.
 - **Dashboard:** one offline page with your to-do list, pipeline and jobs, status filters, and light and dark themes. It can also run as an app installed from the Claude desktop app, where its buttons mark outcomes, remove jobs, export and open resumes.
+- **Preferences in the app:** the dashboard app has a Preferences tab that changes your search settings. Each save is checked, keeps the comments in your file and can be undone. The commands behind it are `profile show`, `profile set` and `profile undo`.
 - **Job folders:** each job's folder keeps a copy of its job description beside the resume, for interview prep.
 - **Outcomes:** application tracking, status sync from email, and response statistics with threshold suggestions.
 - **Costs:** an estimate for each run and an optional budget per run.

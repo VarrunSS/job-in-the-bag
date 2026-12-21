@@ -10,10 +10,21 @@ It is optional. `jobinthebag dashboard` writes the same page as a file you can o
 2. Open it in the Claude desktop app, click the **⋯** menu and choose **Install as app (beta)**.
 3. In the app, enter your Python command (for example `py -3`) and the plugin folder, then allow full access when asked. The app needs it to run JobInTheBag on your computer.
 
+## Change your preferences
+
+The **Preferences** tab holds the search settings from `profile.toml`: locations, remote and contract work, minimum salary, title words, blocked companies, score thresholds and, under **More**, the rest. You can add to or remove from every list.
+
+- **Each save is checked first.** If something is wrong, nothing is written, the page says why, and what you typed stays.
+- **Your comments in the file stay.** Only the values you changed are rewritten.
+- **Undo last save** puts the file back as it was before the last save. It is not offered once you have edited the file by hand since.
+- **Saving waits for a scout run.** While a run is scoring or tailoring, a save is refused, because the engine rejects results when the profile changes under them.
+
+Email alerts, job boards and resume tracks are still set in the file, or with `/jobinthebag:setup`.
+
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, remove and undo, restore, export and check.
+- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, and saving or undoing preferences.
 - **It opens only** resumes, their folders and job postings.
 
 The design is in [design/desktop-app.md](design/desktop-app.md).

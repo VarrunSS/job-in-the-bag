@@ -158,6 +158,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 |---|---|
 | `status` | Lists your jobs and their state |
 | `dashboard` | Writes the dashboard, a single offline HTML page, and prints its path (`--app` prints it for the dashboard app instead) |
+| `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
 | `export KEY` | Makes the PDF for a job that is ready |
 | `tailor KEY` | Tailors a job in the next run, outside the per-run limit and even below the threshold |
 | `mark KEY applied` | Records that you applied, or an outcome such as `interview` or `rejected` |

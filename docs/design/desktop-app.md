@@ -15,7 +15,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 
 ## Non-goals (this phase)
 
-- Profile setup and editing the user's own files (bullet bank, facts, gap answers): the next phase.
+- Profile setup and editing the user's own files. Preferences came next (see [Preferences](#preferences)); the bullet bank, facts, gap answers and first-time setup follow.
 - Running Claude's agents (scout, tailor, gaps) from the app. Those buttons keep copying a command.
 - Any copy of the user's data in the artifact, its storage or Claude's servers.
 
@@ -47,5 +47,13 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 - Runs one command or reload at a time, shows its result in one line (Check shows its full output), then reloads the dashboard.
 - Opens only PDFs and folders under the output folder, with the app's `shell.openPath`, and http(s) URLs with the system's default browser.
 - Outside the installed app it shows an Install button.
+
+### Preferences
+
+The app page has a tab for each view the engine can print (`dashboard --app --view NAME`). A tab that edits something sends its parent `{type: "save", what, data}` or `{type: "undo", what}`.
+
+- **The app page** accepts only the values of `what` it knows, only from the tab that is open, and passes the data to the engine as one JSON argument. On a refusal it sends the reason back, and the framed page keeps what was typed. It asks before a tab switch or refresh would lose unsaved edits.
+- **The engine** (`profileedit.py`) changes only the fields in its `FIELDS` list. `tomledit.py` edits the lines of those values, then reads the result back and refuses it unless it is the old data plus exactly those changes. The profile is checked in memory before the file is replaced.
+- **No form submit.** The frame is sandboxed without `allow-forms`, so the browser never fires a submit there. The page uses buttons.
 
 **Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. [The dashboard app](../dashboard-app.md) documents it.
