@@ -1,5 +1,5 @@
 """Command line: init, next, submit, skip, add, status, report, doctor, tailor, check, render, export,
-template import, mark, mark-stale, sync-plan, sync-apply, dashboard, stats, forget, demo, gaps."""
+template import, mark, mark-stale, sync-plan, sync-apply, dashboard, profile, stats, forget, demo, gaps."""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from jobinthebag import __version__, dashboard, db, demo, forget, gaps, outcomes, stats, workflow
+from jobinthebag import __version__, dashboard, db, demo, forget, gaps, outcomes, profileedit, stats, workflow
 from jobinthebag.config import (
     bullets_path,
     db_path,
@@ -202,9 +202,32 @@ def _refresh_dashboard(home: Path) -> None:
 
 def cmd_dashboard(args: argparse.Namespace) -> int:
     if args.app:   # for the desktop app: the page as JSON on stdout, no file written
-        print(json.dumps(dashboard.app_payload(get_home()), ensure_ascii=True))
+        print(json.dumps(dashboard.app_payload(get_home(), view=args.view), ensure_ascii=True))
         return 0
+    if args.view != "jobs":
+        raise JobInTheBagError("--view works only with --app")
     print(f"dashboard: {dashboard.write(get_home())}")
+    return 0
+
+
+def cmd_profile_show(args: argparse.Namespace) -> int:
+    print(json.dumps(profileedit.current(get_home()), ensure_ascii=True))
+    return 0
+
+
+def cmd_profile_set(args: argparse.Namespace) -> int:
+    home, data = get_home(), _json_arg(args)
+    if not isinstance(data, dict) or set(data) != {"base", "changes"}:
+        raise JobInTheBagError('expected {"base": "...", "changes": {...}}; `jobinthebag profile show` prints the base')
+    print(profileedit.save(home, data["base"], data["changes"], db.utcnow()))
+    _refresh_dashboard(home)
+    return 0
+
+
+def cmd_profile_undo(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(profileedit.undo(home, db.utcnow()))
+    _refresh_dashboard(home)
     return 0
 
 
@@ -500,7 +523,17 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_sync_apply)
     s = sub.add_parser("dashboard", help="write one offline HTML page of every job and what needs you (out/dashboard.html)")
     s.add_argument("--app", action="store_true", help="print the page for the desktop app as JSON instead")
+    s.add_argument("--view", choices=dashboard.APP_VIEWS, default="jobs", help="with --app: which tab to print")
     s.set_defaults(func=cmd_dashboard)
+    g = sub.add_parser("profile", help="read or change your search preferences, as the desktop app does")
+    psub = g.add_subparsers(dest="profile_command", required=True)
+    psub.add_parser("show", help="print the preferences as JSON").set_defaults(func=cmd_profile_show)
+    s = psub.add_parser("set", help='change some: {"base": "<from show>", "changes": {"tailor": 75}}')
+    x = s.add_mutually_exclusive_group(required=True)
+    x.add_argument("--json")
+    x.add_argument("--file")
+    s.set_defaults(func=cmd_profile_set)
+    psub.add_parser("undo", help="put back the profile as it was before the last save").set_defaults(func=cmd_profile_undo)
     s = sub.add_parser("stats", help="response and interview rates, funnel counts and threshold suggestions")
     s.add_argument("--since", help="YYYY-MM-DD: applications on or after this date, jobs found on or after it")
     s.add_argument("--json", action="store_true")

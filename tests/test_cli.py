@@ -90,6 +90,37 @@ class CLITests(unittest.TestCase):
         self.assertFalse((self.home / "out" / "dashboard.html").exists())
         out.encode("ascii")
 
+    def profile_base(self):
+        return json.loads(self.run_cli("profile", "show")[1])["base"]
+
+    def test_profile_set_and_undo(self):
+        self.add_job()
+        page = self.home / "out" / "dashboard.html"
+        before = (self.home / "profile.toml").read_bytes()
+        change = json.dumps({"base": self.profile_base(), "changes": {"tailor": 81}})
+        code, out, _ = self.run_cli("profile", "set", "--json", change)
+        self.assertEqual((code, out.strip()), (0, "saved: Tailor at"))
+        self.assertTrue(page.is_file())
+        self.assertEqual(json.loads(self.run_cli("profile", "show")[1])["values"]["tailor"], 81)
+        self.assertEqual(self.run_cli("profile", "undo")[0], 0)
+        self.assertEqual((self.home / "profile.toml").read_bytes(), before)
+
+    def test_profile_set_refusals_are_one_line(self):
+        self.run_cli("init")
+        base = self.profile_base()
+        for text in ("[]", "{}", '{"base": "x"}', "not json", json.dumps({"base": base, "changes": {"tailor": 101}}),
+                     json.dumps({"base": "old", "changes": {"tailor": 81}})):
+            with self.subTest(text=text):
+                code, _, err = self.run_cli("profile", "set", "--json", text)
+                self.assertEqual((code, len(err.strip().splitlines())), (1, 1), err)
+                self.assertTrue(err.startswith("error: "))
+
+    def test_dashboard_view_needs_app(self):
+        self.run_cli("init")
+        self.assertEqual(self.run_cli("dashboard", "--view", "preferences")[0], 1)
+        code, out, _ = self.run_cli("dashboard", "--app", "--view", "preferences")
+        self.assertEqual((code, json.loads(out)["view"]), (0, "preferences"))
+
     def test_mark_refreshes_dashboard(self):
         key = self.add_job()
         page = self.home / "out" / "dashboard.html"

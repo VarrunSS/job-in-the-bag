@@ -259,6 +259,8 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
 
 # ---------------------------------------------------------------- the page
 
+CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:"
+
 _LIGHT = ("--bg:#f4f5fb;--card:#fff;--text:#14162b;--muted:#585d76;--line:#e3e5f0;--accent:#4f46e5;"
           "--accent-bg:#eef0ff;--ok:#157f3c;--ok-bg:#e3f5ea;--warn:#a15c07;--warn-bg:#fdf1dc;--bad:#b42318;"
           "--bad-bg:#fdeceb;--attn:#c2412d;--attn-bg:#fdebe7;--mute-bg:#eef0f5;--on-badge:#fff;"
@@ -842,7 +844,7 @@ def render(data: dict[str, Any], app: bool = False) -> str:
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="{CSP}">
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JobInTheBag dashboard</title>
@@ -885,18 +887,25 @@ def build(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime)
     return render(collect(conn, home, profile, now))
 
 
-def app_payload(home: Path, now: datetime | None = None) -> dict[str, Any]:
-    """What `jobinthebag dashboard --app` prints for the desktop app: the page in app mode and where the
+APP_VIEWS = ("jobs", "preferences")
+
+
+def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> dict[str, Any]:
+    """What `jobinthebag dashboard --app` prints for the desktop app: one tab's page in app mode and where the
     output folder is (Open PDF paths are relative to it). Writes no file."""
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
-    profile = load_profile(home)
-    conn = db.connect(db_path(home))
-    try:
-        page = render(collect(conn, home, profile, now), app=True)
-    finally:
-        conn.close()
-    return {"version": 1, "html": page, "out_dir": str(out_dir(home))}
+    if view == "preferences":
+        from jobinthebag import prefspage, profileedit  # they build on this module
+        page = prefspage.render(profileedit.current(home))
+    else:
+        profile = load_profile(home)
+        conn = db.connect(db_path(home))
+        try:
+            page = render(collect(conn, home, profile, now), app=True)
+        finally:
+            conn.close()
+    return {"version": 1, "view": view, "html": page, "out_dir": str(out_dir(home))}
 
 
 def write(home: Path, now: datetime | None = None, conn: sqlite3.Connection | None = None) -> Path:
