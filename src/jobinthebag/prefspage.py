@@ -114,8 +114,8 @@ Object.keys(saved).forEach(function(name){
     now[name]=typeof v==='number'?(input.value===''||!isFinite(input.value)?null:Number(input.value)):input.value;show();});
 });
 function busy(on){saving=on;form.inert=on;}
-form.addEventListener('submit',function(e){
-  e.preventDefault();
+/* Not a form submit: the app's frame is sandboxed without allow-forms, so a submit never happens there. */
+function save(){
   if(saving)return;
   var names=changed(),changes={},empty=names.filter(function(n){return now[n]===null;})[0];
   if(!names.length)return;
@@ -123,6 +123,10 @@ form.addEventListener('submit',function(e){
   names.forEach(function(n){changes[n]=now[n];});
   busy(true);msg.className='';msg.textContent='Saving...';
   send({type:'save',what:'preferences',data:{base:state.base,changes:changes}});
+}
+document.getElementById('save').onclick=save;
+form.addEventListener('keydown',function(e){
+  if(e.key==='Enter'&&!e.defaultPrevented&&e.target.matches('input:not([type=checkbox])')){e.preventDefault();save();}
 });
 document.getElementById('discard').onclick=fill;
 var undo=document.getElementById('undo');
@@ -176,12 +180,12 @@ def render(state: dict[str, Any]) -> str:
 <main>
 <header><div><h1>Preferences</h1>
 <div class="muted small">What to look for. Changes apply from the next scout run.</div></div>{undo}</header>
-<form id="prefs" novalidate>
+<div id="prefs">
 <div class="cards">{cards}</div>
 <details class="card"><summary>More</summary>{fields(_MORE)}</details>
 <div id="savebar" hidden><div><span id="savemsg" role="status" aria-live="polite"></span>
-<button type="button" id="discard">Discard</button><button type="submit" class="primary" id="save">Save changes</button></div></div>
-</form>
+<button type="button" id="discard">Discard</button><button type="button" class="primary" id="save">Save changes</button></div></div>
+</div>
 </main>
 <script type="application/json" id="state">{data}</script>
 <script>{_SCRIPT}</script>

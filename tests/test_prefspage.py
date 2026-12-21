@@ -59,6 +59,13 @@ class PrefsPageTest(unittest.TestCase):
     def test_no_en_or_em_dashes(self):
         self.assertIsNone(re.search("[\u2013\u2014]", self.page()))
 
+    def test_saves_without_a_form_submit(self):
+        """The app's frame is sandboxed without allow-forms, where the browser never fires a submit."""
+        html = self.page()
+        self.assertNotIn("<form", html)
+        self.assertNotIn('type="submit"', html)
+        self.assertNotIn("'submit'", html)
+
     def test_opening_tag_is_the_one_the_app_themes(self):
         self.assertIn('<html lang="en">', self.page())
 
