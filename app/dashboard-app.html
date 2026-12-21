@@ -20,7 +20,10 @@
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
 #bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--line);background:var(--card)}
-#bar strong{font-size:15px;margin-right:auto}
+#bar strong{font-size:15px}
+#tabs{display:flex;gap:4px;margin:0 auto 0 10px}
+#tabs button{border-color:transparent;background:none;border-radius:999px;color:var(--mute)}
+#tabs button[aria-current=page]{background:var(--acc);color:light-dark(#fff,#0e1020)}
 #msg{flex:1 1 100%;user-select:text;font-size:13.5px;color:var(--mute);min-height:1.4em}
 #msg.bad{color:var(--bad)}#msg.ok{color:var(--ok)}
 button{font:inherit;font-size:13.5px;font-weight:550;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
@@ -47,6 +50,7 @@ pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px
 </div>
 <div id="bar" hidden>
   <strong>JobInTheBag</strong>
+  <nav id="tabs" aria-label="Sections"><button type="button" data-view="jobs" aria-current="page">Jobs</button><button type="button" data-view="preferences">Preferences</button></nav>
   <button type="button" id="refresh">Refresh</button>
   <button type="button" id="setbtn">Settings</button>
   <div id="msg" role="status" aria-live="polite"></div>
@@ -74,9 +78,11 @@ const $ = id => document.getElementById(id);
 const KEY = /^[A-Za-z0-9][A-Za-z0-9:._@+=-]*$/;   // as the engine: never a leading dash
 const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"];
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
+const VIEWS = ["jobs", "preferences"];
+const SAVES = ["preferences"];   // what the framed page may ask to save or undo
 const STORE = "jobinthebag-app";
 
-let desktop = null, plat = "", outDir = "", busy = false, pending = null, scrollY = 0;
+let desktop = null, plat = "", outDir = "", busy = false, pending = null, scrollY = 0, view = "jobs", dirty = false;
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch {}
 const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} };
@@ -136,7 +142,7 @@ function showDetails(r) {
 async function load(note) {
   if (!saved.py || !saved.dir) { showSettings(); return; }
   say(note || "Loading your dashboard...");
-  const r = await engine(["dashboard", "--app"]);
+  const r = await engine(["dashboard", "--app", ...(view === "jobs" ? [] : ["--view", view])]);
   let payload = null;
   try { payload = JSON.parse(r.out); } catch {}
   if (r.code !== 0 || !payload || payload.version !== 1 || typeof payload.html !== "string") {
@@ -146,11 +152,67 @@ async function load(note) {
   }
   outDir = String(payload.out_dir || "");
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
-  const hash = /^[A-Za-z0-9=&%._+-]{0,300}$/.test(saved.hash || "") && saved.hash ? ` data-hash="${saved.hash}"` : "";
-  const scroll = scrollY > 0 ? ` data-scroll="${scrollY}"` : "";
+  const hash = view === "jobs" && /^[A-Za-z0-9=&%._+-]{0,300}$/.test(saved.hash || "") && saved.hash ? ` data-hash="${saved.hash}"` : "";
+  const scroll = view === "jobs" && scrollY > 0 ? ` data-scroll="${scrollY}"` : "";
   $("frame").srcdoc = payload.html.replace('<html lang="en">', `<html lang="en"${theme}${hash}${scroll}>`);
   $("frame").hidden = false;
+  dirty = false;
   if (!note) say("");
+}
+
+function showTab() {
+  for (const b of document.querySelectorAll("#tabs button")) {
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+}
+
+// Ask in the page before going on. `act` runs only on a yes.
+function ask(text, yes, no, act) {
+  pending = act;
+  $("confirmtext").textContent = text; $("confirmyes").textContent = yes; $("confirmno").textContent = no;
+  $("confirm").hidden = false; $("confirmno").focus();
+}
+function leaving(act) {   // unsaved edits live only in the framed page, so loading anything else loses them
+  if (dirty) ask("You have unsaved changes on this tab. Discard them?", "Discard changes", "Keep editing", act); else act();
+}
+async function reload() {
+  if (busy) { say("Wait for the current step to finish."); return; }
+  busy = true;
+  try { await load(); } finally { busy = false; }
+}
+function openTab(name) {
+  if (!VIEWS.includes(name) || name === view) return;
+  if (busy) { say("Wait for the current step to finish."); return; }
+  $("output").hidden = true;
+  view = name; showTab(); reload();
+}
+
+// Save or undo what a tab edits. A refusal goes back to the framed page, which still holds what was typed.
+async function saveIt(args, isSave) {
+  busy = true;
+  try {
+    say(isSave ? "Saving..." : "Undoing...");
+    const r = await engine(args);
+    if (r.code !== 0) {
+      if (isSave) { answer(reason(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
+      return;
+    }
+    const line = lines(r.out)[0] || "Done";
+    await load(line);
+    if (!$("msg").classList.contains("bad")) say(line.replace(/^./, c => c.toUpperCase()), "ok");
+  } finally { busy = false; }
+}
+function answer(error) { $("frame").contentWindow?.postMessage({ jitb: 1, type: "saved", ok: false, error }, "*"); }
+function save(m) {
+  const d = m.data;
+  if (!SAVES.includes(m.what) || m.what !== view) { answer("The app does not save that."); return; }
+  if (!d || typeof d.base !== "string" || !d.changes || typeof d.changes !== "object" || Array.isArray(d.changes)) {
+    answer("The app could not read the changes."); return;
+  }
+  const text = JSON.stringify({ base: d.base, changes: d.changes });
+  if (text.length > 20000) { answer("That is too much to save at once. Edit profile.toml by hand."); return; }   // Windows limits a command line
+  if (busy) { answer("Wait for the current step to finish, then save again."); return; }
+  saveIt(["profile", "set", "--json", text], true);
 }
 
 function showSettings() {
@@ -238,6 +300,13 @@ window.addEventListener("message", e => {
     navigator.clipboard?.writeText(text).then(() => say(`Copied: ${text}. ${where}`), () => {});
     return;
   }
+  if (m.type === "dirty") { dirty = m.value === true; return; }
+  if (m.type === "save") { save(m); return; }
+  if (m.type === "undo") {
+    if (!SAVES.includes(m.what) || m.what !== view) return;
+    leaving(() => { if (busy) say("Wait for the current step to finish."); else saveIt(["profile", "undo"], false); });
+    return;
+  }
   if (m.type === "open") { openPath(m.path); return; }
   if (m.type === "url") { openUrl(m.url); return; }
   if (m.type !== "run") return;
@@ -245,27 +314,26 @@ window.addEventListener("message", e => {
   if (!validRun(m.args)) { say("The app does not run that.", "bad"); return; }
   const label = typeof m.label === "string" ? m.label.slice(0, 120) : "";
   if (m.args[0] === "remove") {
-    pending = m.args;
-    $("confirmtext").textContent = `Remove ${label || m.args[1]}? It stays in your data, and Undo brings it back.`;
-    $("confirm").hidden = false; $("confirmyes").focus(); return;
+    ask(`Remove ${label || m.args[1]}? It stays in your data, and Undo brings it back.`, "Remove", "Cancel", () => {
+      if (busy) say("Wait for the current step to finish, then remove it again."); else runCommand(m.args, "");
+    });
+    return;
   }
   runCommand(m.args, label);
 });
 
 $("confirmyes").onclick = () => {
-  const a = pending; pending = null; $("confirm").hidden = true;
-  if (!a) return;
-  if (busy) { say("Wait for the current step to finish, then remove it again."); return; }
-  runCommand(a, "");
+  const act = pending; pending = null; $("confirm").hidden = true;
+  if (act) act();
 };
 $("confirmno").onclick = () => { pending = null; $("confirm").hidden = true; };
 $("outclose").onclick = () => { $("output").hidden = true; };
-$("refresh").onclick = async () => {
-  if (busy) { say("Wait for the current step to finish."); return; }
-  busy = true;
-  try { await load(); } finally { busy = false; }
+$("refresh").onclick = () => leaving(reload);
+$("tabs").onclick = e => {
+  const name = e.target.closest("button")?.dataset.view;
+  if (name && name !== view) leaving(() => openTab(name));
 };
-$("setbtn").onclick = showSettings;
+$("setbtn").onclick = () => leaving(showSettings);
 $("setcancel").onclick = () => { $("settings").hidden = true; };
 $("settings").addEventListener("submit", async ev => {
   ev.preventDefault();
@@ -277,7 +345,7 @@ $("settings").addEventListener("submit", async ev => {
   }
   saved.py = py; saved.dir = dir; keep();
   $("settings").hidden = true;
-  load();
+  reload();
 });
 
 async function start() {

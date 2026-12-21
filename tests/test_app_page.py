@@ -1,0 +1,32 @@
+"""The desktop app's page: what it lets the framed page ask for. Its behaviour is tried in a browser."""
+import re
+import unittest
+from pathlib import Path
+
+from jobinthebag import dashboard
+
+PAGE = (Path(__file__).resolve().parent.parent / "app" / "dashboard-app.html").read_text(encoding="utf-8")
+
+
+class AppPageTest(unittest.TestCase):
+    def listed(self, name):
+        return re.findall(r'"([^"]+)"', re.search(rf"const {name} = \[([^\]]*)\];", PAGE).group(1))
+
+    def test_tabs_match_the_engine(self):
+        self.assertEqual(tuple(self.listed("VIEWS")), dashboard.APP_VIEWS)
+        self.assertEqual(tuple(re.findall(r'data-view="([a-z]+)"', PAGE)), dashboard.APP_VIEWS)
+
+    def test_only_preferences_can_be_saved(self):
+        self.assertEqual(self.listed("SAVES"), ["preferences"])
+
+    def test_runs_no_shell_and_never_accepts_changed_data(self):
+        code = re.sub(r"^\s*//.*$", "", PAGE, flags=re.M)
+        self.assertNotRegex(code, r"shell:\s*true\s*[,}]")
+        self.assertNotIn("accept-data-change", PAGE)
+
+    def test_no_en_or_em_dashes(self):
+        self.assertIsNone(re.search("[\u2013\u2014]", PAGE))
+
+
+if __name__ == "__main__":
+    unittest.main()
