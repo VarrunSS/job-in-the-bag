@@ -29,9 +29,12 @@ jobinthebag.db       SQLite state
 cache/jd/<name>.txt  saved job descriptions (<name> is the job key as a safe file name, see below)
 inbox/            alert emails saved for parsing (.eml or Gmail JSON)
 work/<action id>/ files exchanged with Claude for one action
+out/<YYYY-MM>/<Company> - <Role> (<name>)/  the job's resume files and a copy of its job description
 ```
 
 **File names from job keys.** One function (`config.key_safe`) turns a key into a file or folder name, wherever a key becomes a path (`cache/jd`, `work/<key>`, `out/<key>`). `:` becomes `_`, so `li:123` is `li_123`. Only `A-Z a-z 0-9 . _ -` survive: any other character is replaced by `_`, `..` is collapsed, leading dots and dashes are dropped, and the name is cut at 80 characters. When anything beyond the `:` changed, an 8 character hash of the original key is appended, so two odd keys never share a name (`gh:b:12?34` is `gh_b_12_34-<hash>`). A name can never leave its folder.
+
+**The job description beside the resume.** Whenever the engine writes a resume into a job's folder, it copies the cached job description there as `Job description.txt`, for interview prep. A run also adds the copy to any job folder that lacks one. The cache copy stays, because scoring and tailoring read it.
 
 ## State (SQLite)
 

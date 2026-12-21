@@ -399,6 +399,36 @@ class Export(TailorCase):
         self.assertTrue(folder.name.startswith(f"{job['company']} - "))
         self.assertTrue((job_out_dir(self.home, key) / "resume.html").is_file())
 
+    def test_export_copies_the_job_description_into_the_folder(self):
+        key = self.to_ready()
+        workflow.export_job(self.home, key, now=NOW, render_kw=render_kw(FakeRunner(pages=2)))
+        copy = job_out_dir(self.home, key) / workflow.JD_COPY_NAME
+        self.assertEqual(copy.name, "Job description.txt")
+        self.assertEqual(copy.read_text(encoding="utf-8"),
+                         (self.home / self.job(key)["jd_path"]).read_text(encoding="utf-8"))
+
+    def test_a_missing_job_description_copy_is_added_on_the_next_run(self):
+        key = self.to_ready()
+        workflow.export_job(self.home, key, now=NOW, render_kw=render_kw(FakeRunner(pages=2)))
+        copy = job_out_dir(self.home, key) / workflow.JD_COPY_NAME
+        copy.unlink()
+        self.nxt()
+        self.assertTrue(copy.is_file())
+
+    def test_no_copy_and_no_error_when_the_cached_job_description_is_gone(self):
+        key = self.to_ready()
+        (self.home / self.job(key)["jd_path"]).unlink()
+        workflow.export_job(self.home, key, now=NOW, render_kw=render_kw(FakeRunner(pages=2)))
+        self.assertEqual(self.job(key)["status"], "exported")
+        self.assertFalse((job_out_dir(self.home, key) / workflow.JD_COPY_NAME).exists())
+        self.nxt()
+        self.assertFalse((job_out_dir(self.home, key) / workflow.JD_COPY_NAME).exists())
+
+    def test_the_next_run_makes_no_job_folder(self):
+        key = self.add_job()
+        self.nxt()
+        self.assertFalse(job_out_dir(self.home, key).exists())
+
     def test_export_file_name_override(self):
         p = self.home / "profile.toml"
         p.write_text(p.read_text(encoding="utf-8") + '\n[export]\nfile_name = "Jane_CV"\n'

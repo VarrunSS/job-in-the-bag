@@ -95,6 +95,38 @@ def save_jd(home: Path, row: dict[str, Any], text: str) -> str:
     return path.relative_to(Path(home)).as_posix()
 
 
+JD_COPY_NAME = "Job description.txt"   # the copy kept beside the resume, for interview prep
+
+
+def _copy_jd(home: Path, jd_path: str, folder: Path) -> None:
+    """Put a copy of the cached job description in the job's folder. A missing JD or a failed copy is not an
+    error: the resume matters more, and the next run tries again."""
+    src = Path(home) / jd_path if jd_path else None
+    if src is None or not src.is_file() or src.resolve().parent != jd_dir(home).resolve():
+        return
+    try:
+        shutil.copyfile(src, folder / JD_COPY_NAME)
+    except OSError:
+        pass
+
+
+def _backfill_jd_copies(conn: sqlite3.Connection, home: Path) -> None:
+    """Add the job description to every job folder that lacks one (folders made before this was done)."""
+    jds = {key_safe(r["key"]): r["jd_path"] for r in conn.execute("SELECT key, jd_path FROM jobs WHERE jd_path != ''")}
+    try:
+        months = [d for d in out_dir(home).iterdir() if d.is_dir() and re.fullmatch(r"\d{4}-\d{2}", d.name)]
+        folders = [d for m in months for d in m.iterdir() if d.is_dir()]
+    except OSError:
+        return
+    for folder in folders:
+        if (folder / JD_COPY_NAME).exists():
+            continue
+        m = re.search(r"\(([^()]+)\)$", folder.name)
+        tag = (m.group(1) if m else folder.name).removesuffix("-adhoc")
+        if tag in jds:
+            _copy_jd(home, jds[tag], folder)
+
+
 def _jd_exists(home: Path, job: sqlite3.Row) -> bool:
     return bool(job["jd_path"]) and (Path(home) / job["jd_path"]).is_file()
 
@@ -738,6 +770,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 return {"action": "done"}
             run = db.get_run(conn, db.start_run(conn, _since(conn, now), now))
         rid = run["id"]
+        _backfill_jd_copies(conn, home)
 
         cached: list[Any] = []
 
@@ -1626,9 +1659,12 @@ def _render_resume(home: Path, profile: Profile, job: sqlite3.Row, resume: dict[
     kw = dict(render_kw or {})
     docx_kw = {k[5:]: kw.pop(k) for k in [k for k in kw if k.startswith("docx_")]}   # docx_runner -> runner, ...
     if data is None or data.template is None:
-        return rrender.render_files(resume, folder, stem + ".pdf", paper=profile.export.paper,
-                                    renderer=profile.export.renderer, **kw)
-    return _render_from_template(profile, data.template, resume, folder, stem, kw, docx_kw)
+        res = rrender.render_files(resume, folder, stem + ".pdf", paper=profile.export.paper,
+                                   renderer=profile.export.renderer, **kw)
+    else:
+        res = _render_from_template(profile, data.template, resume, folder, stem, kw, docx_kw)
+    _copy_jd(home, job["jd_path"], folder)
+    return res
 
 
 def _render_from_template(profile: Profile, template: rtemplate.Template, resume: dict[str, Any], folder: Path,

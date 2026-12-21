@@ -18,6 +18,7 @@ The first public version.
 - **Dashboard app:** the dashboard as an app installed from the Claude desktop app. It reads your data on your own computer, and its buttons mark outcomes, remove jobs, export and open resumes (`app/dashboard-app.html`, `dashboard --app`).
 - **One-line job rows:** each row shows its main step and one other button, with the rest in a ⋯ menu. The job title opens the posting, and double-clicking a row opens its resume folder.
 - **Status filter:** a Status menu beside the dashboard filters shows every job with one status, such as Rejected or Withdrawn, with a count for each.
+- **Job description in the job folder:** each job's folder keeps a copy of its job description beside the resume, for interview prep. Folders made earlier get one on the next run.
 - **Outcomes:** application tracking, status sync from email, and response statistics with threshold suggestions.
 - **Costs:** an estimate for each run and an optional budget per run.
 - **Demo:** `jobinthebag demo` runs everything offline on a fictional candidate.
