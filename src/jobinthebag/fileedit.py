@@ -127,7 +127,12 @@ def replace(home: Path, path: Path, raw: bytes, text: str) -> None:
 
 
 def can_undo(home: Path, path: Path, base: str) -> bool:
-    return _backup(home, path, base).is_file()
+    return last_text(home, path, base).is_file()
+
+
+def last_text(home: Path, path: Path, base: str) -> Path:
+    """Where the text before the last save is, if the file with hash `base` came from a save."""
+    return _backup(home, path, base)
 
 
 def check_undo(home: Path, path: Path) -> Path:

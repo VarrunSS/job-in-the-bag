@@ -123,7 +123,7 @@ const tests = {
     app.tab("bullets"); await app.settle(); app.calls.length = 0;
     app.save(); await app.settle(); assert.deepEqual(app.calls, []);   // Preferences is not the open tab
     app.say({ type: "save", what: "bullets", data: { base: "b", changes: { delete: "x" } } }); await app.settle();
-    app.say({ type: "undo", what: "bullets" }); await app.settle();
+    app.say({ type: "undo", what: "bullets" }); app.$("confirmyes").onclick(); await app.settle();
     const page = ["dashboard", "--app", "--view", "bullets"];
     assert.deepEqual(app.calls, [["bullets", "set", "--json", '{"base":"b","changes":{"delete":"x"}}'], page,
       ["bullets", "undo"], page]);
@@ -132,6 +132,22 @@ const tests = {
       app.say({ type: "save", what, data: { base: "b", changes: {} } }); app.say({ type: "undo", what });
     }
     await app.settle(); assert.deepEqual(app.calls, []);
+  },
+  async "undo asks first and says what is lost"() {
+    const app = await open(); app.tab("bullets"); await app.settle(); app.calls.length = 0;
+    app.say({ type: "undo", what: "bullets", label: "This takes away X." });
+    assert.equal(app.$("confirmtext").textContent, "Undo the last save? This takes away X.");
+    app.edited(); app.say({ type: "undo", what: "bullets", label: "This takes away X." });
+    assert.match(app.$("confirmtext").textContent, /X\. .*unsaved changes/);
+    await app.settle(); assert.deepEqual(app.calls, []);
+    app.$("confirmyes").onclick(); await app.settle();
+    assert.deepEqual(app.calls[0], ["bullets", "undo"]);
+  },
+  async "a late message from the old tab does not move the new one"() {
+    const app = await open({ hold: true }); await app.finish();
+    app.tab("bullets"); app.say({ type: "scroll", y: 640 }); app.say({ type: "state", hash: "f=ready" });
+    await app.finish();
+    assert.equal(app.shown(), "bullets"); assert.doesNotMatch(app.$("frame").srcdoc, /data-(scroll|hash)/);
   },
   async "each tab comes back to its own place"() {
     const app = await open();
@@ -164,7 +180,7 @@ const tests = {
   },
   async "nothing can be typed while a step runs"() {
     const app = await preferences();
-    for (const act of [() => app.$("refresh").onclick(), () => app.say({ type: "undo", what: "preferences" }), () => app.save()]) {
+    for (const act of [() => app.$("refresh").onclick(), () => { app.say({ type: "undo", what: "preferences" }); app.$("confirmyes").onclick(); }, () => app.save()]) {
       app.state.hold = true; act(); await app.settle();
       assert.equal(app.$("frame").inert, true);
       await app.finish(); app.state.hold = false; await app.settle();

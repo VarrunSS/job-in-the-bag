@@ -185,6 +185,10 @@ class ItemTest(unittest.TestCase):
             self.assertNotIn("\n", out.replace("\r\n", ""))
             self.bank(out)
 
+    def test_remove_the_last_entry_without_a_final_line_break(self):
+        for text in (BANK.rstrip("\n"), BANK.rstrip("\n").replace("\n", "\r\n")):
+            self.assertEqual(self.bank(tomledit.remove_item(text, "bullet", 2)), self.bank(BANK)[:2])
+
     def test_entries_laid_out_another_way_are_refused(self):
         for text in ('bullet = [{ id = "a" }, { id = "b" }]\n',
                      '[[bullet]]\nid = "a"\n[[bullet]]\nid = "b"\n[bullet.more]\nx = 1\n'):

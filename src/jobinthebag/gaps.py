@@ -305,7 +305,7 @@ def answer(home: Path, topic: str, result: Any, now: datetime) -> str:
             set_status(conn, row["name"], "no" if kind == "no" else "skipped", now, facts=facts)
             return f"{row['name']}: {'no, not asked again' if kind == 'no' else 'skipped, asked again later'}"
         before = {"facts": workflow._sha(facts_path(home)), "bullets": workflow._sha(bullets_path(home))}
-        written = gapwrite.write_yes(home, result, db.iso(now)[:10], row["name"])
+        written = gapwrite.write_yes(home, result, now, row["name"])
         parts = []
         if written["skill"]:
             parts.append(f"skill {written['skill']}" + (f" (roles added: {', '.join(written['roles_added'])})"

@@ -291,6 +291,7 @@ window.addEventListener("message", e => {
   if (!frame.contentWindow || e.source !== frame.contentWindow) return;
   const m = e.data;
   if (!m || m.jitb !== 1 || typeof m.type !== "string") return;
+  if (view !== shown && (m.type === "state" || m.type === "scroll")) return;   // from the tab being left
   if (m.type === "state") {
     if (["auto", "light", "dark"].includes(m.theme)) { saved.theme = m.theme; setTheme(m.theme); }
     if (typeof m.hash === "string" && HASH.test(m.hash)) {
@@ -314,7 +315,9 @@ window.addEventListener("message", e => {
   if (m.type === "save") { save(m); return; }
   if (m.type === "undo") {
     if (!canSave(m.what)) return;
-    leaving(() => saveIt([SAVES[view], "undo"], false));
+    const what = typeof m.label === "string" ? " " + m.label.slice(0, 1200) : "";
+    ask("Undo the last save?" + what + (dirty ? " You also have unsaved changes, and they will be lost." : ""),
+      "Undo", "Keep it", () => saveIt([SAVES[view], "undo"], false));
     return;
   }
   if (m.type === "open") { openPath(m.path); return; }

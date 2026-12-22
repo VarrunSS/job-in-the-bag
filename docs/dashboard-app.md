@@ -16,7 +16,7 @@ The **Preferences** tab holds the search settings from `profile.toml`: locations
 
 - **Each save is checked first.** If something is wrong, nothing is written, the page says why, and what you typed stays.
 - **Your comments in the file stay.** Only the values you changed are rewritten.
-- **Undo last save** puts the file back as it was before the last save. It is not offered once you have edited the file by hand since.
+- **Undo last save** puts the file back as it was before the last save. It asks first, and is not offered once you have edited the file by hand since.
 - **Saving waits for a scout run.** While a run is scoring or tailoring, a save is refused, because the engine rejects results when the profile changes under them.
 
 Email alerts, job boards and resume tracks are still set in the file, or with `/jobinthebag:setup`.
@@ -25,10 +25,10 @@ Email alerts, job boards and resume tracks are still set in the file, or with `/
 
 The **Bullets** tab lists your approved bullets by role, with search. You can add, edit or delete one at a time.
 
-- **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, only problems it did not already have stop the save.
+- **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, new text is checked in full; an old problem in a part you did not change gives a warning instead.
 - **Deleting asks first.** If a resume that is waiting for you uses the bullet, the question says which. That resume cannot be exported until you tailor it again.
 - **A bullet keeps its role.** To move one, add it to the other role and delete it here.
-- **Undo last save** and waiting for a scout run work as in Preferences.
+- **Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.
 
 ## What it can and cannot do
 

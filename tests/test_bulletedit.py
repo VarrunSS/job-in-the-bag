@@ -116,12 +116,44 @@ class BulletEditTest(unittest.TestCase):
         self.refused(lambda: self.save({"add": {**NEW, "role": "Nowhere"}}), "Nowhere")
         self.refused(lambda: self.edit("te-1", text=self.bank()["te-2"].text), "already")
 
-    def test_an_old_problem_warns_but_does_not_block(self):
+    def write(self, **old_new):
         text = self.file.read_text(encoding="utf-8")
-        old = self.bank()["te-1"].text
-        self.file.write_text(text.replace(old, "Ran Kafka."), encoding="utf-8")
+        for old, new in old_new.values():
+            self.assertIn(old, text)
+            text = text.replace(old, new, 1)
+        self.file.write_text(text, encoding="utf-8")
+
+    def test_new_text_is_checked_in_full(self):
+        """An old problem never excuses the same one in a sentence just written."""
+        self.write(a=(self.bank()["te-1"].text, "Read about Kafka."), b=('skills = ["RabbitMQ", "C#"]', 'skills = ["Redis"]'))
+        self.assertEqual(self.bank()["te-1"].skills, ["Redis"])
+        self.refused(lambda: self.edit("te-1", text="Led Kafka for the company."), "Kafka")
+        self.refused(lambda: self.edit("te-1", text="Designed Redis clusters."), "Redis")
+        self.assertRegex(self.edit("te-1", text="Rebuilt the imports."), "warning: .*Redis")
+
+    def test_what_did_not_change_is_not_judged_again(self):
+        self.write(a=(self.bank()["te-1"].text, "Built it. " * 120), b=('"event-driven", "backend"', f'"{"x" * 150}"'))
+        self.assertNotIn("warning", self.edit("te-1", skills=["C#"]))
+        self.assertNotIn("warning", self.edit("te-1", text="Rebuilt the imports."))
+
+    def test_a_bullet_without_tracks_is_not_warned_about(self):
+        self.assertEqual(self.bank()["ex-5"].tracks, [])
+        self.assertNotIn("warning", self.edit("ex-5", tags=["new"]))
+
+    def test_undo_says_what_it_takes_away(self):
+        def last():
+            return bulletedit.current(self.home)["last_save"]
+        self.assertEqual(last(), "")
+        self.save({"add": NEW})
+        self.assertEqual(last(), f"This takes away the bullet you added to Testco: {NEW['text']}")
+        self.edit("te-1", text="Rebuilt the imports.")
+        self.assertEqual(last(), "This puts back the bullet of Testco you changed. It now says: Rebuilt the imports.")
+        self.save({"delete": "te-1"})
+        self.assertEqual(last(), "This brings back the bullet you deleted from Testco: Rebuilt the imports.")
+
+    def test_an_old_problem_warns_but_does_not_block(self):
+        self.write(a=(self.bank()["te-1"].text, "Ran Kafka."))
         self.assertRegex(self.edit("te-1", tags=["x"]), r"\nwarning: .*Kafka")
-        self.refused(lambda: self.edit("te-1", text="Ran Kafka and Kubernetes."), "^(?!.*Kafka).*Kubernetes")
         self.assertNotIn("warning", self.edit("te-1", text="Ran imports."))
 
     def test_bad_requests_refused(self):

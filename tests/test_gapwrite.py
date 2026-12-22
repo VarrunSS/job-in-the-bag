@@ -3,6 +3,7 @@ import json
 import tempfile
 import tomllib
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -11,7 +12,7 @@ from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model
 from tests.resume_fixtures import copy_home
 
-TODAY = "2026-12-17"
+NOW = datetime(2026, 12, 17, 9, 30, 5, tzinfo=UTC)
 RXJS = {"name": "RxJS", "roles": ["Examplecorp"], "depth": "strong"}
 
 
@@ -29,7 +30,7 @@ class GapWriteTest(unittest.TestCase):
         self.bullets_file = self.home / "bullets.toml"
 
     def write(self, answer, topic="RxJS"):
-        return gapwrite.write_yes(self.home, answer, TODAY, topic)
+        return gapwrite.write_yes(self.home, answer, NOW, topic)
 
     def facts(self):
         return model.load_facts(self.facts_file)
@@ -104,12 +105,12 @@ class GapWriteTest(unittest.TestCase):
 
     def test_bullet_appended_with_gap_id(self):
         out = self.write({"skill": RXJS, "bullets": [bullet()]})
-        self.assertEqual(out["bullets"], ["gap-1"])
+        self.assertEqual(out["bullets"], ["gap-20261217-093005"])
         out = self.write({"bullets": [bullet("Cut search requests with RxJS debouncing in Angular.")]})
-        self.assertEqual(out["bullets"], ["gap-2"])
-        b = {x.id: x for x in self.bullets()}["gap-1"]
+        self.assertEqual(out["bullets"], ["gap-20261217-093005-2"])
+        b = {x.id: x for x in self.bullets()}["gap-20261217-093005"]
         self.assertEqual((b.role, b.skills, b.tracks), ("Examplecorp", ["RxJS"], ["A"]))
-        self.assertIn(f"# added by the gap interview on {TODAY}, topic RxJS",
+        self.assertIn(f"# added by the gap interview on {NOW:%Y-%m-%d}, topic RxJS",
                       self.bullets_file.read_text(encoding="utf-8"))
 
     def test_bullet_refusals(self):

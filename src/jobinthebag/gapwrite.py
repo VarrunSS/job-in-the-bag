@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 import tomllib
+from collections.abc import Container
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from jobinthebag.resume.validate import validate_profile_data
 from jobinthebag.tomledit import quote, quote_list
 
 DEPTHS = ("strong", "working")
+NO_TRACK = "a bullet must list at least one track"
 _HEADER = re.compile(r"^\s*\[\s*skills\s*\.\s*(.+?)\s*\]\s*(?:#.*)?$")
 _ANY_HEADER = re.compile(r"^\s*\[")
 
@@ -175,7 +178,7 @@ def bullet_shape_problems(b: Any, track_roles: dict[str, set[str]]) -> list[str]
         out.append("a bullet must be one line")
     tracks = b.get("tracks")
     if not (_texts(tracks) and tracks):
-        out.append("a bullet must list at least one track")
+        out.append(NO_TRACK)
     else:
         for t in tracks:
             if t not in track_roles:
@@ -190,12 +193,28 @@ def bullet_shape_problems(b: Any, track_roles: dict[str, set[str]]) -> list[str]
     return out
 
 
-def bullet_problems(bullets: list[dict], facts: model.Facts, bank: list[model.Bullet],
-                    approved: str | None = None) -> list[str]:
-    """Why these bullets may not join `bank`. `approved` is text the user already approved: the bank's by default."""
+def new_bullet_id(prefix: str, now: datetime, taken: Container[str]) -> str:
+    """An id from the time, so a deleted bullet's id is not used again and an old plan cannot pick up another bullet."""
+    first = out = f"{prefix}-{now:%Y%m%d-%H%M%S}"
+    n = 1
+    while out in taken:
+        n += 1
+        out = f"{first}-{n}"
+    return out
+
+
+def bullet_problems(bullets: list[dict], facts: model.Facts, bank: list[model.Bullet]) -> list[str]:
+    """Why these new bullets may not join `bank`."""
+    approved = " ".join(x.text for x in bank)
+    out = bullet_list_problems(bullets, facts, bank)
+    for b in bullets:
+        out += source_text_problems(b["text"].strip(), facts, b["role"], approved)
+    return list(dict.fromkeys(out))
+
+
+def bullet_list_problems(bullets: list[dict], facts: model.Facts, bank: list[model.Bullet]) -> list[str]:
+    """The checks beside the wording: repeats, and skills the facts do not confirm for the role."""
     out = []
-    if approved is None:
-        approved = " ".join(x.text for x in bank)
     seen: set[tuple[str, str]] = set()
     for b in bullets:
         role, text = b["role"], b["text"].strip()
@@ -212,11 +231,10 @@ def bullet_problems(bullets: list[dict], facts: model.Facts, bank: list[model.Bu
                 out.append(f"{sk.name} is working knowledge in {role}, so it cannot be in a bullet")
         if any(x.role == role and _squash(x.text) == _squash(text) for x in bank):
             out.append(f"this bullet is already in the bullet bank for {role}")
-        out += source_text_problems(text, facts, role, approved)
-    return list(dict.fromkeys(out))
+    return out
 
 
-def write_yes(home: Path, answer: dict, today: str, topic: str) -> dict:
+def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     """Validate a yes answer and write it. Returns {"skill", "roles_added", "bullets"}; raises
     JobInTheBagError (every problem, joined by "; ") and leaves both files unchanged on any failure."""
     home = Path(home)
@@ -268,12 +286,11 @@ def write_yes(home: Path, answer: dict, today: str, topic: str) -> dict:
                 raise JobInTheBagError("; ".join(problems))
             btext = bullets_raw.decode("utf-8")
             bnl = "\r\n" if "\r\n" in btext else "\n"
-            taken = {int(m.group(1)) for x in bank if (m := re.fullmatch(r"gap-(\d+)", x.id))}
-            n = max(taken, default=0)
+            taken = {x.id for x in bank}
             for b in bullets:
-                n += 1
-                bid = f"gap-{n}"
-                block = [f"# added by the gap interview on {today}, topic {topic}", "[[bullet]]",
+                bid = new_bullet_id("gap", now, taken)
+                taken.add(bid)
+                block = [f"# added by the gap interview on {now:%Y-%m-%d}, topic {topic}", "[[bullet]]",
                          f"id = {quote(bid)}", f"role = {quote(b['role'])}", f"text = {quote(b['text'].strip())}",
                          f"tags = {quote_list(b.get('tags', []))}", f"skills = {quote_list(b.get('skills', []))}",
                          f"tracks = {quote_list(b['tracks'])}"]

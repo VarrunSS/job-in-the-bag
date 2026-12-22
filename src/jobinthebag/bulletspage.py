@@ -102,7 +102,7 @@ function open(b){   /* b is the bullet to change, or null for a new one */
     var on=role(at()).tracks.slice();
     (b?b.tracks:[]).forEach(function(t){if(on.indexOf(t)<0)on.push(t);});
     checks.textContent='';boxes=on.map(function(t){
-      var c=h('input',{type:'checkbox',value:t});c.checked=b?b.tracks.indexOf(t)>=0:true;c.onchange=changed;
+      var c=h('input',{type:'checkbox',value:t});c.checked=b&&b.tracks.length?b.tracks.indexOf(t)>=0:true;c.onchange=changed;
       checks.appendChild(h('label',{},[c,h('span',{text:t})]));return c;});
   }
   tracks();
@@ -139,6 +139,8 @@ function open(b){   /* b is the bullet to change, or null for a new one */
     b&&b.used_by.length?h('p',{class:'hint',text:'A resume waiting for you uses this bullet: '+companies(b)
       +'. Check it again before you send it.'}):null,
     h('div',{class:'acts'},[save,button('Cancel',close),msg])]);
+  node.addEventListener('mousedown',function(e){   /* leaving a field adds a chip, which would move the button from under the click */
+    if(e.target.closest('.acts,.checks'))e.preventDefault();});
   start=JSON.stringify(value());save.disabled=true;
   editor={id:b?b.id:null,node:node,changed:isChanged};
   draw();text.focus();node.scrollIntoView({block:'nearest'});
@@ -218,7 +220,7 @@ state.roles.forEach(function(r){pick.appendChild(h('option',{value:r.name,text:r
 });
 search.addEventListener('input',filter);pick.addEventListener('change',filter);
 add.onclick=function(){open(null);};
-if(undo)undo.onclick=function(){send({type:'undo',what:'bullets'});};
+if(undo)undo.onclick=function(){send({type:'undo',what:'bullets',label:state.last_save});};
 window.addEventListener('message',function(e){
   if(e.source!==parent||!e.data||e.data.jitb!==1||e.data.type!=='saved'||!saving)return;
   var refused=saving;saving=null;document.body.inert=false;

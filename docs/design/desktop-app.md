@@ -60,6 +60,7 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 
 - **One change per save:** `{"add": {...}}`, `{"edit": {"id", ...}}` or `{"delete": "<id>"}`, checked by `bulletedit.py` with the gap interview's checks. `fileedit.py` holds the safe write, backup and undo that every editing tab shares.
 - **The role is fixed**, because plans hold bullets by role. New ids are made from the date and time and are not used again, so an old plan cannot pick up a different bullet.
+- **Undo asks first** and names the bullet, since text that was just written has no other copy.
 - **Comments:** a deleted bullet takes the comments inside it. A comment above it stays, since it is often a heading, unless the engine wrote it.
 - **Saves wait** while a tailor, critique, fix or recheck step is open, since those rest on the bullet bank.
 

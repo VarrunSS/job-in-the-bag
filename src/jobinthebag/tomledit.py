@@ -216,6 +216,8 @@ def remove_item(text: str, table: str, index: int, own: tuple[str, ...] = ()) ->
         if end == len(lines) - 1 and not lines[end].strip():     # it was the last thing in the file
             while start and not lines[start - 1].strip():
                 start -= 1
+        if end == len(lines) and start:
+            lines[start - 1] = lines[start - 1].removesuffix("\r")   # the file still ends without a line break
         del lines[start:end]
         del data[table][index]
         return gone
