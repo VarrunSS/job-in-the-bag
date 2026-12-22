@@ -12,6 +12,7 @@ import json
 import os
 import tempfile
 import unicodedata
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -70,14 +71,15 @@ def read(path: Path) -> bytes:
         raise JobInTheBagError(f"cannot read {path}: {e.strerror or e}") from e
 
 
-def _backup(home: Path, path: Path, after: str) -> Path:
-    """Where the text that was replaced by the text with hash `after` is kept."""
-    return home / "backups" / f"{path.stem}-{after[:16]}.toml"
+def _backup(home: Path, path: Path, after: str, by: str = "") -> Path:
+    """Where the text that was replaced by the text with hash `after` is kept. `by` keeps the backups of a save that
+    changes more than this file apart, so that undoing this file alone cannot undo half of it."""
+    return home / "backups" / f"{by}{path.stem}-{after[:16]}.toml"
 
 
-def _drop_backups(home: Path, path: Path, keep: Path) -> None:
+def _drop_backups(home: Path, path: Path, keep: Path, by: str = "") -> None:
     """Best effort: an old backup that stays behind is harmless, since it only fits its own hash."""
-    for old in (home / "backups").glob(f"{path.stem}-*.toml"):
+    for old in (home / "backups").glob(f"{by}{path.stem}-*.toml"):
         if old != keep:
             with contextlib.suppress(OSError):
                 old.unlink()
@@ -115,13 +117,15 @@ def read_at(path: Path, base: Any) -> bytes:
     return raw
 
 
-def _write_all(files: list[tuple[Path, bytes, bytes]]) -> None:
-    """Write (path, old, new) for each file. If one fails, those already written get their old text back."""
+def _write_all(files: list[tuple[Path, bytes, bytes]], then: Callable[[], None] | None = None) -> None:
+    """Write (path, old, new) for each file, then call `then`. If any of it fails, the files get their old text back."""
     done: list[tuple[Path, bytes]] = []
     try:
         for path, old, new in files:
             _write(path, new)
             done.append((path, old))
+        if then:
+            then()
     except BaseException:
         for path, old in done:
             with contextlib.suppress(JobInTheBagError):
@@ -129,10 +133,10 @@ def _write_all(files: list[tuple[Path, bytes, bytes]]) -> None:
         raise
 
 
-def replace_all(home: Path, files: list[tuple[Path, bytes, str]]) -> None:
+def replace_all(home: Path, files: list[tuple[Path, bytes, str]], by: str = "") -> None:
     """Write each `text` over the file that held `raw`, all or none, and keep each `raw` for one undo."""
     new = [(path, raw, text.encode("utf-8")) for path, raw, text in files]
-    backups = {path: _backup(home, path, digest(data)) for path, _, data in new}
+    backups = {path: _backup(home, path, digest(data), by) for path, _, data in new}
     for path, raw, _ in new:
         _write(backups[path], raw)
     for path, raw, _ in new:
@@ -140,15 +144,15 @@ def replace_all(home: Path, files: list[tuple[Path, bytes, str]]) -> None:
             raise _changed(path)
     _write_all(new)
     for path, backup in backups.items():
-        _drop_backups(home, path, keep=backup)
+        _drop_backups(home, path, backup, by)
 
 
 def replace(home: Path, path: Path, raw: bytes, text: str) -> None:
     replace_all(home, [(path, raw, text)])
 
 
-def can_undo(home: Path, path: Path, base: str) -> bool:
-    return last_text(home, path, base).is_file()
+def can_undo(home: Path, path: Path, base: str, by: str = "") -> bool:
+    return _backup(home, path, base, by).is_file()
 
 
 def last_text(home: Path, path: Path, base: str) -> Path:
@@ -156,19 +160,19 @@ def last_text(home: Path, path: Path, base: str) -> Path:
     return _backup(home, path, base)
 
 
-def check_undo(home: Path, path: Path) -> Path:
+def check_undo(home: Path, path: Path, by: str = "") -> Path:
     """The backup an undo would put back."""
-    backup = _backup(home, path, digest(read(path)))
+    backup = _backup(home, path, digest(read(path)), by)
     if not backup.is_file():
-        if any((home / "backups").glob(f"{path.stem}-*.toml")):
+        if any((home / "backups").glob(f"{by}{path.stem}-*.toml")):
             raise JobInTheBagError(f"your {path.name} changed after that save, so undo would lose the later change")
         raise JobInTheBagError("there is nothing to undo")
     return backup
 
 
-def put_all_back(files: list[tuple[Path, Path]]) -> None:
-    """Put back each (path, backup), all or none."""
-    _write_all([(path, read(path), read(backup)) for path, backup in files])
+def put_all_back(files: list[tuple[Path, Path]], then: Callable[[], None] | None = None) -> None:
+    """Put back each (path, backup) and call `then`, all or nothing."""
+    _write_all([(path, read(path), read(backup)) for path, backup in files], then)
     for _, backup in files:
         with contextlib.suppress(OSError):
             backup.unlink()

@@ -1,6 +1,8 @@
 """The Gaps page of the desktop app: one topic to answer, and the rest. It asks its parent window to save."""
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -57,6 +59,14 @@ class GapsPageTest(unittest.TestCase):
         self.assertIn('<html lang="en">', html)
         self.assertIn(dashboard.CSP, html)
         self.assertIsNone(re.search("[\u2013\u2014]", html))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_form(self):
+        state = gapsedit.current(self.home, NOW)
+        state["skills"].append({**state["skills"][0], "name": "CI/CD", "aliases": [], "roles": ["Examplecorp"]})
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("gaps_page.mjs"))], input=gapspage.render(state),
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_payload(self):
         payload = dashboard.app_payload(self.home, NOW, view="gaps")

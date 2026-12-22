@@ -30,14 +30,14 @@ function jobs(t){
   var c=t.companies,who=c.length>4?c.slice(0,4).join(', ')+' and '+(c.length-4)+' more':c.join(', ');
   return 'Asked by '+t.jobs+(t.jobs===1?' job':' jobs')+(who?': '+who:'');
 }
-function plain(s){return s.toLowerCase().replace(/[\\s._-]+/g,'');}
+function plain(s){return s.normalize('NFKC').toLowerCase().replace(/[^a-z0-9#+]+/g,'')||s.trim().toLowerCase();}   /* as the engine compares names */
 function inFacts(name){   /* the engine decides; this only fills in the form */
   var want=plain(name);
   return want&&state.skills.filter(function(s){return [s.name].concat(s.aliases).some(function(n){return plain(n)===want;});})[0]||null;
 }
 
 function openYes(t){
-  var touched=function(){},had=inFacts(t.name);function changed(){show();touched();}
+  var touched=function(){},picked='',had=inFacts(t.name);function changed(){show();touched();}
   var name=h('input',{type:'text',id:'f-name',maxlength:'100',autocomplete:'off'});name.value=had?had.name:t.name;
   var depth=h('select',{id:'f-depth'},[h('option',{value:'strong',text:'Strong: used hands on, fine in a bullet or the summary'}),
     h('option',{value:'working',text:'Working knowledge: a skills line only'})]);
@@ -62,15 +62,16 @@ function openYes(t){
       r.mine=!!had&&(had.roles.indexOf('*')>=0||had.roles.indexOf(r.role)>=0);
       r.on.disabled=r.mine;r.on.checked=r.mine||r.ticked;r.note.hidden=!r.mine;});
     hint.textContent=had?had.name+' is in your facts already. This is for the roles you add; the others stay as they are.':'';
-    var can=strong(),was=where.value;
-    where.textContent='';can.forEach(function(r){where.appendChild(h('option',{value:r,text:r}));});
-    if(can.indexOf(was)>=0)where.value=was;
+    var can=strong(),role=picked?(can.indexOf(picked)>=0?picked:''):can.length===1?can[0]:'';
+    where.textContent='';   /* never a role the user did not choose: the claim would be about another job */
+    (role?[]:['']).concat(can).forEach(function(r){where.appendChild(h('option',{value:r,text:r||'Choose the role'}));});
+    where.value=role;
     bullet.hidden=!can.length&&!text.value.trim();   /* what was typed never disappears */
     no.textContent=can.length?'':had&&had.placement.length?'Your facts keep '+had.name+' out of bullets.'
       :rows.some(function(r){return r.on.checked;})?'Working knowledge cannot go in a bullet.':'';
   }
   [name,text].forEach(function(n){n.addEventListener('input',changed);});
-  depth.onchange=where.onchange=changed;show();
+  depth.onchange=changed;where.onchange=function(){picked=where.value;changed();};show();
   touched=edit({key:t.key,label:'Yes to '+t.name,save:'Save answer',chips:[],ready:true,
     first:rows.filter(function(r){return !r.on.disabled;}).map(function(r){return r.on;})[0]||text,
     nodes:[field('Skill','f-name',[name],'As it should read on a resume.'),
@@ -86,6 +87,7 @@ function openYes(t){
     problem:function(){
       if(!name.value.trim()){name.focus();return 'name the skill first.';}
       if(!rows.some(function(r){return r.on.checked;})){if(rows.length)rows[0].on.focus();return 'tick where you used it first.';}
+      if(text.value.trim()&&!where.value&&strong().length){where.focus();return 'choose the role the bullet is for.';}
       if(text.value.trim()&&!where.value){text.focus();return 'a bullet needs a role where you know it well. Change the depth, or clear the bullet.';}
       return '';},
     change:function(v){return v;},

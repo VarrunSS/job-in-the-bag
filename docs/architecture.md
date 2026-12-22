@@ -105,7 +105,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 - `mail_state`: account (`host|user|folder`), uidvalidity, last_uid, updated_at. The highest message UID the IMAP mode has read, so it never parses a message twice.
 - `gaps`: id, key (the job), text (cleaned, at most 300 characters), topic_key (empty until tagged), seen_at. Unique on (key, text). The critic's gaps, collected when a critique is submitted and backfilled from saved `critique.json` files by `jobinthebag gaps list`.
 - `gap_topics`: key (the folded topic name, or the facts skill it names), name, status (`open`, `skipped`, `no`, `yes`), answered_at, note (what was written).
-- `meta`: name, value. `last_gap_interview` is the time of the last `jobinthebag gaps done`. `last_gap_answer` is what `gaps undo` needs: the topic as it was, and the hashes of the files after the answer.
+- `meta`: name, value. `last_gap_interview` is the time of the last `jobinthebag gaps done`. `gap_topics_all_asked` is when the app was last left with nothing new to ask. `last_gap_answer` is what `gaps undo` needs: the topic as it was, and the hashes of the files after the answer.
 - `applications`: key, applied_at (`YYYY-MM-DD`), outcome (the latest user-owned status), updated_at. Filled by `jobinthebag mark`, `mark-stale` and `sync-apply`. The full history of outcomes is in `events` (kind `outcome`, with date, note and any sync evidence).
 
 ## Job statuses

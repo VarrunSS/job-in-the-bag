@@ -47,10 +47,10 @@ Banned wording, and the rule that keeps a skill to tech stack or skills lines, a
 
 The **Gaps** tab lists what jobs asked for and your resume did not show, the most asked first. It asks about one topic at a time, with the rest beside it.
 
-- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can add one bullet in your own words. It gets the same checks as in the Bullets tab, and joins every resume track that has that role.
+- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can add one bullet in your own words. If you ticked more than one role, choose which one the bullet is for. It gets the same checks as in the Bullets tab, and joins every resume track that has that role.
 - **No** is not asked again. **Skip** moves the topic to its own list, so you can come back to it.
-- **Nothing is tailored again by itself.** After a yes, the page names the resumes that asked for it. Tailor them again from the Jobs tab if you want it there.
-- **Undo last save** takes back your last answer, and asks first. After a yes it puts back your facts and bullets too, so it is not offered once either file has changed since.
+- **Nothing is tailored again by itself.** After a yes, the page names the resumes that asked for it. To use the answer there, run `jobinthebag tailor KEY` for the job.
+- **Undo last save** takes back your last answer, and asks first. After a yes it puts back your facts and bullets too, so it is not offered once either file has changed since. The Facts and Bullets tabs do not undo a gap answer, since that would take back only part of it.
 - **A yes waits for a scout run**, as in Preferences. No and skip do not touch your files, so they can be saved at any time.
 
 Gaps that have no topic yet are grouped by the gap interview in Claude. The page counts them and has a button that copies the command.

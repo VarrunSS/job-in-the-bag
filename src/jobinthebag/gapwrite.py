@@ -20,6 +20,7 @@ from jobinthebag.resume.validate import validate_profile_data
 
 DEPTHS = ("strong", "working")
 NO_TRACK = "a bullet must list at least one track"
+BACKUPS = "gap-"   # an answer can change both files and its topic, so only `gapsedit.undo` takes it back
 OWN_COMMENT = "# added by the gap interview on "
 
 
@@ -230,5 +231,5 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     if after:
         raise JobInTheBagError("the profile check fails after this answer: " + "; ".join(after))
     fileedit.replace_all(home, [(path, raw, text) for path, raw, text in ((ff, facts_raw, ftext), (bf, bullets_raw, btext))
-                                if text.encode("utf-8") != raw])
+                                if text.encode("utf-8") != raw], BACKUPS)
     return out

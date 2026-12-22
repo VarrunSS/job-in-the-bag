@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 import os
+import shutil
+import sqlite3
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -113,7 +115,7 @@ class GapsEditTest(unittest.TestCase):
         self.refused(lambda: self.yes(role="Testco"), "not confirmed for Testco")
         self.refused(lambda: self.yes(bullet="Ran it on Kubernetes."), "Kubernetes")
         self.refused(lambda: self.yes(bullet="x" * 1001), "1000")
-        for bad in (None, [], {}, {"topic": "go"}, {"topic": "go", "answer": "maybe"}, {"topic": 3, "answer": "no"},
+        for bad in (None, [], {}, {"topic": "go"}, {"topic": "go", "answer": "maybe"}, {"topic": 3, "answer": "no"}, {"topic": "\ud800", "answer": "no"},
                     {"topic": "go", "answer": "no", "skill": {}}, {"topic": "go", "answer": "yes"},
                     {"topic": "go", "answer": "yes", "skill": [], "bullet": None},
                     {"topic": "go", "answer": "yes", "skill": {"name": "Go", "roles": "Testco", "depth": "strong"}, "bullet": None},
@@ -233,6 +235,104 @@ class GapsEditTest(unittest.TestCase):
         self.assertFalse(self.due(later))
         gapsedit.undo(self.home, NOW)
         self.assertTrue(self.due(later))
+
+    def test_the_other_tabs_do_not_undo_half_an_answer(self):
+        self.yes()
+        for tab in (factsedit, bulletedit):
+            self.assertFalse(tab.current(self.home)["can_undo"])
+            self.refused(lambda tab=tab: tab.undo(self.home, NOW), "undo")
+        self.save({"topic": "go", "answer": "no"})
+        self.assertFalse(factsedit.current(self.home)["can_undo"])
+
+    def test_undo_brings_back_the_other_tabs_own_undo(self):
+        factsedit.save(self.home, factsedit.current(self.home)["base"], {"delete_skill": "Terraform"}, NOW)
+        self.yes()
+        gapsedit.undo(self.home, NOW)
+        self.assertTrue(factsedit.current(self.home)["can_undo"])
+
+    def alias_topic(self):
+        """A topic kept under a skill the facts knew it by, before that other name was removed."""
+        conn = db.connect(db_path(self.home))
+        conn.execute("INSERT INTO gap_topics (key, name, status) VALUES ('sqlserver', 'MSSQL', 'open')")
+        conn.execute("INSERT INTO gaps (key, text, topic_key, seen_at) VALUES ('t:1', 'MSSQL depth', 'sqlserver', ?)", (db.iso(NOW),))
+        conn.commit()
+        conn.close()
+        self.files[0].write_bytes(self.original[0].replace(b'"MSSQL"', b'"MS SQL Server"'))
+
+    def test_the_answer_goes_to_the_topic_shown(self):
+        self.alias_topic()
+        self.assertIn(("MSSQL", "open"), self.waiting())
+        self.assertEqual(self.save({"topic": "sqlserver", "answer": "no"}), "saved: no to MSSQL. It is not asked again")
+        self.assertNotIn(("MSSQL", "open"), self.waiting())
+        gapsedit.undo(self.home, NOW)
+        self.job("t:3", "Cove", "ready", [{"topic": "MSSQL", "text": "no MSSQL"}])
+        self.current()   # a second topic with the same name
+        self.assertIn("with the skill GraphQL", self.yes("sqlserver", "GraphQL", bullet=None))
+        keys = [t["key"] for t in self.current()["topics"]]
+        self.assertNotIn("sqlserver", keys)
+
+    def test_a_commit_that_fails_puts_the_files_back(self):
+        def broken(*_):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        with mock.patch("jobinthebag.workflow.refresh_open_hashes", side_effect=broken):
+            before = self.read(), self.waiting()
+            with self.assertRaises(sqlite3.OperationalError):
+                self.yes()
+            self.assertEqual((self.read(), self.waiting()), before)
+        self.yes()
+        after = self.read()
+        with mock.patch("jobinthebag.gaps.take_back", side_effect=broken), self.assertRaises(sqlite3.OperationalError):
+            gapsedit.undo(self.home, NOW)
+        self.assertEqual(self.read(), after)
+        gapsedit.undo(self.home, NOW)
+        self.assertEqual(self.read(), self.original)
+
+    def test_a_busy_database_refuses_before_the_files_change(self):
+        base = self.current()["base"]
+        other = db.connect(db_path(self.home))
+        self.addCleanup(other.close)
+        real = sqlite3.connect
+        quick = mock.patch("jobinthebag.db.sqlite3.connect", side_effect=lambda p, **kw: real(p, timeout=0.05))
+        for hold in ("BEGIN; SELECT * FROM gaps LIMIT 1", "BEGIN IMMEDIATE"):
+            for sql in hold.split("; "):
+                other.execute(sql).fetchone()
+            with quick, self.assertRaisesRegex(JobInTheBagError, "busy"):
+                self.yes(base=base)
+            other.rollback()
+            self.assertEqual(self.read(), self.original)
+
+    def test_undo_keeps_the_date_of_an_interview(self):
+        self.current()
+        gaps.answer(self.home, "Go", {"answer": "no"}, NOW)
+        gaps.done(self.home, NOW + timedelta(hours=1))
+        gapsedit.undo(self.home, NOW)
+        self.assertFalse(self.due(NOW + timedelta(hours=2)))
+
+    def test_the_interview_summary_counts_answers_from_the_app(self):
+        self.save({"topic": "go", "answer": "no"})
+        self.yes(now=NOW + timedelta(minutes=5))
+        summary = gaps.done(self.home, NOW + timedelta(minutes=6))
+        self.assertIn("1 yes, 1 no", summary)
+        self.assertIn("Bolt", summary)
+
+    def test_undo_after_the_job_is_forgotten(self):
+        self.save({"topic": "go", "answer": "no"})
+        conn = db.connect(db_path(self.home))
+        gaps.forget_job(conn, "t:1")
+        conn.commit()
+        conn.close()
+        shutil.rmtree(job_work_dir(self.home, "t:1"))
+        self.assertFalse(self.current()["can_undo"])
+        self.refused(lambda: gapsedit.undo(self.home, NOW), "nothing to undo")
+
+    def test_a_removed_job_is_not_named(self):
+        conn = db.connect(db_path(self.home))
+        conn.execute("UPDATE jobs SET flags = ? WHERE key = 't:1'", (json.dumps(["removed"]),))
+        conn.commit()
+        conn.close()
+        self.assertIn("The resume for Bolt can use it once you tailor it again", self.yes())
+        self.assertNotIn("Acme", gaps.done(self.home, NOW))
 
     def test_commands(self):
         def run(*argv):

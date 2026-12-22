@@ -81,11 +81,13 @@ def _yes(home: Path, changes: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _check_waiting(conn: sqlite3.Connection, key: Any) -> None:
-    row = conn.execute("SELECT name, status FROM gap_topics WHERE key = ?", (key,)).fetchone() if isinstance(key, str) else None
+def _waiting(conn: sqlite3.Connection, key: Any) -> str:
+    """The key, if its topic still waits for an answer."""
+    row = next((r for r in conn.execute("SELECT key, name, status FROM gap_topics") if r["key"] == key), None)
     if row is None or row["status"] not in ("open", "skipped"):
         what = f"{row['name']} was already answered" if row and row["status"] != gaps.MERGED else "that topic is no longer there"
         raise JobInTheBagError(f"{what}. Refresh to see what is waiting")
+    return row["key"]
 
 
 def _asked(conn: sqlite3.Connection, key: str) -> str:
@@ -109,23 +111,21 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
         raise JobInTheBagError("send one answer: yes, no or skip")
     conn = gaps._connect(home)
     try:
-        _check_waiting(conn, changes["topic"])
+        key = _waiting(conn, changes["topic"])
         result: dict[str, Any] = {"answer": kind}
         if kind == "yes":
             fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
             if base != _base(home):
                 raise JobInTheBagError("your facts or bullets changed after this page loaded. Refresh, then answer again")
             result = _yes(home, changes)
-        out = gaps.record(home, changes["topic"], result, now)
-        if not gaps.untagged(conn) and all(t["status"] != "open" for t in gaps.list_topics(conn)):
-            gaps.set_last_interview(conn, now)   # nothing new is left to ask
+        out = gaps.record(home, key, result, now)
+        gaps.set_all_asked(conn, now)
         if kind == "no":
             return f"saved: no to {out['topic']}. It is not asked again"
         if kind == "skip":
             return f"skipped {out['topic']} for now"
-        kept = gaps.last_answer(conn)
-        wrote = _wrote(home, kept) if kept else ""
-        return (f"saved: yes to {out['topic']}" + (f", with {wrote}{_asked(conn, changes['topic'])}" if wrote
+        wrote = _wrote(home, out)
+        return (f"saved: yes to {out['topic']}" + (f", with {wrote}{_asked(conn, key)}" if wrote
                                                    else ". Your facts had it already"))
     finally:
         conn.close()
@@ -140,7 +140,7 @@ def _paths(home: Path) -> dict[str, Path]:
 def _changed_since(home: Path, kept: dict[str, Any]) -> list[str]:
     """The files that are not as a yes left them. Both count: a bullet added since may rest on the skill it added."""
     return [p.name for k, p in _paths(home).items() if kept["wrote"]
-            and (workflow._sha(p) != kept["files"][k] or (k in kept["wrote"] and not fileedit.can_undo(home, p, kept["files"][k])))]
+            and (workflow._sha(p) != kept["files"][k] or (k in kept["wrote"] and not fileedit.can_undo(home, p, kept["files"][k], gapwrite.BACKUPS)))]
 
 
 def _undo_text(home: Path, kept: dict[str, Any]) -> str:
@@ -158,7 +158,6 @@ def undo(home: Path, now: datetime) -> str:
     home = Path(home)
     conn = gaps._connect(home)
     try:
-        conn.execute("BEGIN IMMEDIATE")   # before the files change, so a busy database refuses the whole undo
         kept = gaps.last_answer(conn)
         if kept is None:
             raise JobInTheBagError("there is nothing to undo")
@@ -167,8 +166,11 @@ def undo(home: Path, now: datetime) -> str:
             raise JobInTheBagError(f"your {' and '.join(changed)} changed after that answer, so undo would lose the later change")
         if kept["wrote"]:
             fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
-            fileedit.put_all_back([(p, fileedit.check_undo(home, p)) for k, p in _paths(home).items() if k in kept["wrote"]])
-        gaps.take_back(conn, kept)
+        gaps.lock(conn)
+        if gaps.last_answer(conn) != kept:
+            raise JobInTheBagError("your answers changed just now. Refresh, then try again")
+        fileedit.put_all_back([(p, fileedit.check_undo(home, p, gapwrite.BACKUPS)) for k, p in _paths(home).items()
+                               if k in kept["wrote"]], lambda: gaps.take_back(conn, kept))
         return f"undone: {kept['topic']} is waiting for an answer again"
     finally:
         conn.close()

@@ -75,8 +75,9 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 ### Gaps
 
 - **One path for an answer.** The app and the gap interview both go through `gaps.record`. `gapsedit.py` adds what a page needs: a refusal when the topic was answered elsewhere, or when the facts or bullets changed after the page loaded.
-- **Both files or neither.** A yes is worked out and checked in memory, then `fileedit.replace_all` writes `facts.toml` and `bullets.toml`. If the second cannot be written, the first gets its old text back.
-- **Undo takes back the last answer**, whichever it was, since a no is never asked again. For a yes, both files must be as the answer left them: a bullet added since may rest on the skill the undo would remove.
+- **Both files or neither.** A yes is worked out and checked in memory, then `fileedit.replace_all` writes `facts.toml` and `bullets.toml`. If the second file, or the topic in the database, cannot be written, the files get their old text back.
+- **Undo takes back the last answer**, whichever it was, since a no is never asked again. For a yes, both files must be as the answer left them: a bullet added since may rest on the skill the undo would remove. Its backups have names of their own (`gap-...`), so the Facts and Bullets tabs never undo half an answer.
+- **The bullet's role is never guessed.** With several roles ticked, the user picks one, since the engine cannot tell a true claim in the wrong job.
 - **Skipped topics have their own list**, so a skip never brings the same topic straight back.
 - **Going through every topic counts as an interview**, so the "due" notice stops for a week.
 
