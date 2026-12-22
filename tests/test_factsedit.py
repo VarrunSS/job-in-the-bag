@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import cli, db, factsedit
+from jobinthebag import bulletedit, cli, db, factsedit
 from jobinthebag.config import db_path
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model
@@ -284,6 +284,36 @@ class FactsEditTest(unittest.TestCase):
         self.assertEqual(run("set", "--json", json.dumps({"base": base, "changes": {"add_skill": GO}})), (0, "added the skill Go\n"))
         self.assertEqual(run("undo")[0], 0)
         self.assertNotIn("Go", self.facts().skills)
+
+    def add_go_bullet(self):
+        add = {"role": "Testco", "text": "Built billing services in Golang.", "skills": ["Go"], "tags": [], "tracks": ["A"]}
+        bulletedit.save(self.home, bulletedit.current(self.home)["base"], {"add": add}, NOW)
+
+    def test_undo_never_takes_a_skill_from_under_a_bullet(self):
+        self.save({"add_skill": GO})
+        self.add_go_bullet()
+        self.refused(lambda: factsedit.undo(self.home, NOW), 'change these first, since they use Go: Testco bullet "Built billing')
+        bulletedit.undo(self.home, NOW)
+        self.assertEqual(factsedit.undo(self.home, NOW), "undone: your facts are as they were before the last save")
+        self.assertNotIn("Go", self.facts().skills)
+
+    def test_undo_says_what_no_longer_fits(self):
+        self.save({"add_skill": {**GO, "depth": "working"}})
+        self.edit("Go", depth="strong")
+        self.add_go_bullet()
+        self.assertRegex(factsedit.undo(self.home, NOW), r"^undone: .*\nwarning: this no longer fits: Testco bullet .*Go")
+        self.assertEqual(self.facts().skills["Go"].depth, "working")
+
+    def test_undo_with_a_broken_bullet_bank(self):
+        self.save({"add_skill": GO})
+        (self.home / "bullets.toml").write_text("not toml", encoding="utf-8")
+        self.refused(lambda: factsedit.undo(self.home, NOW), "bullets.toml cannot be read")
+
+    def test_undo_can_always_bring_a_skill_back(self):
+        self.save({"delete_skill": "Terraform"})
+        (self.home / "bullets.toml").write_text("not toml", encoding="utf-8")
+        factsedit.undo(self.home, NOW)
+        self.assertIn("Terraform", self.facts().skills)
 
 
 if __name__ == "__main__":

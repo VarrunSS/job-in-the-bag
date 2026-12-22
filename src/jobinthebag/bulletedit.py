@@ -185,9 +185,16 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
 
 
 def undo(home: Path, now: datetime) -> str:
-    """Put back bullets.toml as it was before the last save."""
+    """Put back bullets.toml as it was before the last save. Refused when that brings back a bullet with a skill the
+    facts no longer confirm."""
     home = Path(home)
     backup = fileedit.check_undo(home, bullets_path(home))
     fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
+    bank, facts = model.load_bullets(bullets_path(home)), model.load_facts(facts_path(home))
+    back = [b for b in model.load_bullets(backup) if b not in bank]
+    _refuse(gapwrite.bullet_list_problems([vars(b) for b in back], facts, []))
+    approved = " ".join(b.text for b in bank)
+    wording = [p for b in back for p in source_text_problems(b.text, facts, b.role, approved)]
     fileedit.put_back(bullets_path(home), backup)
-    return "undone: your bullets are as they were before the last save"
+    return ("undone: your bullets are as they were before the last save"
+            + (f"\nwarning: a bullet that came back has a problem: {'; '.join(dict.fromkeys(wording))}" if wording else ""))

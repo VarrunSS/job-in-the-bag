@@ -28,7 +28,7 @@ The **Bullets** tab lists your approved bullets by role, with search. You can ad
 - **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, new text is checked in full; an old problem in a part you did not change gives a warning instead.
 - **Deleting asks first.** If a resume that is waiting for you uses the bullet, the question says which. That resume cannot be exported until you tailor it again.
 - **A bullet keeps its role.** To move one, add it to the other role and delete it here.
-- **Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.
+- **Undo last save** says what it will undo and asks first. It does not bring back a bullet with a skill you have since taken out of your facts. Saving waits for a scout run, as in Preferences.
 
 ## Edit your facts
 
@@ -39,7 +39,7 @@ The **Facts** tab holds what every resume is checked against: your skills, your 
 - **A stricter fact is always saved.** If you lower a skill, take a role away or add to your never-claim list, and a bullet or a resume track no longer fits, the save says which. It also says when a bullet is no longer checked for a skill, because you removed the name it used.
 - **A skill cannot be on your never-claim list too.** Delete it from one before you add it to the other.
 - **Names are fixed.** To rename a skill, add the new one and delete the old one.
-- **Deleting asks first. Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.
+- **Deleting asks first. Undo last save** says what it will undo and asks first. It does not take away a skill that a bullet now uses; the page names the bullet. Saving waits for a scout run, as in Preferences.
 
 Banned wording, and the rule that keeps a skill to tech stack or skills lines, are still set in `facts.toml`.
 

@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import bulletedit, cli, db
+from jobinthebag import bulletedit, cli, db, factsedit
 from jobinthebag.config import db_path, job_work_dir
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model
@@ -139,6 +139,28 @@ class BulletEditTest(unittest.TestCase):
     def test_a_bullet_without_tracks_is_not_warned_about(self):
         self.assertEqual(self.bank()["ex-5"].tracks, [])
         self.assertNotIn("warning", self.edit("ex-5", tags=["new"]))
+
+    def test_undo_never_brings_back_a_bullet_without_its_skill(self):
+        def facts(changes):
+            factsedit.save(self.home, factsedit.current(self.home)["base"], changes, NOW)
+        go = {"name": "Go", "depth": "strong", "roles": ["Testco"], "depth_by_role": {}, "years": None, "aliases": []}
+        facts({"add_skill": go})
+        self.save({"add": {"role": "Testco", "text": "Built billing services in Go.", "skills": ["Go"], "tags": [], "tracks": ["A"]}})
+        added = next(i for i, b in self.bank().items() if b.skills == ["Go"])
+        self.save({"delete": added})
+        facts({"delete_skill": "Go"})
+        self.refused(lambda: bulletedit.undo(self.home, NOW), "bullet skill 'Go' is not in facts.toml")
+        facts({"add_skill": go})
+        self.assertNotIn("warning", bulletedit.undo(self.home, NOW))
+        self.assertIn(added, self.bank())
+
+    def test_undo_of_an_old_wording_problem_only_warns(self):
+        first = next(iter(self.bank().values()))
+        text = self.file.read_text(encoding="utf-8").replace(first.text, first.text + " \u2014 fast.")
+        self.file.write_text(text, encoding="utf-8")
+        self.edit(first.id, text=first.text)
+        self.assertIn("\nwarning: ", bulletedit.undo(self.home, NOW))
+        self.assertEqual(self.file.read_text(encoding="utf-8"), text)
 
     def test_undo_says_what_it_takes_away(self):
         def last():

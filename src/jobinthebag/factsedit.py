@@ -201,15 +201,20 @@ def _edit_skill(home: Path, text: str, facts: model.Facts, value: Any, now: date
     return (tomledit.set_table(text, ("skills", old.name), changes) if changes else text), f"changed the skill {old.name}"
 
 
-def _delete_skill(home: Path, text: str, facts: model.Facts, value: Any, now: datetime) -> tuple[str, str]:
-    skill = _skill(facts, value)
+def _check_unused(home: Path, facts: model.Facts, name: str) -> None:
+    """Refuse to take a skill away from under the bullets that use it."""
     bank = _bank(home)
     if bank is None:
-        raise JobInTheBagError(f"bullets.toml cannot be read, so whether a bullet uses {skill.name} is not known; fix it first")
-    used = [_short(b) for b in _used(facts, bank)[skill.name]]
+        raise JobInTheBagError(f"bullets.toml cannot be read, so whether a bullet uses {name} is not known; fix it first")
+    used = [_short(b) for b in _used(facts, bank)[name]]
     if used:
         more = f", and {len(used) - 3} more" if len(used) > 3 else ""
-        raise JobInTheBagError(f"change these first, since they use {skill.name}: {', '.join(used[:3])}{more}")
+        raise JobInTheBagError(f"change these first, since they use {name}: {', '.join(used[:3])}{more}")
+
+
+def _delete_skill(home: Path, text: str, facts: model.Facts, value: Any, now: datetime) -> tuple[str, str]:
+    skill = _skill(facts, value)
+    _check_unused(home, facts, skill.name)
     return tomledit.remove_table(text, ("skills", skill.name), _OWN_COMMENTS), f"deleted the skill {skill.name}"
 
 
@@ -327,16 +332,23 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     after = model.facts_from(tomllib.loads(text), path)   # as every other command will read it
     broken = _broken(home, facts, after)
     fileedit.replace(home, path, raw, text)
-    if broken:
-        more = f"; and {len(broken) - 3} more" if len(broken) > 3 else ""
-        message += f"\nwarning: this no longer fits: {'; '.join(broken[:3])}{more}"
-    return message
+    return message + _warning(broken)
+
+
+def _warning(broken: list[str]) -> str:
+    more = f"; and {len(broken) - 3} more" if len(broken) > 3 else ""
+    return f"\nwarning: this no longer fits: {'; '.join(broken[:3])}{more}" if broken else ""
 
 
 def undo(home: Path, now: datetime) -> str:
-    """Put back facts.toml as it was before the last save."""
+    """Put back facts.toml as it was before the last save, under the same rules as a save: bullets may have changed since."""
     home = Path(home)
     backup = fileedit.check_undo(home, facts_path(home))
     fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
+    facts, old = model.load_facts(facts_path(home)), model.load_facts(backup)
+    for name in facts.skills:
+        if name not in old.skills:
+            _check_unused(home, facts, name)
+    broken = _broken(home, facts, old)
     fileedit.put_back(facts_path(home), backup)
-    return "undone: your facts are as they were before the last save"
+    return "undone: your facts are as they were before the last save" + _warning(broken)
