@@ -12,7 +12,7 @@ It is optional. `jobinthebag dashboard` writes the same page as a file you can o
 
 ## Change your preferences
 
-The **Preferences** tab holds the search settings from `profile.toml`: locations, remote and contract work, minimum salary, title words, blocked companies, score thresholds and, under **More**, the rest. You can add to or remove from every list.
+The **Preferences** tab holds the search settings from `profile.toml`: locations, remote work, minimum salary, title words, blocked companies, score thresholds and, under **More**, the rest. You can add to or remove from every list.
 
 - **Each save is checked first.** If something is wrong, nothing is written, the page says why, and what you typed stays.
 - **Your comments in the file stay.** Only the values you changed are rewritten.
