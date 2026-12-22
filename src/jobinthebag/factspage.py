@@ -150,13 +150,13 @@ function card(title,hint,all,some,make,add,key){
   return h('section',{class:'card'},[
     h('div',{class:'cardhead'},[h('h2',{},[h('span',{text:title+' '}),add?h('span',{class:'muted',text:count}):null]),
       add?opener(add[0],key,add[1],'','primary'):null]),
-    hint?h('p',{class:'hint',text:hint}):null,news].concat(some.map(make)));
+    hint?h('p',{class:'hint',text:hint}):null,news,rows(some.map(make))]);
 }
 function draw(){
   var terms=words(search);
   function some(items,prefix,parts){return items.filter(function(x){
     return editor&&editor.key===prefix+x.name||matches(terms,parts(x));});}
-  list.textContent='';
+  clear();
   [card('Skills',state.bank_ok?'What you can claim, and where. A resume can name only these.'
       :'Your bullet bank cannot be read, so this page cannot say which bullets use a skill, and none can be deleted.',state.skills,
       some(state.skills,'s:',function(s){return [s.name,DEPTH[s.depth]].concat(s.aliases,s.roles);}),skillRow,
@@ -168,9 +168,10 @@ function draw(){
       state.numbers.filter(function(n){return editor&&editor.key==='#:'+n.scope||matches(terms,n.items);}),numberRow,null,'')
   ].forEach(function(c){if(c)list.appendChild(c);});
   if(!list.children.length)list.appendChild(h('p',{class:'muted',text:'Nothing matches.'}));
+  fit();
 }
 search.value=(remembered().q||'').slice(0,100);
-search.addEventListener('input',function(){asking=null;draw();remember({q:search.value.trim()});});
+search.addEventListener('input',function(){asking=null;toTop();draw();note();remember({q:search.value.trim()});});
 """
 
 

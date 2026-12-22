@@ -109,16 +109,16 @@ function topicCard(t){
 function rest(title,topics){
   topics=topics.filter(function(t){return t!==now;});
   if(!topics.length)return null;
-  return h('section',{class:'card'},[h('h2',{},[h('span',{text:title+' '}),h('span',{class:'muted',text:String(topics.length)})])]
-    .concat(topics.map(function(t){
+  return h('section',{class:'card'},[h('h2',{},[h('span',{text:title+' '}),h('span',{class:'muted',text:String(topics.length)})]),
+    rows(topics.map(function(t){
       var go=button('Answer',function(){
         now=t;draw();var b=document.querySelector('[data-say]');b.focus();b.closest('.card').scrollIntoView({block:'nearest'});},'','Answer '+t.name);
       go.disabled=!!editor;
       return h('div',{class:'row'},[h('div',{class:'body'},[h('p',{class:'name',text:t.name}),
-        h('div',{class:'muted small',text:t.jobs+(t.jobs===1?' job':' jobs')})]),h('div',{class:'acts'},[go])]);})));
+        h('div',{class:'muted small',text:t.jobs+(t.jobs===1?' job':' jobs')})]),h('div',{class:'acts'},[go])]);}))]);
 }
 function draw(){
-  list.textContent='';
+  clear();
   list.appendChild(now?topicCard(now):h('section',{class:'card'},[h('h2',{text:'Nothing new to answer'}),
     h('p',{class:'muted',text:'Topics appear here when a review finds something a job wants and your resume does not show.'})]));
   var n=state.untagged,side=[rest('Up next',fresh),rest('Skipped',skipped),n?h('section',{class:'card'},[h('h2',{text:'Not grouped yet'}),
@@ -126,6 +126,7 @@ function draw(){
     h('div',{class:'acts'},[button('Copy command',function(){send({type:'copy',text:'/jobinthebag:gaps'});},'','Copy the gap interview command')])]):null]
     .filter(Boolean);
   if(side.length)list.appendChild(h('div',{class:'side'},side));
+  fit();
 }
 """.replace("@TEXT@", str(MAX_TEXT))
 

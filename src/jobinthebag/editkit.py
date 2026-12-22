@@ -16,7 +16,8 @@ _CSS = """
 .bar{margin:22px 0 14px}
 .bar input[type=search]{margin:0;flex:1 1 220px}
 .row{padding:14px 0;border-top:1px solid var(--line);display:flex;gap:16px;align-items:flex-start}
-h2+.row,.cardhead+.row{border-top:0;padding-top:0}
+.rows>.row:first-child{border-top:0;padding-top:0}
+.rows.long{overflow-y:auto;scrollbar-gutter:stable;padding:4px 10px 4px 4px;margin:-4px}   /* the padding keeps focus rings from being cut off */
 .row:last-child{padding-bottom:0}
 .row .body{flex:1;min-width:0}
 .row p{margin:0 0 6px;overflow-wrap:anywhere}
@@ -60,6 +61,22 @@ function short(t){return t.length>60?t.slice(0,60)+'...':t;}
 function tag(text,cls){return h('span',{class:'tag'+(cls?' '+cls:''),text:text});}
 function dirty(){send({type:'dirty',value:!!editor&&editor.changed()});}
 function focusOn(attr,id){var n=document.querySelector('['+attr+'="'+CSS.escape(id)+'"]');n=n||document.getElementById('search');if(n)n.focus();}
+
+/* A list longer than SHOWN rows scrolls in a box of its own, so that the sections below it stay in reach. */
+var SHOWN=10,places=(remembered().at||'').split('.').map(Number);   /* how far down each box is, in page order */
+function rows(kids){return h('div',{class:'rows'},kids);}
+function boxes(){return [].slice.call(list.querySelectorAll('.rows'));}
+function note(){var b=boxes();if(b.length)places=b.map(function(x){return Math.round(x.scrollTop);});}
+function clear(){note();list.textContent='';}   /* the first thing draw() does; fit() is the last */
+function fit(){
+  boxes().forEach(function(b,i){
+    var all=b.children,long=all.length>SHOWN;
+    b.style.maxHeight='';b.setAttribute('class',long?'rows long':'rows');
+    if(long)b.style.maxHeight=Math.round(all[SHOWN].getBoundingClientRect().top-all[0].getBoundingClientRect().top)+28+'px';   /* and a glimpse of the next row */
+    b.scrollTop=places[i]||0;});
+}
+function toTop(){boxes().forEach(function(b){b.scrollTop=0;});}   /* before draw(), when the search changes */
+window.addEventListener('resize',function(){note();fit();});
 function field(label,id,kids,hint){
   return h('div',{class:'field'},[h('label',{for:id,text:label})].concat(kids,[hint?h('p',{class:'hint',text:hint}):null]));}
 
@@ -134,9 +151,11 @@ window.addEventListener('message',function(e){
 });
 if(undo)undo.onclick=function(){send({type:'undo',what:WHAT,label:state.last_save});};
 
-/* The app keeps each tab's place: a few filters, and how far down it was. */
-function stay(){send({type:'scroll',y:Math.round(window.scrollY)});}
+/* The app keeps each tab's place: a few filters, and how far down the page and its lists were. */
+var kept=remembered();delete kept.at;
+function stay(){send({type:'scroll',y:Math.round(window.scrollY)});note();remember(kept);}
 function remember(filters){
+  kept=filters;filters=Object.assign({},filters,{at:places.some(Boolean)?places.join('.'):''});
   send({type:'state',hash:Object.keys(filters).filter(function(k){return filters[k];})
     .map(function(k){return k+'='+encodeURIComponent(filters[k]);}).join('&')
     .replace(/[!'()*~]/g,function(c){return '%'+c.charCodeAt(0).toString(16);})});
@@ -150,7 +169,7 @@ function remembered(){
 function begin(){
   draw();
   var y=parseInt(root.getAttribute('data-scroll')||'0',10);if(y>0)window.scrollTo(0,y);
-  var t;window.addEventListener('scroll',function(){clearTimeout(t);t=setTimeout(stay,150);});
+  var t;window.addEventListener('scroll',function(){clearTimeout(t);t=setTimeout(stay,150);},true);   /* true: the lists' own scrolling too */
 }
 function words(input){return input.value.toLowerCase().split(/\\s+/).filter(Boolean);}
 function matches(terms,parts){var hay=parts.join(' ').toLowerCase();return terms.every(function(w){return hay.indexOf(w)>=0;});}

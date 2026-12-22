@@ -1,35 +1,9 @@
 // Runs the script of the Gaps page with a small stand-in document. test_gapspage.py sends the page on stdin.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-
-const html = readFileSync(0, "utf-8");
-const state = html.match(/id="state">([\s\S]*?)<\/script>/)[1];
-const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
-
-class Node {
-  constructor(tag) { Object.assign(this, { tag, kids: [], attrs: {}, on: {}, text: "", val: undefined, hidden: false, disabled: false, checked: false }); }
-  setAttribute(k, v) { this.attrs[k] = String(v); if (k === "value") this.val = String(v); }
-  getAttribute(k) { return this.attrs[k]; }
-  appendChild(c) { this.kids.push(c); return c; }
-  set textContent(t) { this.kids = []; this.text = String(t); if (this.tag === "select") this.val = undefined; }
-  get textContent() { return this.text + this.kids.map(k => k.textContent).join(""); }
-  get value() {
-    if (this.tag !== "select") return this.val ?? "";
-    const has = this.kids.map(k => k.val);
-    return has.includes(this.val) ? this.val : has[0] ?? "";
-  }
-  set value(v) { this.val = String(v); }
-  addEventListener(k, f) { this.on[k] = f; }
-  focus() {} scrollIntoView() {} closest() { return this; }
-  all() { return [this, ...this.kids.flatMap(k => k.all())]; }
-}
+import { openPage, runTests } from "./page_dom.mjs";
 
 function open() {
-  const list = new Node("div"), sent = [], fixed = { state: { textContent: state }, list };
-  const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
-  const document = { getElementById: id, documentElement: new Node("html"), body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };
-  new Function("document", "parent", "window", "CSS", script)(document, { postMessage: m => sent.push(m) },
-    { addEventListener() {}, scrollTo() {}, scrollY: 0 }, { escape: x => x });
+  const { id, list, sent } = openPage();
   const page = {
     id, press: t => list.all().find(n => n.tag === "button" && n.textContent === t).onclick(),
     tick: (i, v) => { id(i).checked = v; id(i).onchange(); },
@@ -78,9 +52,4 @@ const tests = {
   },
 };
 
-let failed = 0;
-for (const [name, test] of Object.entries(tests)) {
-  try { test(); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack.split("\n").slice(0, 5).join("\n")}`); }
-}
-console.log(`${Object.keys(tests).length - failed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+runTests(tests);

@@ -66,7 +66,7 @@ function row(b){
 }
 function draw(){
   var terms=words(search),shown=0;
-  list.textContent='';
+  clear();
   if(editor&&editor.key==='')list.appendChild(h('section',{class:'card'},[h('h2',{text:'New bullet'}),editor.node]));
   state.roles.forEach(function(r){
     var all=state.bullets.filter(function(b){return b.role===r.name;});
@@ -77,12 +77,13 @@ function draw(){
     shown+=some.length;
     var count=some.length===all.length?String(all.length):some.length+' of '+all.length;
     list.appendChild(h('section',{class:'card'},[
-      h('h2',{},[h('span',{text:r.name+' '}),h('span',{class:'muted',text:count})])].concat(some.map(row))));
+      h('h2',{},[h('span',{text:r.name+' '}),h('span',{class:'muted',text:count})]),rows(some.map(row))]));
   });
   if(!shown)list.appendChild(h('p',{class:'muted',text:'No bullets match.'}));
   add.disabled=!!editor||!state.roles.some(function(r){return r.tracks.length;});
+  fit();
 }
-function filter(){asking=null;draw();remember({r:pick.value,q:search.value.trim()});}
+function filter(){asking=null;toTop();draw();note();remember({r:pick.value,q:search.value.trim()});}
 
 pick.appendChild(h('option',{value:'',text:'All roles'}));
 state.roles.forEach(function(r){pick.appendChild(h('option',{value:r.name,text:r.name}));});

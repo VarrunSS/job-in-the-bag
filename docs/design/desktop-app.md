@@ -56,6 +56,11 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 - **The engine** (`profileedit.py`) changes only the fields in its `FIELDS` list. `tomledit.py` edits the lines of those values, then reads the result back and refuses it unless it is the old data plus exactly those changes. The profile is checked in memory before the file is replaced.
 - **No form submit.** The frame is sandboxed without `allow-forms`, so the browser never fires a submit there. The page uses buttons.
 
+### Bullets, Facts and Gaps: long lists
+
+- **More than ten rows scroll in a box** as high as the first ten and a glimpse of the next. Rows differ in height, so `fit()` in `editkit.py` measures them after each redraw and resize.
+- **The place in each box** travels in the tab's state (`at=120.0`), next to its filters, so the app page needs no change. A new search starts at the top.
+
 ### Bullets
 
 - **One change per save:** `{"add": {...}}`, `{"edit": {"id", ...}}` or `{"delete": "<id>"}`, checked by `bulletedit.py` with the gap interview's checks. `fileedit.py` holds the safe write, backup and undo that every editing tab shares.

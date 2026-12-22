@@ -21,6 +21,8 @@ The **Preferences** tab holds the search settings from `profile.toml`: locations
 
 Email alerts, job boards and resume tracks are still set in the file, or with `/jobinthebag:setup`.
 
+In the Bullets, Facts and Gaps tabs, a list of more than 10 items scrolls in its own box, so the sections below it stay in reach. The app keeps your place in each list after a save or refresh.
+
 ## Edit your bullets
 
 The **Bullets** tab lists your approved bullets by role, with search. You can add, edit or delete one at a time.

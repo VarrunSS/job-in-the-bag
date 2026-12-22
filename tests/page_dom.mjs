@@ -1,0 +1,49 @@
+// A small stand-in document that runs the script of a Bullets, Facts or Gaps page.
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(0, "utf-8");
+const state = html.match(/id="state">([\s\S]*?)<\/script>/)[1];
+const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+
+export class Node {
+  constructor(tag) { Object.assign(this, { tag, kids: [], attrs: {}, on: {}, text: "", val: undefined, hidden: false, style: {}, scrollTop: 0, disabled: false, checked: false }); }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === "value") this.val = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  appendChild(c) { c.parent = this; this.kids.push(c); return c; }
+  set textContent(t) { this.kids = []; this.text = String(t); if (this.tag === "select") this.val = undefined; }
+  get textContent() { return this.text + this.kids.map(k => k.textContent).join(""); }
+  get value() {
+    if (this.tag !== "select") return this.val ?? "";
+    const has = this.kids.map(k => k.val);
+    return has.includes(this.val) ? this.val : has[0] ?? "";
+  }
+  set value(v) { this.val = String(v); }
+  addEventListener(k, f) { this.on[k] = f; }
+  /* layout: each row is 50 high, below the rows before it */
+  getBoundingClientRect() { const p = this.parent; return { top: p ? p.kids.indexOf(this) * 50 : 0 }; }
+  querySelectorAll(s) { return this.all().filter(n => (n.attrs.class ?? "").split(" ").includes(s.slice(1))); }
+  get children() { return this.kids; }
+  focus() {} scrollIntoView() {} closest() { return this; }
+  all() { return [this, ...this.kids.flatMap(k => k.all())]; }
+}
+
+/** Opens the page; `hash` is what the app kept from the last time. */
+export function openPage(hash = "") {
+  const list = new Node("div"), root = new Node("html"), sent = [], on = {};
+  root.attrs["data-hash"] = hash;
+  const fixed = { state: { textContent: state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button") };
+  const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
+  const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };
+  new Function("document", "parent", "window", "CSS", script)(document, { postMessage: m => sent.push(m) },
+    { addEventListener(k, f) { on[k] = f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x });
+  return { id, list, sent, on };
+}
+
+export async function runTests(tests) {
+  let failed = 0;
+  for (const [name, test] of Object.entries(tests)) {
+    try { await test(); } catch (e) { failed++; console.log(`FAIL ${name}: ${e.stack.split("\n").slice(0, 5).join("\n")}`); }
+  }
+  console.log(`${Object.keys(tests).length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
