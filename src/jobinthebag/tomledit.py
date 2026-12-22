@@ -138,13 +138,13 @@ def _set_one(lines: list[str], section: Path, key: str, value: Any, cr: str) -> 
         indent = old[0][:len(old[0]) - len(old[0].lstrip())]
         ending = "\r" if old[-1].endswith("\r") else ""
         comments = _comments("\n".join(old))
-        new = f"{indent}{key} = {toml_value(value)}"
+        new = f"{indent}{_key(key)} = {toml_value(value)}"
         if len(old) == 1:
             lines[item.start] = new + "".join(f"   {c}" for c in comments) + ending
         else:
             lines[item.start:item.end] = [f"{indent}{c}{cr}" for c in comments] + [new + ending]
         return
-    line = f"{key} = {toml_value(value)}{cr}"
+    line = f"{_key(key)} = {toml_value(value)}{cr}"
     if last is not None:
         if last == len(lines):   # the file has no final line break
             lines[-1] += cr
@@ -153,12 +153,13 @@ def _set_one(lines: list[str], section: Path, key: str, value: Any, cr: str) -> 
         return
     if len(section) != 1:
         raise _missing(section)
-    _append(lines, [f"[{section[0]}]", f"{key} = {toml_value(value)}"], cr)
+    _append(lines, [f"[{section[0]}]", f"{_key(key)} = {toml_value(value)}"], cr)
 
 
 def _missing(section: Path) -> JobInTheBagError:
-    where = f"{section[0]} number {section[1] + 1}" if len(section) > 1 and isinstance(section[1], int) else ".".join(map(str, section))
-    return JobInTheBagError(f"cannot find {where}; edit it by hand")
+    where = f"{section[0]} number {section[1] + 1}" if len(section) > 1 and isinstance(section[1], int) \
+        else ".".join(map(str, section))
+    return JobInTheBagError(f"{where} is missing, or written in a form that cannot be edited here; edit it by hand")
 
 
 def _append(lines: list[str], block: list[str], cr: str) -> None:
@@ -214,15 +215,23 @@ def set_table(text: str, path: Path, values: dict[str, Any]) -> str:
     def edit(lines: list[str], cr: str, data: dict[str, Any]) -> list[str]:
         table, gone = _at(data, path), []
         for key, value in values.items():
-            if value is not None:
+            sub = (*path, key)
+            if any(x.section == sub for x in _items(lines)):   # a dict with a [header] of its own
+                if value:
+                    for k, v in value.items():
+                        if table[key].get(k) != v:
+                            _set_one(lines, sub, k, v, cr)
+                    for k in set(table[key]) - set(value):
+                        gone += _cut_key(lines, sub, k)
+                    table[key] = value
+                else:
+                    gone += _cut_table(lines, sub)
+                    del table[key]
+            elif value is not None:
                 _set_one(lines, path, key, value, cr)
                 table[key] = value
             elif key in table:
-                item = next((x for x in _items(lines) if x.section == path and x.key == key), None)
-                if item is None:
-                    raise _missing((*path, key))
-                gone += _comments("\n".join(lines[item.start:item.end]))
-                _cut(lines, item.start, item.end)
+                gone += _cut_key(lines, path, key)
                 del table[key]
         return gone
 
@@ -251,23 +260,40 @@ def remove_table(text: str, path: Path, own: tuple[str, ...] = ()) -> str:
     """`text` without one table, its sub-tables and the comments inside it. A comment above it stays, since it
     is often a heading for what follows, unless it starts with one of `own`: a line a tool wrote."""
     def edit(lines: list[str], cr: str, data: dict[str, Any]) -> list[str]:
-        spans = [(x.start, x.end) for x in _items(lines) if x.section[:len(path)] == path]
-        if not spans:
-            raise _missing(path)
-        start, end = spans[0][0], spans[-1][1]
-        if own and start and lines[start - 1].strip().startswith(own):
-            start -= 1
-        gone = _comments("\n".join(lines[start:end]))
-        while end < len(lines) - 1 and not lines[end].strip():   # the blank lines that followed it
-            end += 1
-        if end == len(lines) - 1 and not lines[end].strip():     # it was the last thing in the file
-            while start and not lines[start - 1].strip():
-                start -= 1
-        _cut(lines, start, end)
-        del _at(data, path[:-1])[path[-1]]
+        gone = _cut_table(lines, path, own)
+        parent = _at(data, path[:-1])
+        del parent[path[-1]]
+        if not parent and path[0] not in tomllib.loads("\n".join(lines)):   # it was the only one, with no header above it
+            del data[path[0]]
         return gone
 
     return _checked(text, f"this {path[0]} entry", edit)
+
+
+def _cut_table(lines: list[str], path: Path, own: tuple[str, ...] = ()) -> list[str]:
+    spans = [(x.start, x.end) for x in _items(lines) if x.section[:len(path)] == path]
+    if not spans:
+        raise _missing(path)
+    start, end = spans[0][0], spans[-1][1]
+    if own and start and lines[start - 1].strip().startswith(own):
+        start -= 1
+    gone = _comments("\n".join(lines[start:end]))
+    while end < len(lines) - 1 and not lines[end].strip():   # the blank lines that followed it
+        end += 1
+    if end == len(lines) - 1 and not lines[end].strip():     # it was the last thing in the file
+        while start and not lines[start - 1].strip():
+            start -= 1
+    _cut(lines, start, end)
+    return gone
+
+
+def _cut_key(lines: list[str], section: Path, key: str) -> list[str]:
+    item = next((x for x in _items(lines) if x.section == section and x.key == key), None)
+    if item is None:
+        raise _missing((*section, key))
+    gone = _comments("\n".join(lines[item.start:item.end]))
+    _cut(lines, item.start, item.end)
+    return gone
 
 
 def _cut(lines: list[str], start: int, end: int) -> None:
@@ -329,20 +355,21 @@ def _add_entry(text: str, value: str, cr: str) -> str:
 
 
 def _remove_entry(text: str, index: int) -> tuple[str, list[str]]:
+    """The list without one entry, and the comments that went with it: its own, when it is alone on its lines."""
     _, spans, close = _entries(text)
     start, end = spans[index]
     after = end + len(text[end:close]) - len(text[end:close].lstrip())
     stop = after + 1 if text[after:after + 1] == "," else end
     line, eol = text.rfind("\n", 0, start) + 1, text.find("\n", stop)
     rest = text[stop:eol].strip() if eol >= 0 else "]"
-    if line and not text[line:start].strip() and (not rest or rest.startswith("#")):   # alone on its lines
+    if line and not text[line:start].strip() and (not rest or rest.startswith("#")):
         return text[:line] + text[eol + 1:], _comments(text[start:eol])
-    if index + 1 < len(spans):
-        stop = spans[index + 1][0]
-    elif index:
-        start, stop = spans[index - 1][1], end
+    before = spans[index - 1][1] if index else start
+    if index and "\n" not in text[before:start]:   # with the comma before it; the one after it stays
+        start, stop = before, end
     else:
-        stop = max(stop, end)
+        while text[stop:stop + 1] in (" ", "\t"):
+            stop += 1
     return text[:start] + text[stop:], _comments(text[start:stop])
 
 

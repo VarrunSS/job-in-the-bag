@@ -257,6 +257,20 @@ class TableTest(unittest.TestCase):
         self.assertEqual(tomllib.loads(out), want)
         self.assertIn("# ---- Tools", out)
 
+    def test_a_sub_table_is_changed_where_it_is(self):
+        text = FACTS.replace('Testco = "working"', 'Testco = "working"  # one project\n"B c" = "strong"')
+        for value in ({"Testco": "strong", "New co": "working"}, {"B c": "working"}, None):
+            with self.subTest(value=value):
+                out = tomledit.set_table(text, ("skills", "Redis"), {"depth_by_role": value, "years": 2})
+                got = tomllib.loads(out)["skills"]["Redis"]
+                self.assertEqual(got, {"depth": "strong", "years": 2, **({"depth_by_role": value} if value else {})})
+                self.assertIn("# ---- Tools", out)
+                self.assertEqual("# one project" in out, bool(value) and "Testco" in value)
+
+    def test_the_only_table_of_its_kind(self):
+        out = tomledit.add_table("", ("skills", "Go"), {"depth": "strong"}, "# mine")
+        self.assertNotIn("Go", tomledit.remove_table(out, ("skills", "Go"), ("# mine",)))
+
     def test_a_table_that_is_not_there(self):
         for act in (lambda: tomledit.remove_table(FACTS, ("skills", "Go")),
                     lambda: tomledit.set_table(FACTS, ("skills", "Go"), {"depth": "strong"})):
@@ -308,6 +322,19 @@ class ListTest(unittest.TestCase):
             for index, value in [(None, "x"), *((i, None) for i in range(n)), *((i, "y") for i in range(n))]:
                 with self.subTest(items=items, index=index, value=value):
                     self.assertIn("# end", self.change(text, NEVER, "items", index, value))
+
+    def test_a_removed_entry_leaves_every_other_comment(self):
+        for items, index, kept in (('["Kubernetes",  # about kube\n  "Kafka"]', 1, "# about kube"),
+                                   ('["Kafka",\n  # asked in every interview\n  "PhD"]', 0, "# asked in every interview"),
+                                   ('[\n  "Kubernetes", "Kafka",  # both infra\n  "PhD",  # no degree\n]', 1, "# both infra"),
+                                   ('[\n  "Kubernetes", "Kafka",  # both infra\n  "PhD",  # no degree\n]', 0, "# both infra")):
+            with self.subTest(items=items, index=index):
+                self.assertIn(kept, self.change(f"[never_claim]\nitems = {items}\n", NEVER, "items", index, None))
+
+    def test_a_missing_list_in_a_table_by_role(self):
+        text = '[numbers.allowed]\nTestco = ["40%"]\n'
+        out = tomledit.set_entry(text, ("numbers", "allowed"), "*", None, "3x")
+        self.assertEqual(tomllib.loads(out)["numbers"]["allowed"], {"Testco": ["40%"], "*": ["3x"]})
 
     def test_numbers_by_role(self):
         self.change(FACTS, ("numbers", "allowed"), "Testco", None, "5s")

@@ -157,7 +157,8 @@ function draw(){
   function some(items,prefix,parts){return items.filter(function(x){
     return editor&&editor.key===prefix+x.name||matches(terms,parts(x));});}
   list.textContent='';
-  [card('Skills','What you can claim, and where. A resume can name only these.',state.skills,
+  [card('Skills',state.bank_ok?'What you can claim, and where. A resume can name only these.'
+      :'Your bullet bank cannot be read, so this page cannot say which bullets use a skill, and none can be deleted.',state.skills,
       some(state.skills,'s:',function(s){return [s.name,DEPTH[s.depth]].concat(s.aliases,s.roles);}),skillRow,
       ['+ Add skill',function(){openSkill(null);}],adds('skill')),
     card('Never claim','Not true of you. Any of these on a resume stops it.',state.never,

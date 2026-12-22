@@ -35,8 +35,8 @@ The **Bullets** tab lists your approved bullets by role, with search. You can ad
 The **Facts** tab holds what every resume is checked against: your skills, your never-claim list and your allowed numbers. You can search all three, and change one thing at a time.
 
 - **A skill** has how well you know it, the roles where you used it, the most years you can claim, and other names for it. A role can differ from the rest, for example strong in one job and working knowledge in another.
-- **A skill that bullets use cannot be deleted.** The page names those bullets, so you can change them first.
-- **A stricter fact is always saved.** If you lower a skill, take a role away or add to your never-claim list, and a bullet or a resume track no longer fits, the save says which.
+- **A skill that bullets use cannot be deleted.** The page names those bullets, so you can change them first. If `bullets.toml` cannot be read, no skill can be deleted until it is fixed.
+- **A stricter fact is always saved.** If you lower a skill, take a role away or add to your never-claim list, and a bullet or a resume track no longer fits, the save says which. It also says when a bullet is no longer checked for a skill, because you removed the name it used.
 - **A skill cannot be on your never-claim list too.** Delete it from one before you add it to the other.
 - **Names are fixed.** To rename a skill, add the new one and delete the old one.
 - **Deleting asks first. Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.

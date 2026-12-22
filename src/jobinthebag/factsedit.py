@@ -14,7 +14,7 @@ from jobinthebag import fileedit, gapwrite, tomledit, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import model
-from jobinthebag.resume.tracer import SkillMatcher, numbers_in
+from jobinthebag.resume.tracer import SkillMatcher, claim_hit, numbers_in
 from jobinthebag.resume.validate import validate_profile_data
 
 ANY_ROLE = "*"
@@ -26,26 +26,29 @@ def _roles(home: Path) -> list[str]:
     return list(dict.fromkeys(r for roles in gapwrite.track_roles(home).values() for r in roles))
 
 
-def _bank(home: Path) -> list[model.Bullet]:
+def _bank(home: Path) -> list[model.Bullet] | None:
+    """The approved bullets, or None when the file is there but cannot be read."""
+    path = bullets_path(home)
     try:
-        return model.load_bullets(bullets_path(home))
-    except ResumeError:   # a broken bullet bank is reported where it is edited
-        return []
+        return model.load_bullets(path) if path.is_file() else []
+    except ResumeError:
+        return None
 
 
 def _short(b: model.Bullet) -> str:
-    return f'{b.role} bullet "{b.text[:60].rstrip()}{"..." if len(b.text) > 60 else ""}"'
+    text = " ".join(b.text.split())
+    return f'{b.role} bullet "{text[:60].rstrip()}{"..." if len(text) > 60 else ""}"'
 
 
-def _used(facts: model.Facts, bank: list[model.Bullet]) -> dict[str, list[str]]:
+def _used(facts: model.Facts, bank: list[model.Bullet]) -> dict[str, list[model.Bullet]]:
     """Skill name -> the bullets that list it or name it in their text."""
-    out: dict[str, list[str]] = {name: [] for name in facts.skills}
+    out: dict[str, list[model.Bullet]] = {name: [] for name in facts.skills}
     matcher = SkillMatcher(facts)
     for b in bank:
         names = {s.name for s in matcher.skills_in(b.text)}
         names |= {sk.name for s in b.skills if (sk := gapwrite.find_skill(facts, s))}
         for name in names:
-            out[name].append(_short(b))
+            out[name].append(b)
     return out
 
 
@@ -55,13 +58,14 @@ def current(home: Path) -> dict[str, Any]:
     path = facts_path(home)
     base = workflow._sha(path)   # before reading, so a change in between is caught at the save
     facts = model.load_facts(path)
-    used = _used(facts, _bank(home))
+    bank = _bank(home)
+    used = _used(facts, bank or [])
     skills = [{"name": s.name, "depth": s.depth, "roles": s.roles, "depth_by_role": s.depth_by_role, "years": s.years,
-               "aliases": s.aliases, "placement": s.placement, "used": used[s.name]}
+               "aliases": s.aliases, "placement": s.placement, "used": [_short(b) for b in used[s.name]]}
               for s in sorted(facts.skills.values(), key=lambda s: s.name.casefold())]
-    return {"base": base, "roles": _roles(home), "skills": skills,
+    return {"base": base, "roles": _roles(home), "skills": skills, "bank_ok": bank is not None,
             "numbers": [{"scope": k, "items": v} for k, v in {ANY_ROLE: facts.numbers_allowed, **facts.numbers_by_role}.items()],
-            "never": [{"name": n, "aliases": a} for n, a in facts.never_claim_terms()],
+            "never": [{"name": n, "aliases": a} for n, a in dict(facts.never_claim_terms()).items()],
             "can_undo": fileedit.can_undo(home, path, base),
             "last_save": _last_save(fileedit.last_text(home, path, base), facts)}
 
@@ -87,7 +91,9 @@ def _last_save(before: Path, new: model.Facts) -> str:
             return f"This puts {name} back on your never-claim list."
         if was[name] != now[name]:
             return f"This puts back the other spellings of {name} on your never-claim list."
-    return "This puts back your allowed numbers."
+    if (old.numbers_allowed, old.numbers_by_role) != (new.numbers_allowed, new.numbers_by_role):
+        return "This puts back your allowed numbers."
+    return "This puts your facts back as they were before it."
 
 
 # ---------------------------------------------------------------- checks
@@ -105,9 +111,32 @@ def _fields(value: Any, keys: Iterable[str], what: str) -> dict[str, Any]:
 
 def _name(value: Any, what: str) -> str:
     names = fileedit.words(f"The name of {what}", [value])
-    if not names or not gapwrite.squash_name(names[0]):
+    if not names or not _readable(names[0]):
         raise JobInTheBagError(f"{what} needs a name")
     return names[0]
+
+
+def _readable(name: str) -> bool:
+    return any(c.isalnum() for c in name)
+
+
+def _list(label: str, value: Any, known: list[str]) -> list[str]:
+    """The checked list. An item that is already in `known` goes through as it is."""
+    out: list[str] = []
+    for item in value if isinstance(value, list) else fileedit.words(label, value):
+        if isinstance(item, str) and item in known:
+            out += [item] if item not in out else []
+        else:
+            out += [w for w in fileedit.words(label, [item]) if w.casefold() not in {x.strip().casefold() for x in out}]
+    if len(out) > max(fileedit.MAX_ITEMS, len(known)):
+        raise JobInTheBagError(f"{label} can hold at most {fileedit.MAX_ITEMS} entries")
+    return out
+
+
+def _names(label: str, value: Any, known: list[str]) -> list[str]:
+    out = _list(label, value, known)
+    _refuse([f"{n} has no letter or digit in it" for n in out if n not in known and not _readable(n)])
+    return out
 
 
 def _clashes(names: list[str], facts: model.Facts, own: str = "") -> list[str]:
@@ -123,13 +152,13 @@ def _clashes(names: list[str], facts: model.Facts, own: str = "") -> list[str]:
 def _clean_skill(value: dict[str, Any], old: model.Skill | None, facts: model.Facts, roles_ok: list[str]) -> dict[str, Any]:
     """The checked fields. What an edit leaves as it was is not judged again."""
     depth, roles, by_role, years = (value[k] for k in ("depth", "roles", "depth_by_role", "years"))
+    known = [*roles_ok, ANY_ROLE, *(old.roles if old else [])]
+    roles = _list("Roles", roles, known)
     problems = []
     if depth not in model.DEPTHS:
         problems.append("the depth must be strong or working")
-    roles = fileedit.words("Roles", roles) if old is None or roles != old.roles else old.roles
     if ANY_ROLE in roles and len(roles) > 1:
         problems.append("choose any role, or name the roles, not both")
-    known = [*roles_ok, ANY_ROLE, *(old.roles if old else [])]
     problems += [f"{r} is not a role in any resume track" for r in roles if r not in known]
     if not isinstance(by_role, dict) or not all(d in model.DEPTHS for d in by_role.values() if isinstance(d, str)) \
             or not all(isinstance(d, str) for d in by_role.values()):
@@ -139,11 +168,10 @@ def _clean_skill(value: dict[str, Any], old: model.Skill | None, facts: model.Fa
         problems += [f"{r} has a depth of its own, but it is not one of the skill's roles" for r in by_role if r not in allowed]
     if years is not None and (type(years) is not int or not 1 <= years <= 60):
         problems.append("the years must be a whole number from 1 to 60, or empty")
-    aliases = value["aliases"]
-    if old is None or aliases != old.aliases:
-        aliases = fileedit.words("Other names", aliases)
-        new = [a for a in aliases if old is None or a not in old.aliases]
-        problems += _clashes(new, facts, old.name if old else "") + gapwrite.never_claim_clashes(new, facts)
+    had = old.aliases if old else []
+    aliases = _names("Other names", value["aliases"], had)
+    new = [a for a in aliases if a not in had]
+    problems += _clashes(new, facts, old.name if old else "") + gapwrite.never_claim_clashes(new, facts)
     _refuse(problems)
     return {"depth": depth, "roles": roles, "depth_by_role": by_role, "years": years, "aliases": aliases}
 
@@ -175,7 +203,10 @@ def _edit_skill(home: Path, text: str, facts: model.Facts, value: Any, now: date
 
 def _delete_skill(home: Path, text: str, facts: model.Facts, value: Any, now: datetime) -> tuple[str, str]:
     skill = _skill(facts, value)
-    used = _used(facts, _bank(home))[skill.name]
+    bank = _bank(home)
+    if bank is None:
+        raise JobInTheBagError(f"bullets.toml cannot be read, so whether a bullet uses {skill.name} is not known; fix it first")
+    used = [_short(b) for b in _used(facts, bank)[skill.name]]
     if used:
         more = f", and {len(used) - 3} more" if len(used) > 3 else ""
         raise JobInTheBagError(f"change these first, since they use {skill.name}: {', '.join(used[:3])}{more}")
@@ -186,10 +217,10 @@ def _numbers(home: Path, text: str, facts: model.Facts, value: Any, now: datetim
     scope, items = (_fields(value, ("scope", "items"), "a list of numbers")[k] for k in ("scope", "items"))
     table = tomllib.loads(text).get("numbers", {}).get("allowed", [])
     by_role = isinstance(table, dict)
-    if not isinstance(scope, str) or (scope not in table if by_role else scope != ANY_ROLE):
+    if not isinstance(scope, str) or scope not in (ANY_ROLE, *(table if by_role else ())):
         raise JobInTheBagError(f"facts.toml has no list of allowed numbers for {scope}; add it by hand")
-    old = table[scope] if by_role else table
-    new = items if items == old else fileedit.words("Allowed numbers", items)
+    old = table.get(scope, []) if by_role else table
+    new = _list("Allowed numbers", items, old)
     _refuse([f"{n} has no number in it" for n in new if n not in old and not numbers_in(n)])
     section, key = (("numbers", "allowed"), scope) if by_role else (("numbers",), "allowed")
     for i in reversed(range(len(old))):
@@ -202,9 +233,13 @@ def _numbers(home: Path, text: str, facts: model.Facts, value: Any, now: datetim
 
 
 def _never_index(text: str, name: Any) -> int:
-    for i, item in enumerate(tomllib.loads(text).get("never_claim", {}).get("items", [])):
-        if isinstance(name, str) and name.strip() and name == (item["name"] if isinstance(item, dict) else item):
-            return i
+    if isinstance(name, str) and name.strip():
+        items = tomllib.loads(text).get("never_claim", {}).get("items", [])
+        at = [i for i, x in enumerate(items) if name == (x["name"] if isinstance(x, dict) else x)]
+        if len(at) > 1:
+            raise JobInTheBagError(f"{name} is on your never-claim list twice; remove one in facts.toml by hand")
+        if at:
+            return at[0]
     raise JobInTheBagError(f"{name} is not on your never-claim list" if isinstance(name, str) else "name the entry")
 
 
@@ -214,9 +249,9 @@ def _never_entry(name: str, aliases: list[str]) -> Any:
 
 def _add_never(home: Path, text: str, facts: model.Facts, value: Any, now: datetime) -> tuple[str, str]:
     name = _name(_fields(value, ("name", "aliases"), "a never-claim entry")["name"], "a never-claim entry")
-    aliases = fileedit.words("Other spellings", value["aliases"])
+    aliases = _names("Other spellings", value["aliases"], [])
     taken = [f"{n} is already on your never-claim list, as {item}" for n in [name, *aliases] for item, more in facts.never_claim_terms()
-             if gapwrite.squash_name(n) in {gapwrite.squash_name(x) for x in [item, *more]}]
+             if gapwrite.name_key(n) in {gapwrite.name_key(x) for x in [item, *more]}]
     skills = [f"{p}; delete it there first if it is not true" for p in _clashes([name, *aliases], facts)]
     _refuse(taken + skills)
     return (tomledit.set_entry(text, ("never_claim",), "items", None, _never_entry(name, aliases)),
@@ -227,7 +262,7 @@ def _edit_never(home: Path, text: str, facts: model.Facts, value: Any, now: date
     name = _fields(value, ("name", "aliases"), "a never-claim entry")["name"]
     i = _never_index(text, name)
     old = facts.never_claim_aliases.get(name, [])
-    aliases = old if value["aliases"] == old else fileedit.words("Other spellings", value["aliases"])
+    aliases = _names("Other spellings", value["aliases"], old)
     _refuse([f"{p}; delete it there first if it is not true" for p in _clashes([a for a in aliases if a not in old], facts)])
     if aliases != old:
         text = tomledit.set_entry(text, ("never_claim",), "items", i, _never_entry(name, aliases))
@@ -246,22 +281,32 @@ _CHANGES = {"add_skill": _add_skill, "edit_skill": _edit_skill, "delete_skill": 
 def _broken(home: Path, before: model.Facts, after: model.Facts) -> list[str]:
     """What no longer fits after the change and did before it, one reason for each bullet."""
     bank = _bank(home)
+    out = [] if bank is not None else ["bullets.toml cannot be read, so your bullets were not checked"]
+    bank = bank or []
 
     def found(facts: model.Facts) -> list[tuple[str, str]]:
         """(bullet id or "", problem), the plainest reason for a bullet first."""
-        out = [(b.id, f"{_short(b)}: {p}") for b in bank for p in gapwrite.bullet_list_problems([vars(b)], facts, [])]
+        out = [("", f"resumes that name {s.name} will be stopped, since {item} is on your never-claim list")
+               for s in facts.skills.values() for item, more in facts.never_claim_terms()
+               if any(claim_hit(t, item, more) for t in s.terms)]
+        out += [(b.id, f"{_short(b)}: {p}") for b in bank for p in gapwrite.bullet_list_problems([vars(b)], facts, [])]
         for level, m in validate_profile_data(home, facts):
-            if level != "ok":
-                b = next((b for b in bank if m.startswith((f"bullet {b.id} ", f"bullet {b.id}:"))), None)
-                out.append((b.id, _short(b) + m.removeprefix(f"bullet {b.id}")) if b else ("", m))
+            if level == "ok" or (m.startswith("track ") and not before.skills):   # nothing fitted a track before either
+                continue
+            b = next((b for b in bank if m.startswith((f"bullet {b.id} ", f"bullet {b.id}:"))), None)
+            out.append((b.id, _short(b) + m.removeprefix(f"bullet {b.id}")) if b else ("", m))
         return out
 
-    old, new, told = set(found(before)), [], set()
+    old, told = set(found(before)), set()
     for bullet, m in found(after):
         if (bullet, m) not in old and bullet not in told:
-            new.append(m)
+            out.append(m)
             told |= {bullet} - {""}
-    return new
+    now = _used(after, bank)
+    for name, bullets in _used(before, bank).items():
+        ids = {b.id for b in now.get(name, [])}
+        out += [f"{_short(b)} no longer counts as using {name}, so it is not checked for it" for b in bullets if b.id not in ids]
+    return out
 
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
@@ -274,7 +319,7 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     path = facts_path(home)
     raw = fileedit.read_at(path, base)
     old_text = raw.decode("utf-8")
-    facts = model.facts_from(tomllib.loads(old_text), path)
+    facts = model.load_facts(path)
     [(kind, value)] = changes.items()
     text, message = _CHANGES[kind](home, old_text, facts, value, now)
     if text == old_text:

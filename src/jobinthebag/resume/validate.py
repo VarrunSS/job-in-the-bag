@@ -86,7 +86,7 @@ def validate_profile_data(home: Path, new_facts: model.Facts | None = None) -> l
             for r in s.roles:
                 if r != "*" and r not in roles:
                     out.append(("warn", f"skill {s.name}: role {r!r} is not a work[].name in any track"))
-    if bullets and facts.skills:
+    if bullets:
         matcher = SkillMatcher(facts)
         for b in bullets:
             for sk in matcher.skills_in(b.text):

@@ -175,6 +175,76 @@ class FactsEditTest(unittest.TestCase):
         self.assertNotIn("Kafka", self.facts().never_claim)
         self.assertIn("Kubernetes", self.facts().never_claim)
 
+    def test_the_same_thing_written_another_way_is_refused(self):
+        for changes, pattern in (({"add_never": {"name": "CI CD", "aliases": []}}, "CI/CD"), ({"add_never": {"name": "ci-cd", "aliases": []}}, "CI/CD"),
+                                 ({"add_skill": {**GO, "name": "CI CD"}}, "CI/CD"), ({"add_skill": {**GO, "name": "K\u0430fka"}}, "Kafka")):
+            with self.subTest(changes):
+                self.refused(lambda c=changes: self.save(c), pattern)
+
+    def test_a_skill_that_a_never_claim_entry_would_block_warns(self):
+        for changes in ({"add_never": {"name": "REST API", "aliases": []}}, {"add_skill": {**GO, "name": "Kafka Streams"}},
+                        {"add_skill": {**GO, "name": "Rust", "aliases": ["Apache Kafka"]}}):
+            with self.subTest(changes):
+                self.assertRegex(self.save(changes), "warning: .*never-claim list")
+
+    def test_a_broken_bullet_bank_does_not_switch_the_checks_off(self):
+        bullets = self.home / "bullets.toml"
+        text = bullets.read_text(encoding="utf-8")
+        bullets.write_text(text.replace('id = "ex-2"\n', ""), encoding="utf-8")
+        self.assertFalse(factsedit.current(self.home)["bank_ok"])
+        self.refused(lambda: self.save({"delete_skill": "Terraform"}), "bullets.toml")
+        self.assertRegex(self.edit("Redis", depth="working"), "warning: .*bullets.toml")
+        bullets.unlink()
+        self.assertTrue(factsedit.current(self.home)["bank_ok"])
+        self.save({"delete_skill": "Terraform"})
+
+    def test_removing_a_name_a_bullet_relies_on_warns(self):
+        self.edit("Terraform", aliases=["pricing API"])
+        self.assertRegex(self.edit("Terraform", aliases=[]), "warning: .*Cut the pricing.*no longer.*Terraform")
+
+    def test_an_entry_listed_twice(self):
+        text = self.file.read_text(encoding="utf-8")
+        self.file.write_text(text.replace('  "Kafka",\n', '  "Kafka",\n  { name = "Kafka", aliases = ["KStreams"] },\n'), encoding="utf-8")
+        names = [n["name"] for n in factsedit.current(self.home)["never"]]
+        self.assertEqual(len(names), len(set(names)))
+        for changes in ({"delete_never": "Kafka"}, {"edit_never": {"name": "Kafka", "aliases": ["ksql"]}}):
+            self.refused(lambda c=changes: self.save(c), "twice")
+
+    def test_from_an_empty_file(self):
+        self.file.write_text("", encoding="utf-8")
+        self.assertNotIn("warning", self.save({"add_skill": GO}))
+        self.save({"delete_skill": "Go"})
+        self.assertEqual(self.facts().skills, {})
+        self.assertRegex(self.save({"add_never": {"name": "nightly batch", "aliases": []}}), "warning: .*nightly batch")
+
+    def test_numbers_anywhere_can_join_a_table_by_role(self):
+        self.file.write_text('[numbers.allowed]\nTestco = ["80%"]\n', encoding="utf-8")
+        self.save({"numbers": {"scope": "*", "items": ["3x"]}})
+        self.assertEqual((self.facts().numbers_allowed, self.facts().numbers_by_role), (["3x"], {"Testco": ["80%"]}))
+
+    def test_items_left_alone_stay_as_they_are(self):
+        long = "x" * 120
+        text = self.file.read_text(encoding="utf-8")
+        text = text.replace('allowed = ["40%", "12s to 4s", "3x", "9 years", "80%"]', 'allowed = [\n  " 40% ",  # pricing\n  "80K", "80k",\n]')
+        self.file.write_text(text.replace('aliases = ["RESTful APIs"]', f'aliases = ["{long}"]'), encoding="utf-8")
+        self.save({"numbers": {"scope": "*", "items": [" 40% ", "80K", "80k", "5s"]}})
+        self.assertEqual(self.facts().numbers_allowed, [" 40% ", "80K", "80k", "5s"])
+        self.assertIn('" 40% ",  # pricing', self.file.read_text(encoding="utf-8"))
+        self.edit("REST APIs", aliases=[long, "RESTful"])
+        self.assertEqual(self.facts().skills["REST APIs"].aliases, [long, "RESTful"])
+
+    def test_a_bullet_over_two_lines_is_named_on_one(self):
+        bullets = self.home / "bullets.toml"
+        text = bullets.read_text(encoding="utf-8")
+        i = text.index("Cut the pricing")
+        j = text.index('"', i)
+        bullets.write_text(text[:i - 1] + '"""Cut the\n' + text[i + 8:j] + '"""' + text[j + 1:], encoding="utf-8")
+        self.refused(lambda: self.save({"delete_skill": "Redis"}), "Cut the pricing")
+
+    def test_names_need_a_letter_or_digit(self):
+        self.refused(lambda: self.edit("Terraform", aliases=["."]), "letter")
+        self.refused(lambda: self.save({"add_never": {"name": "x1", "aliases": ["--"]}}), "letter")
+
     def test_bad_requests_refused(self):
         for changes in ({}, [], {"add_skill": GO, "delete_skill": "C#"}, {"drop": 1}, {"add_skill": None}, {"delete_skill": None},
                         {"delete_skill": ["C#"]}, {"numbers": []}, {"numbers": {"scope": [], "items": []}}):

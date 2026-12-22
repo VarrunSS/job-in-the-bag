@@ -15,7 +15,7 @@ from typing import Any
 from jobinthebag.config import bullets_path, facts_path, load_profile, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import model
-from jobinthebag.resume.tracer import source_text_problems
+from jobinthebag.resume.tracer import source_text_problems, squash
 from jobinthebag.resume.validate import validate_profile_data
 from jobinthebag.tomledit import quote, quote_list
 
@@ -27,6 +27,11 @@ _ANY_HEADER = re.compile(r"^\s*\[")
 
 def squash_name(text: str) -> str:
     return re.sub(r"[\s._\-]+", "", str(text).lower())
+
+
+def name_key(name: str) -> str:
+    """One key for every way to write a name, read as the tracer reads it: CI/CD, ci-cd and "CI CD" are one."""
+    return squash(name) or squash_name(name)
 
 
 def _texts(v: Any) -> bool:
@@ -45,9 +50,9 @@ def track_roles(home: Path) -> dict[str, list[str]]:
 
 
 def find_skill(facts: model.Facts, name: str) -> model.Skill | None:
-    want = squash_name(name)
+    want = name_key(name)
     for sk in facts.skills.values():
-        if want in {squash_name(sk.name), *(squash_name(a) for a in sk.aliases)}:
+        if want in {name_key(t) for t in sk.terms}:
             return sk
     return None
 
@@ -150,7 +155,7 @@ def _check_skill(skill: Any, facts: model.Facts, roles_ok: set[str]) -> list[str
                 other = find_skill(facts, a)
                 if other is not None:
                     out.append(f"alias {a!r} is already {other.name} in facts.toml")
-        elif [a for a in aliases if squash_name(a) not in {squash_name(x) for x in [existing.name, *existing.aliases]}]:
+        elif [a for a in aliases if name_key(a) not in {name_key(x) for x in existing.terms}]:
             out.append(f"{existing.name} is already in facts.toml; add new aliases to it by hand")
     out += never_claim_clashes([n for n in [name, *(aliases if _texts(aliases) else [])] if isinstance(n, str)],
                                 facts)
@@ -161,8 +166,8 @@ def never_claim_clashes(names: list[str], facts: model.Facts) -> list[str]:
     """A skill name or alias that is on the never-claim list: saving it would make a skill the checks then block."""
     out = []
     for item, aliases in facts.never_claim_terms():
-        spellings = {squash_name(x) for x in [item, *aliases]}
-        if any(squash_name(n) in spellings for n in names if n.strip()):
+        spellings = {name_key(x) for x in [item, *aliases]}
+        if any(name_key(n) in spellings for n in names if n.strip()):
             out.append(f"{item} is on the never-claim list in facts.toml; if that is no longer true, "
                        "delete it there first")
     return out

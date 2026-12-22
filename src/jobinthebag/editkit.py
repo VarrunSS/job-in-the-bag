@@ -59,7 +59,7 @@ function button(text,act,cls,label){
 function short(t){return t.length>60?t.slice(0,60)+'...':t;}
 function tag(text,cls){return h('span',{class:'tag'+(cls?' '+cls:''),text:text});}
 function dirty(){send({type:'dirty',value:!!editor&&editor.changed()});}
-function focusOn(attr,id){var n=document.querySelector('['+attr+'="'+CSS.escape(id)+'"]');if(n)n.focus();}
+function focusOn(attr,id){var n=document.querySelector('['+attr+'="'+CSS.escape(id)+'"]');(n||document.getElementById('search')).focus();}
 function field(label,id,kids,hint){
   return h('div',{class:'field'},[h('label',{for:id,text:label})].concat(kids,[hint?h('p',{class:'hint',text:hint}):null]));}
 
