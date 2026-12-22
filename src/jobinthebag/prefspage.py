@@ -11,7 +11,7 @@ from jobinthebag.dashboard import esc
 from jobinthebag.profileedit import FIELDS, MAX_ITEM_LENGTH
 
 _HINTS = {
-    "locations": "Empty means anywhere.",
+    "locations": "Empty means anywhere, so remote is then always fine.",
     "remote_countries": "Empty means any country.",
     "salary_floor": "Per year. 0 means no minimum.",
     "include_titles": "A title with one of these and one of your stack words comes first.",
@@ -23,7 +23,7 @@ _HINTS = {
     "max_age_hours": "Older jobs that are still waiting are dropped.",
 }
 _CARDS = (
-    ("Where and what", ("locations", "remote_ok", "contracts_ok", "salary_floor", "currency")),
+    ("Where and what", ("locations", "remote_ok", "salary_floor", "currency")),
     ("Titles and companies", ("include_titles", "exclude_titles", "blocked_companies", "shortlist", "tailor")),
 )
 _MORE = ("stack_words", "exclude_languages", "remote_countries", "max_age_hours", "tailor_per_run")

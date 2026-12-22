@@ -1,6 +1,7 @@
 """Changing single values in a TOML file's text: comments, layout and every other value stay."""
 import tomllib
 import unittest
+from unittest import mock
 
 from jobinthebag import tomledit
 from jobinthebag.errors import JobInTheBagError
@@ -63,6 +64,27 @@ class SetValuesTest(unittest.TestCase):
         text = '[search]\ntitle_guidance = """\nsalary_floor = 1\n[limits]\n"""\nsalary_floor = 0\n'
         out = self.one(FLOOR, 9, text)
         self.assertIn("salary_floor = 1\n[limits]", out)
+
+    def test_comment_after_a_string_that_ends_in_a_quote(self):
+        for q in ('"', "'"):
+            for extra in (1, 2):
+                text = f"[search]\nlocations = [{q * 3}a{q * (3 + extra)}]   # keep me\n"
+                with self.subTest(text):
+                    self.assertIn("# keep me", self.one(LOC, ["York"], text))
+
+    def test_a_lost_comment_is_refused(self):
+        def wrong(lines, section, key, value, cr):
+            lines[:] = TEXT.replace("floor = 0      # yearly", "floor = 1").split("\n")
+
+        with mock.patch.object(tomledit, "_set_one", wrong), self.assertRaisesRegex(JobInTheBagError, "edit it by hand"):
+            tomledit.set_values(TEXT, {FLOOR: 1})
+
+    def test_a_result_that_changes_anything_else_is_refused(self):
+        def wrong(lines, section, key, value, cr):
+            lines[:] = TEXT.replace('"Leeds"', '"Hull"').replace("floor = 0", "floor = 1").split("\n")
+
+        with mock.patch.object(tomledit, "_set_one", wrong), self.assertRaisesRegex(JobInTheBagError, "edit it by hand"):
+            tomledit.set_values(TEXT, {FLOOR: 1})
 
     def test_missing_key_goes_at_the_end_of_its_section(self):
         out = self.one(("search", "remote_ok"), False).splitlines()

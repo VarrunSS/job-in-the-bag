@@ -1,7 +1,8 @@
 """Change single values in the text of a TOML file, keeping the user's comments and layout.
 
 The standard library reads TOML but does not write it. This edits only the lines of the values asked for,
-then reads the result back and refuses it unless it is the old data plus exactly those changes."""
+then reads the result back and refuses it unless it is the old data plus exactly those changes, with every
+comment still there."""
 from __future__ import annotations
 
 import copy
@@ -78,7 +79,7 @@ def _items(lines: list[str]) -> Iterator[_Item]:
 
 
 def _comments(text: str) -> list[str]:
-    """The comments in a `key = value` text, in order. A # inside a string is not a comment."""
+    """The comments in TOML text, in order. A # inside a string is not a comment."""
     out, i, closing = [], 0, ""
     while i < len(text):
         if closing:
@@ -86,6 +87,8 @@ def _comments(text: str) -> list[str]:
                 i += 2
             elif text.startswith(closing, i):
                 i += len(closing)
+                if len(closing) == 3:   # up to two more quotes here still belong to the string
+                    i += next(n for n in (2, 1, 0) if text.startswith(closing[0] * n, i))
                 closing = ""
             else:
                 i += 1
@@ -147,7 +150,7 @@ def set_values(text: str, changes: dict[Key, Any]) -> str:
                 raise JobInTheBagError(f"{section} is not a table; edit it by hand")
             want[section][key] = value
         out = "\n".join(lines)
-        ok = tomllib.loads(out) == want
+        ok = tomllib.loads(out) == want and sorted(_comments(out)) == sorted(_comments(text))
     except tomllib.TOMLDecodeError:
         ok = False
     if not ok:

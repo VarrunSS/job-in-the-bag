@@ -1,9 +1,12 @@
 """Read, save and undo the search preferences in profile.toml, for the dashboard app.
 
-A save is worked out and checked in memory first, so a refusal leaves the file as it was. The file before
-the last save is kept in <home>/backups, and undo puts it back unless the file has changed again since."""
+A save is worked out and checked in memory first, so a refusal leaves the file as it was. Before the file is
+replaced, its old text goes to <home>/backups/profile-<hash of the new text>.toml. Undo is there while the
+profile still has that hash, so it can never undo a later change, and a crash at any point leaves a whole file."""
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import math
 import os
@@ -23,7 +26,6 @@ FIELDS: dict[str, tuple[str, str, str]] = {
     "locations": ("search", "locations", "Locations"),
     "remote_ok": ("search", "remote_ok", "Remote is fine"),
     "remote_countries": ("search", "remote_countries", "Countries for remote jobs"),
-    "contracts_ok": ("search", "contracts_ok", "Contracts are fine"),
     "salary_floor": ("search", "salary_floor", "Minimum salary"),
     "currency": ("search", "currency", "Currency"),
     "include_titles": ("search", "include_titles", "Titles that rank first"),
@@ -36,7 +38,8 @@ FIELDS: dict[str, tuple[str, str, str]] = {
     "tailor": ("thresholds", "tailor", "Tailor at"),
     "tailor_per_run": ("limits", "tailor_per_run", "Resumes tailored per run"),
 }
-MAX_ITEMS, MAX_ITEM_LENGTH = 200, 100
+CHANGED = "your profile file changed after this page loaded. Refresh, then make your changes again"
+MAX_ITEMS, MAX_ITEM_LENGTH, MAX_NUMBER = 200, 100, 1_000_000_000
 
 
 def _value(profile: Profile, name: str) -> Any:
@@ -67,6 +70,8 @@ def _clean(name: str, value: Any) -> Any:
         if not (len(code) == 3 and code.isascii() and code.isalpha()):
             raise JobInTheBagError("Currency must be a three-letter code, such as GBP")
         return code
+    if isinstance(value, (int, float)) and value > MAX_NUMBER and value != math.inf:
+        raise JobInTheBagError(f"{label} is too large")
     if isinstance(value, float):
         if not math.isfinite(value):
             raise JobInTheBagError(f"{label} must be a number")
@@ -91,43 +96,57 @@ def _check_no_open_step(home: Path, profile: Profile, now: datetime) -> None:
         raise JobInTheBagError("a scout run is scoring or tailoring now; try again when it has finished")
 
 
-def _backup(home: Path) -> tuple[Path, Path]:
-    folder = Path(home) / "backups"
-    return folder / "profile.toml", folder / "profile.json"
+def _hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _read(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as e:
+        raise JobInTheBagError(f"cannot read {path}: {e.strerror or e}") from e
+
+
+def _backup(home: Path, after: str) -> Path:
+    """Where the text that was replaced by the text with hash `after` is kept."""
+    return home / "backups" / f"profile-{after[:16]}.toml"
+
+
+def _drop_backups(home: Path, keep: Path | None = None) -> None:
+    """Best effort: an old backup that stays behind is harmless, since it only fits its own hash."""
+    for path in (home / "backups").glob("profile-*.toml"):
+        if path != keep:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def _write(path: Path, data: bytes) -> None:
     """Replace a file in one step, so it is never half written."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}-", suffix=".tmp", dir=path.parent)
+    tmp = None
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}-", suffix=".tmp", dir=path.parent)
         with os.fdopen(fd, "wb") as f:
             f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException as e:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        if tmp:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         if isinstance(e, OSError):
             raise JobInTheBagError(f"cannot write {path}: {e.strerror or e}") from e
         raise
 
 
-def _can_undo(home: Path) -> bool:
-    saved, note = _backup(home)
-    try:
-        after = json.loads(note.read_text(encoding="utf-8"))["after"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
-    return saved.is_file() and after == workflow._sha(profile_path(home))
-
-
 def current(home: Path) -> dict[str, Any]:
     """The preferences as they are now, and `base`: the file's hash, which a save sends back."""
+    home = Path(home)
     base = workflow._sha(profile_path(home))   # before reading, so a change in between is caught at the save
     profile = load_profile(home)
-    return {"base": base, "values": {name: _value(profile, name) for name in FIELDS}, "can_undo": _can_undo(home)}
+    return {"base": base, "values": {name: _value(profile, name) for name in FIELDS},
+            "can_undo": _backup(home, base).is_file()}
 
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
@@ -141,14 +160,14 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     profile = load_profile(home)
     _check_no_open_step(home, profile, now)
     path = profile_path(home)
-    if base != workflow._sha(path):
-        raise JobInTheBagError("your profile file changed after this page loaded. Refresh, then make your changes again")
+    raw = _read(path)
+    if base != _hash(raw):
+        raise JobInTheBagError(CHANGED)
     clean = {name: _clean(name, value) for name, value in changes.items()}
     clean = {name: value for name, value in clean.items()
              if value != _value(profile, name) or isinstance(value, bool) != isinstance(_value(profile, name), bool)}
     if not clean:
         return "no changes to save"
-    raw = path.read_bytes()
     text = tomledit.set_values(raw.decode("utf-8"), {FIELDS[n][:2]: v for n, v in clean.items()})
     try:
         parse_profile(tomllib.loads(text))
@@ -158,24 +177,26 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
             message = message.replace(f"{section}.{key} ", f"{label} ")
         raise JobInTheBagError(message) from e
     data = text.encode("utf-8")
-    saved, note = _backup(home)
-    note.unlink(missing_ok=True)   # until the new note is written there is nothing to undo
-    _write(saved, raw)
+    backup = _backup(home, _hash(data))
+    _write(backup, raw)
+    if _read(path) != raw:
+        raise JobInTheBagError(CHANGED)
     _write(path, data)
-    _write(note, json.dumps({"after": workflow._sha(path)}).encode("utf-8"))
+    _drop_backups(home, keep=backup)
     return "saved: " + ", ".join(FIELDS[n][2] for n in clean)
 
 
 def undo(home: Path, now: datetime) -> str:
     """Put back the profile as it was before the last save."""
     home = Path(home)
-    saved, note = _backup(home)
-    if not (saved.is_file() and note.is_file()):
+    path = profile_path(home)
+    backup = _backup(home, _hash(_read(path)))
+    if not backup.is_file():
+        if any((home / "backups").glob("profile-*.toml")):
+            raise JobInTheBagError("your profile file changed after that save, so undo would lose the later change")
         raise JobInTheBagError("there is nothing to undo")
-    if not _can_undo(home):
-        raise JobInTheBagError("your profile file changed after that save, so undo would lose the later change")
     _check_no_open_step(home, load_profile(home), now)
-    _write(profile_path(home), saved.read_bytes())
-    note.unlink(missing_ok=True)
-    saved.unlink(missing_ok=True)
+    _write(path, _read(backup))
+    with contextlib.suppress(OSError):
+        backup.unlink()
     return "undone: your preferences are as they were before the last save"

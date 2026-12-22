@@ -1,5 +1,4 @@
 """Saving preferences into profile.toml: checked first, backed up, and undone in one step."""
-import json
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -127,36 +126,75 @@ class ProfileEditTest(unittest.TestCase):
         with self.assertRaisesRegex(JobInTheBagError, "scout run"):
             profileedit.undo(self.home, NOW)
 
-    def test_a_damaged_backup_note_means_no_undo(self):
-        self.save({"tailor": 80})
-        (self.home / "backups" / "profile.json").write_text("{", encoding="utf-8")
-        self.assertFalse(profileedit.current(self.home)["can_undo"])
-
     def test_same_values_save_nothing(self):
         before = self.file.read_bytes()
         self.assertIn("no changes", self.save({"tailor": 70}))
         self.assertEqual(self.file.read_bytes(), before)
         self.assertFalse((self.home / "backups").exists())
 
-    def test_a_failed_write_leaves_the_file_and_no_temp_files(self):
-        before = self.file.read_bytes()
+    def failing_replace(self, target):
         real = profileedit.os.replace
 
         def replace(src, dst):
-            if Path(dst) == self.file:
+            if target(Path(dst)):
                 raise PermissionError(13, "in use")
             return real(src, dst)
+        return mock.patch.object(profileedit.os, "replace", replace)
 
-        with mock.patch.object(profileedit.os, "replace", replace), self.assertRaises(JobInTheBagError):
-            self.save({"tailor": 80})
+    def test_a_failed_profile_write_leaves_the_file_and_the_earlier_undo(self):
+        first = self.file.read_bytes()
+        self.save({"tailor": 80})
+        before = self.file.read_bytes()
+        with self.failing_replace(lambda p: p == self.file):
+            self.refused({"tailor": 90})
         self.assertEqual(self.file.read_bytes(), before)
         self.assertEqual(list(self.home.glob("**/*.tmp")), [])
-        self.assertFalse(profileedit.current(self.home)["can_undo"])
+        profileedit.undo(self.home, NOW)
+        self.assertEqual(self.file.read_bytes(), first)
 
-    def test_note_is_json_with_the_saved_hash(self):
-        self.save({"tailor": 80})
-        note = json.loads((self.home / "backups" / "profile.json").read_text(encoding="utf-8"))
-        self.assertEqual(note, {"after": profileedit.current(self.home)["base"]})
+    def test_a_failed_backup_means_nothing_is_saved(self):
+        with self.failing_replace(lambda p: p.parent.name == "backups"):
+            self.refused({"tailor": 80})
+        (self.home / "backups").rmdir()
+        (self.home / "backups").write_text("in the way", encoding="utf-8")
+        self.refused({"tailor": 80})
+
+    def test_clean_up_that_fails_does_not_fail_the_save_or_the_undo(self):
+        first = self.file.read_bytes()
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError(32, "in use")):
+            self.save({"tailor": 80})
+            middle = self.file.read_bytes()
+            self.save({"tailor": 90})
+            profileedit.undo(self.home, NOW)
+            self.assertEqual(self.file.read_bytes(), middle)
+            profileedit.undo(self.home, NOW)   # the older backup is still there, and still the right one
+        self.assertEqual(self.file.read_bytes(), first)
+
+    def test_only_the_latest_backup_is_kept(self):
+        for score in (80, 81, 82):
+            self.save({"tailor": score})
+        self.assertEqual(len(list((self.home / "backups").iterdir())), 1)
+
+    def test_a_hand_edit_during_the_save_is_kept(self):
+        real = profileedit.tomledit.set_values
+
+        def slow(text, changes):
+            self.file.write_bytes(self.file.read_bytes() + b"# by hand\n")
+            return real(text, changes)
+
+        base = profileedit.current(self.home)["base"]
+        with mock.patch.object(profileedit.tomledit, "set_values", slow), \
+                self.assertRaisesRegex(JobInTheBagError, "Refresh"):
+            profileedit.save(self.home, base, {"tailor": 80}, NOW)
+        self.assertTrue(self.file.read_bytes().endswith(b"# by hand\n"))
+
+    def test_huge_numbers_refused(self):
+        for changes in ({"max_age_hours": 10**12}, {"tailor_per_run": 10**30}, {"salary_floor": 10**400}):
+            with self.subTest(changes=list(changes)):
+                self.refused(changes, "too large")
+
+    def test_a_setting_nothing_reads_is_not_offered(self):
+        self.assertNotIn("contracts_ok", profileedit.FIELDS)
 
 
 if __name__ == "__main__":
