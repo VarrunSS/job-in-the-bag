@@ -1,5 +1,7 @@
-"""The desktop app's page: what it lets the framed page ask for. Its behaviour is tried in a browser."""
+"""The desktop app's page: what it lets the framed page ask for. app_page.mjs runs its script."""
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -23,6 +25,12 @@ class AppPageTest(unittest.TestCase):
         code = re.sub(r"^\s*//.*$", "", PAGE, flags=re.M)
         self.assertNotRegex(code, r"shell:\s*true\s*[,}]")
         self.assertNotIn("accept-data-change", PAGE)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_behaviour(self):
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("app_page.mjs"))],
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_no_en_or_em_dashes(self):
         self.assertIsNone(re.search("[\u2013\u2014]", PAGE))

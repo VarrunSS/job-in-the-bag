@@ -82,7 +82,7 @@ const VIEWS = ["jobs", "preferences"];
 const SAVES = ["preferences"];   // what the framed page may ask to save or undo
 const STORE = "jobinthebag-app";
 
-let desktop = null, plat = "", outDir = "", busy = false, pending = null, scrollY = 0, view = "jobs", dirty = false;
+let desktop = null, plat = "", outDir = "", busy = false, pending = null, scrollY = 0, view = "jobs", shown = "", dirty = false;
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch {}
 const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} };
@@ -139,16 +139,27 @@ function showDetails(r) {
   $("output").hidden = false;
 }
 
-async function load(note) {
-  if (!saved.py || !saved.dir) { showSettings(); return; }
+// One step at a time. The framed page cannot be typed in meanwhile, since a reload would lose it.
+async function step(act) {
+  if (busy) { say("Wait for the current step to finish."); return; }
+  busy = true; $("frame").inert = true;
+  try { await act(); } finally { busy = false; $("frame").inert = false; }
+}
+
+// Load the open tab. False when it could not; `done` is what had just finished, so the message can say so.
+async function load(note, done) {
+  closeAsk();
+  if (!saved.py || !saved.dir) { showSettings(); return false; }
   say(note || "Loading your dashboard...");
   const r = await engine(["dashboard", "--app", ...(view === "jobs" ? [] : ["--view", view])]);
   let payload = null;
   try { payload = JSON.parse(r.out); } catch {}
-  if (r.code !== 0 || !payload || payload.version !== 1 || typeof payload.html !== "string") {
-    say("Could not load the dashboard. " + reason(r) + " Check Settings, or see the details below.", "bad");
+  if (r.code !== 0 || !payload || payload.version !== 1 || (payload.view || "jobs") !== view || typeof payload.html !== "string") {
+    const what = done ? done + ", but the page could not reload. " : "Could not load this page. ";
+    say(what + reason(r).replace(/\.?$/, ".") + " Choose Refresh to try again, check Settings, or see the details below.", "bad");
     showDetails(r);
-    return;
+    if (done || shown !== view) { $("frame").hidden = true; shown = ""; dirty = false; }   // out of date, or another tab's
+    return false;
   }
   outDir = String(payload.out_dir || "");
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
@@ -156,8 +167,9 @@ async function load(note) {
   const scroll = view === "jobs" && scrollY > 0 ? ` data-scroll="${scrollY}"` : "";
   $("frame").srcdoc = payload.html.replace('<html lang="en">', `<html lang="en"${theme}${hash}${scroll}>`);
   $("frame").hidden = false;
-  dirty = false;
+  shown = view; dirty = false;
   if (!note) say("");
+  return true;
 }
 
 function showTab() {
@@ -167,41 +179,36 @@ function showTab() {
 }
 
 // Ask in the page before going on. `act` runs only on a yes.
-function ask(text, yes, no, act) {
+function ask(text, yes, no, act, focusYes) {
   pending = act;
   $("confirmtext").textContent = text; $("confirmyes").textContent = yes; $("confirmno").textContent = no;
-  $("confirm").hidden = false; $("confirmno").focus();
+  $("confirm").hidden = false; $(focusYes ? "confirmyes" : "confirmno").focus();
 }
+function closeAsk() { pending = null; $("confirm").hidden = true; }   // an old question must not act on a newer page
 function leaving(act) {   // unsaved edits live only in the framed page, so loading anything else loses them
   if (dirty) ask("You have unsaved changes on this tab. Discard them?", "Discard changes", "Keep editing", act); else act();
 }
-async function reload() {
-  if (busy) { say("Wait for the current step to finish."); return; }
-  busy = true;
-  try { await load(); } finally { busy = false; }
-}
+const reload = () => step(() => load());
 function openTab(name) {
-  if (!VIEWS.includes(name) || name === view) return;
+  if (!VIEWS.includes(name) || name === shown) return;
   if (busy) { say("Wait for the current step to finish."); return; }
   $("output").hidden = true;
   view = name; showTab(); reload();
 }
 
 // Save or undo what a tab edits. A refusal goes back to the framed page, which still holds what was typed.
-async function saveIt(args, isSave) {
-  busy = true;
-  try {
-    say(isSave ? "Saving..." : "Undoing...");
-    const r = await engine(args);
-    if (r.code !== 0) {
-      if (isSave) { answer(reason(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
-      return;
-    }
-    const line = lines(r.out)[0] || "Done";
-    await load(line);
-    if (!$("msg").classList.contains("bad")) say(line.replace(/^./, c => c.toUpperCase()), "ok");
-  } finally { busy = false; }
-}
+const saveIt = (args, isSave) => step(async () => {
+  closeAsk();
+  say(isSave ? "Saving..." : "Undoing...");
+  const r = await engine(args);
+  if (r.code !== 0) {
+    if (isSave) { answer(reason(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
+    return;
+  }
+  const line = (lines(r.out)[0] || "Done").replace(/^./, c => c.toUpperCase());
+  const warning = lines(r.out).find(s => s.startsWith("warning:"));
+  if (await load(line, line)) say(line + (warning ? ` (${warning})` : ""), warning ? "" : "ok");
+});
 function answer(error) { $("frame").contentWindow?.postMessage({ jitb: 1, type: "saved", ok: false, error }, "*"); }
 function save(m) {
   const d = m.data;
@@ -223,10 +230,7 @@ function showSettings() {
   $("dir").focus();
 }
 
-async function runCommand(args, label) {
-  busy = true;
-  try { await runIt(args, label); } finally { busy = false; }
-}
+const runCommand = (args, label) => step(() => runIt(args, label));
 
 async function runIt(args, label) {
   const verb = { mark: "Marking", remove: "Removing", unremove: "Bringing back", restore: "Restoring", export: "Exporting", check: "Checking" }[args[0]];
@@ -242,7 +246,7 @@ async function runIt(args, label) {
     return;
   }
   if (args[0] === "check") showDetails(r);
-  await load(line);
+  if (!(await load(line, line))) return;
   if (warning) say(`${line} (${warning})`); else say(line, "ok");
 }
 
@@ -304,7 +308,7 @@ window.addEventListener("message", e => {
   if (m.type === "save") { save(m); return; }
   if (m.type === "undo") {
     if (!SAVES.includes(m.what) || m.what !== view) return;
-    leaving(() => { if (busy) say("Wait for the current step to finish."); else saveIt(["profile", "undo"], false); });
+    leaving(() => saveIt(["profile", "undo"], false));
     return;
   }
   if (m.type === "open") { openPath(m.path); return; }
@@ -314,24 +318,23 @@ window.addEventListener("message", e => {
   if (!validRun(m.args)) { say("The app does not run that.", "bad"); return; }
   const label = typeof m.label === "string" ? m.label.slice(0, 120) : "";
   if (m.args[0] === "remove") {
-    ask(`Remove ${label || m.args[1]}? It stays in your data, and Undo brings it back.`, "Remove", "Cancel", () => {
-      if (busy) say("Wait for the current step to finish, then remove it again."); else runCommand(m.args, "");
-    });
+    ask(`Remove ${label || m.args[1]}? It stays in your data, and Undo brings it back.`, "Remove", "Cancel",
+      () => runCommand(m.args, ""), true);
     return;
   }
   runCommand(m.args, label);
 });
 
 $("confirmyes").onclick = () => {
-  const act = pending; pending = null; $("confirm").hidden = true;
+  const act = pending; closeAsk();
   if (act) act();
 };
-$("confirmno").onclick = () => { pending = null; $("confirm").hidden = true; };
+$("confirmno").onclick = closeAsk;
 $("outclose").onclick = () => { $("output").hidden = true; };
 $("refresh").onclick = () => leaving(reload);
 $("tabs").onclick = e => {
   const name = e.target.closest("button")?.dataset.view;
-  if (name && name !== view) leaving(() => openTab(name));
+  if (name && name !== shown) leaving(() => openTab(name));
 };
 $("setbtn").onclick = () => leaving(showSettings);
 $("setcancel").onclick = () => { $("settings").hidden = true; };
@@ -343,9 +346,11 @@ $("settings").addEventListener("submit", async ev => {
   if (!(await desktop.fs.exists(dir + sep + "scripts" + sep + "jobinthebag.py").catch(() => false))) {
     say("No scripts/jobinthebag.py in that folder.", "bad"); return;
   }
-  saved.py = py; saved.dir = dir; keep();
-  $("settings").hidden = true;
-  reload();
+  leaving(() => {
+    saved.py = py; saved.dir = dir; keep();
+    $("settings").hidden = true;
+    reload();
+  });
 });
 
 async function start() {
@@ -382,12 +387,12 @@ async function start() {
     b.onclick = async () => {
       if (perm === "denied") { await desktop.permissions.manage().catch(() => {}); }
       const st = await desktop.permissions.request(["full-access"]).catch(() => ({}));
-      if (st["full-access"] === "granted") { b.remove(); load(); } else say("Full access was not allowed.", "bad");
+      if (st["full-access"] === "granted") { b.remove(); reload(); } else say("Full access was not allowed.", "bad");
     };
     $("refresh").before(b);
     return;
   }
-  load();
+  reload();
 }
 start();
 }

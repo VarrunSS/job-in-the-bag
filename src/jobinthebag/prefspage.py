@@ -74,11 +74,13 @@ function send(m){m.jitb=1;try{parent.postMessage(m,'*');}catch(e){}}
 function same(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function label(name){return document.querySelector('label[for="f-'+name+'"]').textContent;}
 function changed(){return Object.keys(saved).filter(function(n){return !same(now[n],saved[n]);});}
+function lists(){return Object.keys(saved).filter(function(n){return Array.isArray(saved[n]);});}
 function show(){
-  var n=changed().length;
+  var n=changed().length+lists().filter(function(l){return el(l).value.trim();}).length;   /* typed, not added yet */
   bar.hidden=!n;msg.className='';msg.textContent=n===1?'1 unsaved change':n+' unsaved changes';
   send({type:'dirty',value:n>0});
 }
+function focus(name){var d=el(name).closest('details');if(d)d.open=true;el(name).focus();}
 function refuse(text){bar.hidden=false;msg.className='bad';msg.textContent='Not saved: '+text;}
 function chips(name){
   var box=document.getElementById('c-'+name);box.textContent='';
@@ -91,8 +93,8 @@ function chips(name){
 }
 function add(name){
   var input=el(name),word=input.value.trim();input.value='';
-  if(!word||now[name].some(function(w){return w.toLowerCase()===word.toLowerCase();}))return;
-  now[name].push(word);chips(name);show();
+  if(word&&!now[name].some(function(w){return w.toLowerCase()===word.toLowerCase();})){now[name].push(word);chips(name);}
+  show();
 }
 function fill(){
   Object.keys(saved).forEach(function(name){
@@ -107,6 +109,7 @@ Object.keys(saved).forEach(function(name){
   var v=saved[name],input=el(name);
   if(Array.isArray(v)){
     input.addEventListener('keydown',function(e){if(e.key==='Enter'&&input.value.trim()){e.preventDefault();add(name);}});
+    input.addEventListener('input',show);
     input.addEventListener('change',function(){add(name);});
     document.getElementById('a-'+name).onclick=function(){add(name);input.focus();};
   }else if(typeof v==='boolean')input.addEventListener('change',function(){now[name]=input.checked;show();});
@@ -117,9 +120,10 @@ function busy(on){saving=on;form.inert=on;}
 /* Not a form submit: the app's frame is sandboxed without allow-forms, so a submit never happens there. */
 function save(){
   if(saving)return;
+  lists().forEach(add);
   var names=changed(),changes={},empty=names.filter(function(n){return now[n]===null;})[0];
   if(!names.length)return;
-  if(empty){refuse(label(empty)+' needs a number.');el(empty).focus();return;}
+  if(empty){refuse(label(empty)+' needs a number.');focus(empty);return;}
   names.forEach(function(n){changes[n]=now[n];});
   busy(true);msg.className='';msg.textContent='Saving...';
   send({type:'save',what:'preferences',data:{base:state.base,changes:changes}});
@@ -134,7 +138,7 @@ if(undo)undo.onclick=function(){send({type:'undo',what:'preferences'});};
 window.addEventListener('message',function(e){
   if(e.source!==parent||!e.data||e.data.jitb!==1||e.data.type!=='saved')return;
   busy(false);
-  if(e.data.ok===false)refuse(String(e.data.error||'something went wrong.'));
+  if(e.data.ok===false){refuse(String(e.data.error||'something went wrong.'));document.getElementById('save').focus();}
 });
 fill();
 })();
