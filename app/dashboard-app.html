@@ -50,7 +50,7 @@ pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px
 </div>
 <div id="bar" hidden>
   <strong>JobInTheBag</strong>
-  <nav id="tabs" aria-label="Sections"><button type="button" data-view="jobs" aria-current="page">Jobs</button><button type="button" data-view="preferences">Preferences</button></nav>
+  <nav id="tabs" aria-label="Sections"><button type="button" data-view="jobs" aria-current="page">Jobs</button><button type="button" data-view="preferences">Preferences</button><button type="button" data-view="bullets">Bullets</button></nav>
   <button type="button" id="refresh">Refresh</button>
   <button type="button" id="setbtn">Settings</button>
   <div id="msg" role="status" aria-live="polite"></div>
@@ -78,11 +78,13 @@ const $ = id => document.getElementById(id);
 const KEY = /^[A-Za-z0-9][A-Za-z0-9:._@+=-]*$/;   // as the engine: never a leading dash
 const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"];
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
-const VIEWS = ["jobs", "preferences"];
-const SAVES = ["preferences"];   // what the framed page may ask to save or undo
+const VIEWS = ["jobs", "preferences", "bullets"];
+const SAVES = { preferences: "profile", bullets: "bullets" };   // what a tab may save or undo, and the command for it
+const HASH = /^[A-Za-z0-9=&%._+-]{0,300}$/;
 const STORE = "jobinthebag-app";
 
-let desktop = null, plat = "", outDir = "", busy = false, pending = null, scrollY = 0, view = "jobs", shown = "", dirty = false;
+let desktop = null, plat = "", outDir = "", busy = false, pending = null, view = "jobs", shown = "", dirty = false;
+const places = {};   // tab -> { y, hash }: where the user was in it. Only the Jobs filters are kept after closing
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch {}
 const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} };
@@ -163,8 +165,9 @@ async function load(note, done) {
   }
   outDir = String(payload.out_dir || "");
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
-  const hash = view === "jobs" && /^[A-Za-z0-9=&%._+-]{0,300}$/.test(saved.hash || "") && saved.hash ? ` data-hash="${saved.hash}"` : "";
-  const scroll = view === "jobs" && scrollY > 0 ? ` data-scroll="${scrollY}"` : "";
+  const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.hash) || "";
+  const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
+  const scroll = at.y > 0 ? ` data-scroll="${at.y}"` : "";
   $("frame").srcdoc = payload.html.replace('<html lang="en">', `<html lang="en"${theme}${hash}${scroll}>`);
   $("frame").hidden = false;
   shown = view; dirty = false;
@@ -210,16 +213,17 @@ const saveIt = (args, isSave) => step(async () => {
   if (await load(line, line)) say(line + (warning ? ` (${warning})` : ""), warning ? "" : "ok");
 });
 function answer(error) { $("frame").contentWindow?.postMessage({ jitb: 1, type: "saved", ok: false, error }, "*"); }
+const canSave = what => what === view && Object.hasOwn(SAVES, view);
 function save(m) {
   const d = m.data;
-  if (!SAVES.includes(m.what) || m.what !== view) { answer("The app does not save that."); return; }
+  if (!canSave(m.what)) { answer("The app does not save that."); return; }
   if (!d || typeof d.base !== "string" || !d.changes || typeof d.changes !== "object" || Array.isArray(d.changes)) {
     answer("The app could not read the changes."); return;
   }
   const text = JSON.stringify({ base: d.base, changes: d.changes });
-  if (text.length > 20000) { answer("That is too much to save at once. Edit profile.toml by hand."); return; }   // Windows limits a command line
+  if (text.length > 20000) { answer("That is too much to save at once. Edit the file by hand."); return; }   // Windows limits a command line
   if (busy) { answer("Wait for the current step to finish, then save again."); return; }
-  saveIt(["profile", "set", "--json", text], true);
+  saveIt([SAVES[view], "set", "--json", text], true);
 }
 
 function showSettings() {
@@ -289,11 +293,13 @@ window.addEventListener("message", e => {
   if (!m || m.jitb !== 1 || typeof m.type !== "string") return;
   if (m.type === "state") {
     if (["auto", "light", "dark"].includes(m.theme)) { saved.theme = m.theme; setTheme(m.theme); }
-    if (typeof m.hash === "string" && /^[A-Za-z0-9=&%._+-]{0,300}$/.test(m.hash)) saved.hash = m.hash;
+    if (typeof m.hash === "string" && HASH.test(m.hash)) {
+      if (view === "jobs") saved.hash = m.hash; else places[view] = { ...places[view], hash: m.hash };
+    }
     keep(); return;
   }
   if (m.type === "scroll") {
-    if (Number.isInteger(m.y) && m.y >= 0 && m.y < 1e6) scrollY = m.y;
+    if (Number.isInteger(m.y) && m.y >= 0 && m.y < 1e6) places[view] = { ...places[view], y: m.y };
     return;
   }
   if (m.type === "copy") {
@@ -307,8 +313,8 @@ window.addEventListener("message", e => {
   if (m.type === "dirty") { dirty = m.value === true; return; }
   if (m.type === "save") { save(m); return; }
   if (m.type === "undo") {
-    if (!SAVES.includes(m.what) || m.what !== view) return;
-    leaving(() => saveIt(["profile", "undo"], false));
+    if (!canSave(m.what)) return;
+    leaving(() => saveIt([SAVES[view], "undo"], false));
     return;
   }
   if (m.type === "open") { openPath(m.path); return; }

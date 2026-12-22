@@ -887,7 +887,7 @@ def build(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime)
     return render(collect(conn, home, profile, now))
 
 
-APP_VIEWS = ("jobs", "preferences")
+APP_VIEWS = ("jobs", "preferences", "bullets")
 
 
 def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> dict[str, Any]:
@@ -898,6 +898,9 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
     if view == "preferences":
         from jobinthebag import prefspage, profileedit  # they build on this module
         page = prefspage.render(profileedit.current(home))
+    elif view == "bullets":
+        from jobinthebag import bulletedit, bulletspage
+        page = bulletspage.render(bulletedit.current(home))
     else:
         profile = load_profile(home)
         conn = db.connect(db_path(home))

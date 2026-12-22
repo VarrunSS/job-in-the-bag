@@ -11,7 +11,7 @@ Everything personal lives in your profile folder: `$JOBINTHEBAG_HOME`, or `~/.jo
 | `jobinthebag.db` | Jobs, scores, run history, your application outcomes |
 | `cache/jd/` | Saved job descriptions |
 | `work/`, `out/` | Tailoring plans and critiques, finished resumes with a copy of each job description, the dashboard |
-| `backups/` | Your `profile.toml` as it was before the last save in the dashboard app |
+| `backups/` | Your `profile.toml` and `bullets.toml` as they were before the last save in the dashboard app |
 | `inbox/` | Alert emails saved for parsing (moved to `inbox/done/` after parsing) |
 
 Delete the folder to remove everything.

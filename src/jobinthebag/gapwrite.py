@@ -30,7 +30,7 @@ def _texts(v: Any) -> bool:
     return isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)
 
 
-def _track_roles(home: Path) -> dict[str, set[str]]:
+def track_roles_of(home: Path) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for t in load_profile(home).tracks:
         try:
@@ -164,7 +164,7 @@ def _never_claim_clashes(names: list[str], facts: model.Facts) -> list[str]:
     return out
 
 
-def _check_bullet_shape(b: Any, track_roles: dict[str, set[str]]) -> list[str]:
+def bullet_shape_problems(b: Any, track_roles: dict[str, set[str]]) -> list[str]:
     if not isinstance(b, dict):
         return ['each bullet must be {"role", "text", "skills", "tracks", "tags"?}']
     out = []
@@ -190,9 +190,12 @@ def _check_bullet_shape(b: Any, track_roles: dict[str, set[str]]) -> list[str]:
     return out
 
 
-def _check_bullets_against(bullets: list[dict], facts: model.Facts, bank: list[model.Bullet]) -> list[str]:
+def bullet_problems(bullets: list[dict], facts: model.Facts, bank: list[model.Bullet],
+                    approved: str | None = None) -> list[str]:
+    """Why these bullets may not join `bank`. `approved` is text the user already approved: the bank's by default."""
     out = []
-    approved = " ".join(x.text for x in bank)
+    if approved is None:
+        approved = " ".join(x.text for x in bank)
     seen: set[tuple[str, str]] = set()
     for b in bullets:
         role, text = b["role"], b["text"].strip()
@@ -228,14 +231,14 @@ def write_yes(home: Path, answer: dict, today: str, topic: str) -> dict:
     facts_raw, bullets_raw = ff.read_bytes(), bf.read_bytes()
     facts = model.load_facts(ff)
     bank = model.load_bullets(bf)
-    track_roles = _track_roles(home)
+    track_roles = track_roles_of(home)
     roles_ok = set().union(*track_roles.values()) if track_roles else set()
 
     problems = _check_skill(skill, facts, roles_ok) if skill is not None else []
     if not problems and skill is not None:
         skill = {**skill, "roles": list(dict.fromkeys(skill["roles"]))}
     for b in bullets:
-        problems += _check_bullet_shape(b, track_roles)
+        problems += bullet_shape_problems(b, track_roles)
     if problems:
         raise JobInTheBagError("; ".join(problems))
 
@@ -260,7 +263,7 @@ def write_yes(home: Path, answer: dict, today: str, topic: str) -> dict:
                 ff.write_bytes(ftext.encode("utf-8"))
             facts = model.load_facts(ff)
         if bullets:
-            problems = _check_bullets_against(bullets, facts, bank)
+            problems = bullet_problems(bullets, facts, bank)
             if problems:
                 raise JobInTheBagError("; ".join(problems))
             btext = bullets_raw.decode("utf-8")

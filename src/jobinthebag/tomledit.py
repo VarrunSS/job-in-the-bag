@@ -5,15 +5,15 @@ then reads the result back and refuses it unless it is the old data plus exactly
 comment still there."""
 from __future__ import annotations
 
-import copy
 import json
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
 from jobinthebag.errors import JobInTheBagError
 
-Key = tuple[str, str]   # (section, key)
+Key = tuple[str, str]            # (section, key)
+Path = tuple[str | int, ...]     # a table; the n-th [[name]] is ("name", n)
 
 
 def quote(value: str) -> str:
@@ -39,30 +39,35 @@ def toml_value(value: Any) -> str:
 
 class _Item(NamedTuple):
     """A table header (key is None) or a `key = value`, on lines [start, end)."""
-    section: tuple[str, ...] | None   # None inside an array of tables
+    section: Path
     key: str | None
     start: int
     end: int
 
 
-def _header_path(line: str) -> tuple[str, ...] | None:
+def _header_path(line: str) -> tuple[tuple[str, ...], bool]:
+    """The names in a header, and whether it is a [[header]]."""
     node: Any = tomllib.loads(line)
     path = []
     while isinstance(node, dict) and node:
         name, node = next(iter(node.items()))
         path.append(name)
-    return None if isinstance(node, list) else tuple(path)
+    return tuple(path), isinstance(node, list)
 
 
 def _items(lines: list[str]) -> Iterator[_Item]:
-    section: tuple[str, ...] | None = ()
+    section: Path = ()
+    count: dict[Path, int] = {}
     i = 0
     while i < len(lines):
         text = lines[i].strip()
         if not text or text.startswith("#"):
             i += 1
         elif text.startswith("["):
-            section = _header_path(text)
+            section, many = _header_path(text)
+            if many:
+                count[section] = count.get(section, -1) + 1
+                section = (*section, count[section])
             yield _Item(section, None, i, i + 1)
             i += 1
         else:   # a value runs over the fewest lines that parse, so text inside a string is never read as a key
@@ -105,10 +110,10 @@ def _comments(text: str) -> list[str]:
     return out
 
 
-def _set_one(lines: list[str], section: str, key: str, value: Any, cr: str) -> None:
+def _set_one(lines: list[str], section: Path, key: str, value: Any, cr: str) -> None:
     last = None   # the last line of the section, where a missing key goes
     for item in _items(lines):
-        if item.section != (section,):
+        if item.section != section:
             continue
         last = item.end
         if item.key != key:
@@ -130,29 +135,89 @@ def _set_one(lines: list[str], section: str, key: str, value: Any, cr: str) -> N
             line = line.removesuffix("\r")
         lines.insert(last, line)
         return
+    if len(section) != 1:
+        raise JobInTheBagError(f"cannot find {section[0]} number {section[1] + 1}; edit it by hand")
+    _append(lines, [f"[{section[0]}]", f"{key} = {toml_value(value)}"], cr)
+
+
+def _append(lines: list[str], block: list[str], cr: str) -> None:
     if lines[-1]:
         lines[-1] += cr
         lines.append("")
-    lines[-1:] = [cr, f"[{section}]{cr}", line, ""]
+    lines[-1:] = [cr, *(x + cr for x in block), ""]
+
+
+def _checked(text: str, what: str, edit: Callable[[list[str], str, dict[str, Any]], list[str]],
+             new: tuple[str, ...] = ()) -> str:
+    """Run `edit(lines, line ending, data)`, which changes the lines, makes the same change to the data, and
+    returns the comments it means to drop; `new` are the ones it adds. Refuses a result that is anything else."""
+    lines = text.split("\n")
+    cr = "\r" if "\r\n" in text else ""
+    try:
+        want = tomllib.loads(text)
+        gone = edit(lines, cr, want)
+        out = "\n".join(lines)
+        ok = tomllib.loads(out) == want and sorted([*_comments(out), *gone]) == sorted([*_comments(text), *new])
+    except tomllib.TOMLDecodeError:
+        ok = False
+    if not ok:
+        raise JobInTheBagError(f"cannot change {what} safely because of how the file is laid out; edit it by hand")
+    return out
 
 
 def set_values(text: str, changes: dict[Key, Any]) -> str:
     """`text` with each (section, key) set to its new value. Raises JobInTheBagError, changing nothing, when
     the file is laid out in a way this cannot edit safely."""
-    lines = text.split("\n")
-    cr = "\r" if "\r\n" in text else ""
-    names = ", ".join(f"{s}.{k}" for s, k in changes)
-    try:
-        want = copy.deepcopy(tomllib.loads(text))
+    def edit(lines: list[str], cr: str, data: dict[str, Any]) -> list[str]:
         for (section, key), value in changes.items():
-            _set_one(lines, section, key, value, cr)
-            if not isinstance(want.setdefault(section, {}), dict):
+            _set_one(lines, (section,), key, value, cr)
+            if not isinstance(data.setdefault(section, {}), dict):
                 raise JobInTheBagError(f"{section} is not a table; edit it by hand")
-            want[section][key] = value
-        out = "\n".join(lines)
-        ok = tomllib.loads(out) == want and sorted(_comments(out)) == sorted(_comments(text))
-    except tomllib.TOMLDecodeError:
-        ok = False
-    if not ok:
-        raise JobInTheBagError(f"cannot change {names} safely because of how the file is laid out; edit it by hand")
-    return out
+            data[section][key] = value
+        return []
+
+    return _checked(text, ", ".join(f"{s}.{k}" for s, k in changes), edit)
+
+
+def set_item(text: str, table: str, index: int, values: dict[str, Any]) -> str:
+    """`text` with these keys of the [[table]] entry at `index` (from 0) set."""
+    def edit(lines: list[str], cr: str, data: dict[str, Any]) -> list[str]:
+        for key, value in values.items():
+            _set_one(lines, (table, index), key, value, cr)
+            data[table][index][key] = value
+        return []
+
+    return _checked(text, f"this {table}", edit)
+
+
+def add_item(text: str, table: str, values: dict[str, Any], comment: str) -> str:
+    """`text` with a new [[table]] entry at the end, under a one-line comment."""
+    def edit(lines: list[str], cr: str, data: dict[str, Any]) -> list[str]:
+        _append(lines, [comment, f"[[{table}]]", *(f"{k} = {toml_value(v)}" for k, v in values.items())], cr)
+        data.setdefault(table, []).append(dict(values))
+        return []
+
+    return _checked(text, f"this {table}", edit, new=(comment,))
+
+
+def remove_item(text: str, table: str, index: int, own: tuple[str, ...] = ()) -> str:
+    """`text` without the [[table]] entry at `index` and the comments inside it. A comment above it stays, since
+    it is often a heading for what follows, unless it starts with one of `own`: a line a tool wrote."""
+    def edit(lines: list[str], cr: str, data: dict[str, Any]) -> list[str]:
+        spans = [(x.start, x.end) for x in _items(lines) if x.section == (table, index)]
+        if not spans:
+            raise JobInTheBagError(f"cannot find {table} number {index + 1}; edit it by hand")
+        start, end = spans[0][0], spans[-1][1]
+        if own and start and lines[start - 1].strip().startswith(own):
+            start -= 1
+        gone = _comments("\n".join(lines[start:end]))
+        while end < len(lines) - 1 and not lines[end].strip():   # the blank lines that followed it
+            end += 1
+        if end == len(lines) - 1 and not lines[end].strip():     # it was the last thing in the file
+            while start and not lines[start - 1].strip():
+                start -= 1
+        del lines[start:end]
+        del data[table][index]
+        return gone
+
+    return _checked(text, f"this {table}", edit)

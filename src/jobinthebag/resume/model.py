@@ -213,7 +213,11 @@ def load_track(path: Path) -> dict[str, Any]:
 # ---------------------------------------------------------------- bullets.toml
 
 def load_bullets(path: Path) -> list[Bullet]:
-    data = read_toml(path)
+    return bullets_from(read_toml(path), path)
+
+
+def bullets_from(data: dict[str, Any], path: Path) -> list[Bullet]:
+    """The checked bullets in parsed bullets.toml data; `path` is named in the errors."""
     raw = data.get("bullet", [])
     if not isinstance(raw, list) or not all(isinstance(b, dict) for b in raw):
         raise _fail(Path(path), ["bullets must be [[bullet]] tables"])

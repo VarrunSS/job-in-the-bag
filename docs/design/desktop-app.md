@@ -15,7 +15,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 
 ## Non-goals (this phase)
 
-- Profile setup and editing the user's own files. Preferences came next (see [Preferences](#preferences)); the bullet bank, facts, gap answers and first-time setup follow.
+- Profile setup and editing the user's own files. [Preferences](#preferences) and [Bullets](#bullets) came next; facts, gap answers and first-time setup follow.
 - Running Claude's agents (scout, tailor, gaps) from the app. Those buttons keep copying a command.
 - Any copy of the user's data in the artifact, its storage or Claude's servers.
 
@@ -55,5 +55,12 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 - **The app page** accepts only the values of `what` it knows, only from the tab that is open, and passes the data to the engine as one JSON argument. On a refusal it sends the reason back, and the framed page keeps what was typed. It asks before a tab switch or refresh would lose unsaved edits.
 - **The engine** (`profileedit.py`) changes only the fields in its `FIELDS` list. `tomledit.py` edits the lines of those values, then reads the result back and refuses it unless it is the old data plus exactly those changes. The profile is checked in memory before the file is replaced.
 - **No form submit.** The frame is sandboxed without `allow-forms`, so the browser never fires a submit there. The page uses buttons.
+
+### Bullets
+
+- **One change per save:** `{"add": {...}}`, `{"edit": {"id", ...}}` or `{"delete": "<id>"}`, checked by `bulletedit.py` with the gap interview's checks. `fileedit.py` holds the safe write, backup and undo that every editing tab shares.
+- **The role is fixed**, because plans hold bullets by role. New ids are made from the date and time and are not used again, so an old plan cannot pick up a different bullet.
+- **Comments:** a deleted bullet takes the comments inside it. A comment above it stays, since it is often a heading, unless the engine wrote it.
+- **Saves wait** while a tailor, critique, fix or recheck step is open, since those rest on the bullet bank.
 
 **Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. [The dashboard app](../dashboard-app.md) documents it.

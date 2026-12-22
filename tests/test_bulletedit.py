@@ -1,0 +1,203 @@
+"""Adding, changing and deleting one bullet of bullets.toml, for the dashboard app."""
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+from jobinthebag import bulletedit, cli, db
+from jobinthebag.config import db_path, job_work_dir
+from jobinthebag.errors import JobInTheBagError
+from jobinthebag.resume import model
+from tests.resume_fixtures import copy_home
+
+NOW = datetime(2026, 12, 22, 9, 30, 5, tzinfo=UTC)
+NEW = {"role": "Testco", "text": "Moved nightly imports to RabbitMQ.", "skills": ["RabbitMQ"], "tags": ["backend"],
+       "tracks": ["A"]}
+
+
+class BulletEditTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = copy_home(Path(self.tmp.name))
+        self.file = self.home / "bullets.toml"
+
+    def bank(self):
+        return {b.id: b for b in model.load_bullets(self.file)}
+
+    def save(self, changes, base=None, now=NOW):
+        return bulletedit.save(self.home, base or bulletedit.current(self.home)["base"], changes, now)
+
+    def edit(self, bullet_id, **values):
+        b = self.bank()[bullet_id]
+        return self.save({"edit": {"id": b.id, "text": b.text, "skills": b.skills, "tags": b.tags, "tracks": b.tracks,
+                                   **values}})
+
+    def refused(self, act, pattern="."):
+        before = self.file.read_bytes()
+        with self.assertRaisesRegex(JobInTheBagError, pattern) as e:
+            act()
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertNotIn("\n", str(e.exception))
+
+    def test_current(self):
+        got = bulletedit.current(self.home)
+        self.assertEqual([r["name"] for r in got["roles"]], ["Examplecorp", "Testco", "Samplesoft"])
+        testco = got["roles"][1]
+        self.assertEqual(testco["tracks"], ["A"])
+        self.assertIn("RabbitMQ", testco["skills"])
+        for no in ("Terraform", "Redis", "PowerShell", "GitHub"):   # working, another role's, working here, placement
+            self.assertNotIn(no, testco["skills"])
+        self.assertEqual([b["id"] for b in got["bullets"]], list(self.bank()))
+        self.assertFalse(got["can_undo"])
+
+    def test_a_role_no_track_has_is_still_listed(self):
+        self.file.write_text(self.file.read_text(encoding="utf-8").replace('role = "Samplesoft"', 'role = "Oldco"', 1),
+                             encoding="utf-8")
+        self.assertEqual(bulletedit.current(self.home)["roles"][-1], {"name": "Oldco", "tracks": [], "skills": []})
+
+    def test_add(self):
+        before = self.bank()
+        self.assertIn("Testco", self.save({"add": NEW}))
+        after = self.bank()
+        added = after.pop("app-20261222-093005")
+        self.assertEqual((added.role, added.text, added.skills, added.tags, added.tracks),
+                         tuple(NEW[k] for k in ("role", "text", "skills", "tags", "tracks")))
+        self.assertEqual(after, before)
+        self.assertIn("# added in the dashboard app on 2026-12-22", self.file.read_text(encoding="utf-8"))
+        self.save({"add": {**NEW, "text": "Wrote the NUnit suite for imports."}})
+        self.assertIn("app-20261222-093005-2", self.bank())
+
+    def test_pasted_line_breaks_become_spaces(self):
+        self.save({"add": {**NEW, "text": " Moved nightly\r\nimports to\u00a0RabbitMQ. "}})
+        self.assertEqual(self.bank()["app-20261222-093005"].text, NEW["text"])
+
+    def test_edit_changes_one_bullet(self):
+        before = self.bank()
+        self.edit("te-1", text="Moved nightly imports to RabbitMQ.", tags=["new"])
+        after = self.bank()
+        self.assertEqual((after["te-1"].text, after["te-1"].tags), ("Moved nightly imports to RabbitMQ.", ["new"]))
+        after["te-1"] = before["te-1"]
+        self.assertEqual(after, before)
+        self.assertIn("# ---- Testco", self.file.read_text(encoding="utf-8"))
+
+    def test_edit_with_nothing_changed(self):
+        before = self.file.read_bytes()
+        self.assertIn("no changes", self.edit("te-1"))
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_delete_keeps_the_role_heading(self):
+        self.save({"delete": "ex-1"})
+        self.assertNotIn("ex-1", self.bank())
+        self.assertIn("# ---- Examplecorp", self.file.read_text(encoding="utf-8"))
+
+    def test_deleting_an_added_bullet_leaves_no_trace(self):
+        before = self.file.read_bytes()
+        self.save({"add": NEW})
+        self.save({"delete": "app-20261222-093005"})
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_the_last_bullet_stays(self):
+        self.file.write_text('[[bullet]]\nid = "a"\nrole = "Testco"\ntext = "Built it."\ntracks = ["A"]\n', encoding="utf-8")
+        self.refused(lambda: self.save({"delete": "a"}), "at least one bullet")
+
+    def test_the_gap_interviews_checks_apply(self):
+        for change, pattern in (({"text": "Ran Kafka."}, "Kafka"), ({"text": "Wrote Terraform."}, "Terraform"),
+                                ({"text": "Fast \u2014 very."}, "dash"), ({"text": "Used Snowflake."}, "Snowflake"),
+                                ({"text": "Used Redis."}, "Redis"), ({"text": " "}, "text"), ({"skills": ["Redis"]}, "Redis"),
+                                ({"skills": ["Nope"]}, "Nope"), ({"tracks": []}, "track"), ({"tracks": ["Z"]}, "Z")):
+            with self.subTest(change):
+                self.refused(lambda c=change: self.save({"add": {**NEW, **c}}), pattern)
+                self.refused(lambda c=change: self.edit("te-1", **c), pattern)
+        self.refused(lambda: self.save({"add": {**NEW, "role": "Nowhere"}}), "Nowhere")
+        self.refused(lambda: self.edit("te-1", text=self.bank()["te-2"].text), "already")
+
+    def test_an_old_problem_warns_but_does_not_block(self):
+        text = self.file.read_text(encoding="utf-8")
+        old = self.bank()["te-1"].text
+        self.file.write_text(text.replace(old, "Ran Kafka."), encoding="utf-8")
+        self.assertRegex(self.edit("te-1", tags=["x"]), r"\nwarning: .*Kafka")
+        self.refused(lambda: self.edit("te-1", text="Ran Kafka and Kubernetes."), "^(?!.*Kafka).*Kubernetes")
+        self.assertNotIn("warning", self.edit("te-1", text="Ran imports."))
+
+    def test_bad_requests_refused(self):
+        for changes in ({}, [], {"add": NEW, "delete": "te-1"}, {"drop": 1}, {"add": None}, {"add": {**NEW, "id": "x"}},
+                        {"edit": {"id": "nope", **{k: NEW[k] for k in ("text", "skills", "tags", "tracks")}}},
+                        {"edit": {"id": "te-1"}}, {"edit": {"id": "te-1", **NEW}}, {"delete": "nope"}, {"delete": None},
+                        {"add": {**NEW, "text": 5}}, {"add": {**NEW, "role": ["Testco"]}}, {"add": {**NEW, "tags": "a"}},
+                        {"add": {**NEW, "tags": ["a\nb"]}}, {"add": {**NEW, "text": "bad \ud800"}},
+                        {"add": {**NEW, "text": "x " * 600}}):
+            with self.subTest(changes):
+                self.refused(lambda c=changes: self.save(c))
+
+    def test_file_changed_since_load_refused(self):
+        base = bulletedit.current(self.home)["base"]
+        self.file.write_bytes(self.file.read_bytes() + b"# by hand\n")
+        self.refused(lambda: self.save({"add": NEW}, base=base), "bullets.toml changed.*Refresh")
+
+    def test_undo(self):
+        before, profile = self.file.read_bytes(), (self.home / "profile.toml").read_bytes()
+        self.save({"delete": "te-1"})
+        self.assertTrue(bulletedit.current(self.home)["can_undo"])
+        bulletedit.undo(self.home, NOW)
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertEqual((self.home / "profile.toml").read_bytes(), profile)
+        with self.assertRaisesRegex(JobInTheBagError, "nothing to undo"):
+            bulletedit.undo(self.home, NOW)
+
+    def test_refused_while_a_resume_is_being_tailored(self):
+        conn = db.connect(db_path(self.home))
+        self.addCleanup(conn.close)
+        run = db.start_run(conn, NOW, NOW)
+        for kind, blocks in (("score", False), ("tailor", True), ("critique", True), ("fix", True), ("recheck", True)):
+            with self.subTest(kind):
+                action = db.create_action(conn, run, kind, {"_hashes": {"profile": "x"}} if kind == "score" else {}, NOW)
+                conn.commit()
+                if blocks:
+                    self.refused(lambda: self.save({"add": NEW}), "scout run")
+                    self.save({"add": NEW}, now=NOW + timedelta(hours=13))   # stale
+                    bulletedit.undo(self.home, NOW + timedelta(hours=13))
+                else:
+                    self.save({"add": NEW})
+                    bulletedit.undo(self.home, NOW)
+                db.close_action(conn, action, {}, NOW)
+                conn.commit()
+
+    def test_bullets_used_by_a_waiting_resume_are_marked(self):
+        conn = db.connect(db_path(self.home))
+        self.addCleanup(conn.close)
+        for key, status in (("li:1", "ready"), ("li:2", "needs_review"), ("li:3", "applied"), ("li:4", "ready")):
+            conn.execute("INSERT INTO jobs (key, source, company, role, status, found_at, updated_at) "
+                         "VALUES (?, 'linkedin', ?, 'Dev', ?, '2026-12-22', '2026-12-22')",
+                         (key, "Co " + key[-1], status))
+            folder = job_work_dir(self.home, key)
+            folder.mkdir(parents=True)
+            plan = "{broken" if key == "li:4" else json.dumps({"roles": {"Testco": [{"id": "te-1"}]}})
+            (folder / "plan.json").write_text(plan, encoding="utf-8")
+        conn.commit()
+        used = {b["id"]: b["used_by"] for b in bulletedit.current(self.home)["bullets"]}
+        self.assertEqual((used["te-1"], used["te-2"]), (["Co 1", "Co 2"], []))
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict("os.environ", {"JOBINTHEBAG_HOME": str(self.home)}), redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(["bullets", *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_commands(self):
+        base = json.loads(self.run_cli("show")[1])["base"]
+        code, out, _ = self.run_cli("set", "--json", json.dumps({"base": base, "changes": {"delete": "te-1"}}))
+        self.assertEqual((code, out), (0, "deleted a bullet from Testco\n"))
+        self.assertEqual(self.run_cli("undo")[0], 0)
+        self.assertIn("te-1", self.bank())
+        code, _, err = self.run_cli("set", "--json", "[]")
+        self.assertNotEqual(code, 0)
+        self.assertTrue(err.startswith("error:"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,5 @@
 """Command line: init, next, submit, skip, add, status, report, doctor, tailor, check, render, export,
-template import, mark, mark-stale, sync-plan, sync-apply, dashboard, profile, stats, forget, demo, gaps."""
+template import, mark, mark-stale, sync-plan, sync-apply, dashboard, profile, bullets, stats, forget, demo, gaps."""
 from __future__ import annotations
 
 import argparse
@@ -8,7 +8,19 @@ import os
 import sys
 from pathlib import Path
 
-from jobinthebag import __version__, dashboard, db, demo, forget, gaps, outcomes, profileedit, stats, workflow
+from jobinthebag import (
+    __version__,
+    bulletedit,
+    dashboard,
+    db,
+    demo,
+    forget,
+    gaps,
+    outcomes,
+    profileedit,
+    stats,
+    workflow,
+)
 from jobinthebag.config import (
     bullets_path,
     db_path,
@@ -210,16 +222,21 @@ def cmd_dashboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _base_and_changes(args: argparse.Namespace, command: str) -> tuple:
+    data = _json_arg(args)
+    if not isinstance(data, dict) or set(data) != {"base", "changes"}:
+        raise JobInTheBagError(f'expected {{"base": "...", "changes": {{...}}}}; `jobinthebag {command} show` prints the base')
+    return data["base"], data["changes"]
+
+
 def cmd_profile_show(args: argparse.Namespace) -> int:
     print(json.dumps(profileedit.current(get_home()), ensure_ascii=True))
     return 0
 
 
 def cmd_profile_set(args: argparse.Namespace) -> int:
-    home, data = get_home(), _json_arg(args)
-    if not isinstance(data, dict) or set(data) != {"base", "changes"}:
-        raise JobInTheBagError('expected {"base": "...", "changes": {...}}; `jobinthebag profile show` prints the base')
-    print(profileedit.save(home, data["base"], data["changes"], db.utcnow()))
+    home = get_home()
+    print(profileedit.save(home, *_base_and_changes(args, "profile"), db.utcnow()))
     _refresh_dashboard(home)
     return 0
 
@@ -228,6 +245,21 @@ def cmd_profile_undo(args: argparse.Namespace) -> int:
     home = get_home()
     print(profileedit.undo(home, db.utcnow()))
     _refresh_dashboard(home)
+    return 0
+
+
+def cmd_bullets_show(args: argparse.Namespace) -> int:
+    print(json.dumps(bulletedit.current(get_home()), ensure_ascii=True))
+    return 0
+
+
+def cmd_bullets_set(args: argparse.Namespace) -> int:
+    print(bulletedit.save(get_home(), *_base_and_changes(args, "bullets"), db.utcnow()))
+    return 0
+
+
+def cmd_bullets_undo(args: argparse.Namespace) -> int:
+    print(bulletedit.undo(get_home(), db.utcnow()))
     return 0
 
 
@@ -534,6 +566,15 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--file")
     s.set_defaults(func=cmd_profile_set)
     psub.add_parser("undo", help="put back the profile as it was before the last save").set_defaults(func=cmd_profile_undo)
+    g = sub.add_parser("bullets", help="read or change your bullet bank, as the desktop app does")
+    bsub = g.add_subparsers(dest="bullets_command", required=True)
+    bsub.add_parser("show", help="print the bullets as JSON").set_defaults(func=cmd_bullets_show)
+    s = bsub.add_parser("set", help='add, edit or delete one: {"base": "<from show>", "changes": {"delete": "<id>"}}')
+    x = s.add_mutually_exclusive_group(required=True)
+    x.add_argument("--json")
+    x.add_argument("--file")
+    s.set_defaults(func=cmd_bullets_set)
+    bsub.add_parser("undo", help="put back the bullets as they were before the last save").set_defaults(func=cmd_bullets_undo)
     s = sub.add_parser("stats", help="response and interview rates, funnel counts and threshold suggestions")
     s.add_argument("--since", help="YYYY-MM-DD: applications on or after this date, jobs found on or after it")
     s.add_argument("--json", action="store_true")

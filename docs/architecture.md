@@ -51,7 +51,7 @@ bullets.toml          approved bullets
 jobinthebag.db        SQLite state
 cache/jd/<name>.txt   saved job descriptions (<name> is the job key as a safe file name, see below)
 inbox/                alert emails saved for parsing (.eml or Gmail JSON)
-backups/              profile.toml as it was before the last save in the desktop app
+backups/              profile.toml and bullets.toml as they were before the last save in the desktop app
 work/<action id>/     files exchanged with Claude for one action
 out/<YYYY-MM>/<Company> - <Role> (<name>)/   the job's resume files and a copy of its job description
 ```
@@ -88,8 +88,9 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `restore KEY` | Brings back a filtered-out job. |
 | `remove KEY` and `unremove KEY` | Soft delete a job, and undo that. |
 | `forget KEY [--yes]` | Deletes a job and the data and files kept for it. |
-| `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default) or `preferences`. |
+| `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default), `preferences` or `bullets`. |
 | `profile show`, `set`, `undo` | Reads, changes and restores the search preferences, as the desktop app does. |
+| `bullets show`, `set`, `undo` | Reads the bullet bank, adds, edits or deletes one bullet, and restores it, as the desktop app does. |
 | `stats [--since D] [--json]` | Response and interview rates, funnel counts and threshold suggestions. |
 | `gaps list`, `tag`, `retopic`, `answer`, `done`, `due` | The gap interview (see "Gap interview"). |
 
@@ -247,7 +248,7 @@ The critic writes gaps as `{"topic", "text"}` objects (plain strings are still a
 - **The table.** The page script pages it 10, 25 or 50 rows at a time (10 by default), sorts it (next step, fit, newest, company) and searches it.
 - **Themes.** A Theme button cycles Auto (follows the system), Light and Dark. A small script in the page head applies the choice before the page draws.
 - **Removed jobs** stay in their list, struck out and faded, at the bottom, with Undo as their only action. They are left out of the tiles, to-do items, filter counts and funnel.
-- **App mode.** `jobinthebag dashboard --app` prints the page for the desktop app as JSON, and `--view preferences` prints its Preferences tab. See [the desktop app design](design/desktop-app.md).
+- **App mode.** `jobinthebag dashboard --app` prints the page for the desktop app as JSON, and `--view preferences` or `--view bullets` prints another tab. See [the desktop app design](design/desktop-app.md).
 
 ### Buttons
 

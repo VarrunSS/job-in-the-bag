@@ -24,7 +24,7 @@ async function open({ hold = false, replies = {} } = {}) {
     if (!els[id]) { const e = els[id] = element(id); e.classList.of = () => e.className; }
     return els[id];
   };
-  const tabs = ["jobs", "preferences"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
+  const tabs = ["jobs", "preferences", "bullets"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
   $("frame").contentWindow = { postMessage: m => sent.push(m) };
   const listeners = [];
   const spawn = (cmd, args) => {
@@ -117,6 +117,32 @@ const tests = {
     const jobs = await open(); jobs.calls.length = 0;
     jobs.save(); jobs.say({ type: "undo", what: "preferences" }); await jobs.settle();
     assert.deepEqual(jobs.calls, []);
+  },
+  async "each tab saves and undoes with its own command"() {
+    const app = await open();
+    app.tab("bullets"); await app.settle(); app.calls.length = 0;
+    app.save(); await app.settle(); assert.deepEqual(app.calls, []);   // Preferences is not the open tab
+    app.say({ type: "save", what: "bullets", data: { base: "b", changes: { delete: "x" } } }); await app.settle();
+    app.say({ type: "undo", what: "bullets" }); await app.settle();
+    const page = ["dashboard", "--app", "--view", "bullets"];
+    assert.deepEqual(app.calls, [["bullets", "set", "--json", '{"base":"b","changes":{"delete":"x"}}'], page,
+      ["bullets", "undo"], page]);
+    app.calls.length = 0;
+    for (const what of ["constructor", "toString", "__proto__"]) {
+      app.say({ type: "save", what, data: { base: "b", changes: {} } }); app.say({ type: "undo", what });
+    }
+    await app.settle(); assert.deepEqual(app.calls, []);
+  },
+  async "each tab comes back to its own place"() {
+    const app = await open();
+    app.say({ type: "scroll", y: 50 }); app.say({ type: "state", theme: "dark", hash: "f=ready" });
+    app.tab("bullets"); await app.settle();
+    assert.doesNotMatch(app.$("frame").srcdoc, /data-(scroll|hash)/);
+    app.say({ type: "scroll", y: 700 }); app.say({ type: "state", hash: "q=redis" }); app.say({ type: "state", hash: '"><b>' });
+    app.$("refresh").onclick(); await app.settle();
+    assert.match(app.$("frame").srcdoc, /data-theme="dark" data-hash="q=redis" data-scroll="700"/);
+    app.tab("jobs"); await app.settle();
+    assert.match(app.$("frame").srcdoc, /data-hash="f=ready" data-scroll="50"/);
   },
   async "leaving with unsaved edits asks first"() {
     for (const leave of [a => a.tab("jobs"), a => a.$("refresh").onclick(), a => a.$("setbtn").onclick(),

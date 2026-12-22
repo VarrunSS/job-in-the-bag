@@ -8,7 +8,8 @@ from typing import Any
 
 from jobinthebag import dashboard
 from jobinthebag.dashboard import esc
-from jobinthebag.profileedit import FIELDS, MAX_ITEM_LENGTH
+from jobinthebag.fileedit import MAX_ITEM_LENGTH
+from jobinthebag.profileedit import FIELDS
 
 _HINTS = {
     "locations": "Empty means anywhere, so remote is then always fine.",

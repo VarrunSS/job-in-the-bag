@@ -18,8 +18,9 @@ class AppPageTest(unittest.TestCase):
         self.assertEqual(tuple(self.listed("VIEWS")), dashboard.APP_VIEWS)
         self.assertEqual(tuple(re.findall(r'data-view="([a-z]+)"', PAGE)), dashboard.APP_VIEWS)
 
-    def test_only_preferences_can_be_saved(self):
-        self.assertEqual(self.listed("SAVES"), ["preferences"])
+    def test_what_can_be_saved(self):
+        table = re.search(r"const SAVES = \{([^}]*)\};", PAGE).group(1)
+        self.assertEqual(dict(re.findall(r'(\w+): "(\w+)"', table)), {"preferences": "profile", "bullets": "bullets"})
 
     def test_runs_no_shell_and_never_accepts_changed_data(self):
         code = re.sub(r"^\s*//.*$", "", PAGE, flags=re.M)

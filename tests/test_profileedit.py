@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import db, profileedit
+from jobinthebag import db, fileedit, profileedit
 from jobinthebag.config import db_path, load_profile
 from jobinthebag.errors import JobInTheBagError
 from tests.resume_fixtures import copy_home
@@ -133,13 +133,13 @@ class ProfileEditTest(unittest.TestCase):
         self.assertFalse((self.home / "backups").exists())
 
     def failing_replace(self, target):
-        real = profileedit.os.replace
+        real = fileedit.os.replace
 
         def replace(src, dst):
             if target(Path(dst)):
                 raise PermissionError(13, "in use")
             return real(src, dst)
-        return mock.patch.object(profileedit.os, "replace", replace)
+        return mock.patch.object(fileedit.os, "replace", replace)
 
     def test_a_failed_profile_write_leaves_the_file_and_the_earlier_undo(self):
         first = self.file.read_bytes()

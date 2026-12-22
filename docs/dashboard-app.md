@@ -21,10 +21,19 @@ The **Preferences** tab holds the search settings from `profile.toml`: locations
 
 Email alerts, job boards and resume tracks are still set in the file, or with `/jobinthebag:setup`.
 
+## Edit your bullets
+
+The **Bullets** tab lists your approved bullets by role, with search. You can add, edit or delete one at a time.
+
+- **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, only problems it did not already have stop the save.
+- **Deleting asks first.** If a resume that is waiting for you uses the bullet, the question says which. That resume cannot be exported until you tailor it again.
+- **A bullet keeps its role.** To move one, add it to the other role and delete it here.
+- **Undo last save** and waiting for a scout run work as in Preferences.
+
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, and saving or undoing preferences.
+- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, and saving or undoing preferences and bullets.
 - **It opens only** resumes, their folders and job postings.
 
 The design is in [design/desktop-app.md](design/desktop-app.md).

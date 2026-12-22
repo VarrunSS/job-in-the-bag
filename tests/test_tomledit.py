@@ -116,5 +116,83 @@ class SetValuesTest(unittest.TestCase):
         self.one(LOC, ["York"], '[ search ]  # mine\n"locations" = ["London"]\n')
 
 
+BANK = '''\
+# The bank.
+
+# ---- Examplecorp
+[[bullet]]
+id = "ex-1"
+role = "Examplecorp"   # inner
+text = "One # not a comment"
+tags = [
+  "a",   # why a
+]
+
+[[bullet]]
+id = "ex-2"
+text = """
+Two
+[[bullet]]
+"""
+
+# ---- Testco
+# added by a tool
+[[bullet]]
+id = "te-1"
+text = "Three"
+'''
+
+
+class ItemTest(unittest.TestCase):
+    def bank(self, text):
+        return tomllib.loads(text)["bullet"]
+
+    def test_change_one_entry(self):
+        out = tomledit.set_item(BANK, "bullet", 1, {"text": "New", "tags": ["x"]})
+        want = self.bank(BANK)
+        want[1].update(text="New", tags=["x"])
+        self.assertEqual(self.bank(out), want)
+        for c in ("# ---- Testco", "# inner", "# why a"):
+            self.assertIn(c, out)
+
+    def test_change_keeps_comments_inside_the_entry(self):
+        out = tomledit.set_item(BANK, "bullet", 0, {"role": "Testco", "tags": []})
+        self.assertIn('role = "Testco"   # inner', out)
+        self.assertIn("# why a\ntags = []", out)
+
+    def test_add_goes_at_the_end_with_its_comment(self):
+        for text in (BANK, BANK.rstrip("\n")):
+            out = tomledit.add_item(text, "bullet", {"id": "n", "tags": ["q\"#"]}, "# mine")
+            self.assertEqual(self.bank(out), [*self.bank(BANK), {"id": "n", "tags": ["q\"#"]}])
+            self.assertTrue(out.endswith('\n\n# mine\n[[bullet]]\nid = "n"\ntags = ["q\\"#"]\n'))
+
+    def test_remove_keeps_headings_and_drops_the_tools_own_line(self):
+        for i in range(3):
+            out = tomledit.remove_item(BANK, "bullet", i, ("# added by a tool",))
+            want = self.bank(BANK)
+            del want[i]
+            self.assertEqual(self.bank(out), want)
+            self.assertIn("# ---- Examplecorp", out)
+            self.assertIn("# ---- Testco", out)
+            self.assertEqual("# added by a tool" in out, i != 2)
+            self.assertNotIn("\n\n\n", out)
+
+    def test_items_keep_crlf(self):
+        text = BANK.replace("\n", "\r\n")
+        for out in (tomledit.set_item(text, "bullet", 0, {"id": "z", "more": "y"}), tomledit.remove_item(text, "bullet", 1),
+                    tomledit.add_item(text, "bullet", {"id": "n"}, "# mine"),
+                    tomledit.add_item(text.removesuffix("\r\n"), "bullet", {"id": "n"}, "# mine")):
+            self.assertNotIn("\n", out.replace("\r\n", ""))
+            self.bank(out)
+
+    def test_entries_laid_out_another_way_are_refused(self):
+        for text in ('bullet = [{ id = "a" }, { id = "b" }]\n',
+                     '[[bullet]]\nid = "a"\n[[bullet]]\nid = "b"\n[bullet.more]\nx = 1\n'):
+            for act in (lambda t=text: tomledit.remove_item(t, "bullet", 1),
+                        lambda t=text: tomledit.set_item(t, "bullet", 5, {"id": "z"})):
+                with self.subTest(text), self.assertRaisesRegex(JobInTheBagError, "edit it by hand"):
+                    act()
+
+
 if __name__ == "__main__":
     unittest.main()
