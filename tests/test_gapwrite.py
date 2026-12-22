@@ -74,17 +74,15 @@ class GapWriteTest(unittest.TestCase):
             self.write({"skill": {"name": "Redis", "roles": ["Testco"], "depth": "strong", "aliases": ["RedisDB"]}})
         self.assertEqual(self.snapshot(), before)
 
-    def test_multiline_roles_refused(self):
+    def test_multiline_roles_keep_their_comments(self):
         text = self.facts_file.read_text(encoding="utf-8")
         start = text.index("[skills.Redis]")
         block_end = text.index("\n\n", start)
-        block = text[start:block_end].replace('roles = ["Examplecorp"]', 'roles = [\n  "Examplecorp",\n]')
+        block = text[start:block_end].replace('roles = ["Examplecorp"]', 'roles = [\n  "Examplecorp",   # the cache\n]')
         self.facts_file.write_text(text[:start] + block + text[block_end:], encoding="utf-8")
-        before = self.snapshot()
-        with self.assertRaises(JobInTheBagError) as e:
-            self.write({"skill": {"name": "Redis", "roles": ["Testco"], "depth": "strong"}}, topic="Redis")
-        self.assertIn("by hand", str(e.exception))
-        self.assertEqual(self.snapshot(), before)
+        self.write({"skill": {"name": "Redis", "roles": ["Testco"], "depth": "strong"}}, topic="Redis")
+        self.assertEqual(self.facts().skills["Redis"].roles, ["Examplecorp", "Testco"])
+        self.assertIn("# the cache", self.facts_file.read_text(encoding="utf-8"))
 
     def test_never_claim_skill_refused_by_name_or_alias(self):
         before = self.snapshot()
@@ -159,7 +157,7 @@ class GapWriteTest(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.write({"skill": RXJS})                       # the skill alone again: nothing to add, no error
         text = self.facts_file.read_text(encoding="utf-8")
-        self.assertEqual(text.count('[skills."RxJS"]'), 1)
+        self.assertEqual(text.count("[skills.RxJS]"), 1)
         self.assertEqual(self.facts().skills["RxJS"].roles, ["Examplecorp"])
 
     def test_crlf_and_no_final_newline(self):

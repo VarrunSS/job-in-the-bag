@@ -51,7 +51,7 @@ bullets.toml          approved bullets
 jobinthebag.db        SQLite state
 cache/jd/<name>.txt   saved job descriptions (<name> is the job key as a safe file name, see below)
 inbox/                alert emails saved for parsing (.eml or Gmail JSON)
-backups/              profile.toml and bullets.toml as they were before the last save in the desktop app
+backups/              profile.toml, bullets.toml and facts.toml as they were before the last save in the desktop app or gap answer
 work/<action id>/     files exchanged with Claude for one action
 out/<YYYY-MM>/<Company> - <Role> (<name>)/   the job's resume files and a copy of its job description
 ```
@@ -94,6 +94,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `facts show`, `set`, `undo` | Reads the facts, changes one skill, never-claim entry or list of numbers, and restores them, as the desktop app does. |
 | `stats [--since D] [--json]` | Response and interview rates, funnel counts and threshold suggestions. |
 | `gaps list`, `tag`, `retopic`, `answer`, `done`, `due` | The gap interview (see "Gap interview"). |
+| `gaps show`, `set`, `undo` | Reads the waiting topics, stores one answer, and takes back the last one, as the desktop app does. |
 
 ## State (SQLite)
 
@@ -104,7 +105,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 - `mail_state`: account (`host|user|folder`), uidvalidity, last_uid, updated_at. The highest message UID the IMAP mode has read, so it never parses a message twice.
 - `gaps`: id, key (the job), text (cleaned, at most 300 characters), topic_key (empty until tagged), seen_at. Unique on (key, text). The critic's gaps, collected when a critique is submitted and backfilled from saved `critique.json` files by `jobinthebag gaps list`.
 - `gap_topics`: key (the folded topic name, or the facts skill it names), name, status (`open`, `skipped`, `no`, `yes`), answered_at, note (what was written).
-- `meta`: name, value. `last_gap_interview` is the time of the last `jobinthebag gaps done`.
+- `meta`: name, value. `last_gap_interview` is the time of the last `jobinthebag gaps done`. `last_gap_answer` is what `gaps undo` needs: the topic as it was, and the hashes of the files after the answer.
 - `applications`: key, applied_at (`YYYY-MM-DD`), outcome (the latest user-owned status), updated_at. Filled by `jobinthebag mark`, `mark-stale` and `sync-apply`. The full history of outcomes is in `events` (kind `outcome`, with date, note and any sync evidence).
 
 ## Job statuses
@@ -229,11 +230,11 @@ The engine matches a receipt (`outcomes._match_receipts`): company names are com
 
 ## Gap interview
 
-`gaps.py` keeps the store above. Topics merge on a folded key (case, spaces, dots, hyphens and underscores ignored, and a facts alias counts as its skill). `list_topics` gives open topics first, then skipped ones, each by how many jobs asked and then by the most recent gap; `yes` and `no` topics are never listed again, whatever new gaps join them. The interview is due when a topic is waiting and no `jobinthebag gaps done` ran in the last 7 days; the run report and the dashboard say so, and nothing runs it unattended.
+`gaps.py` keeps the store above. Topics merge on a folded key (case, spaces, dots, hyphens and underscores ignored, and a facts alias counts as its skill). `list_topics` gives open topics first, then skipped ones, each by how many jobs asked and then by the most recent gap; `yes` and `no` topics are never listed again, whatever new gaps join them. The interview is due when a topic is waiting and no `jobinthebag gaps done` ran in the last 7 days (answering or skipping every topic in the app counts as one); the run report and the dashboard say so, and nothing runs it unattended.
 
 The critic writes gaps as `{"topic", "text"}` objects (plain strings are still accepted, stored untagged, and tagged by the `jobinthebag:gaps` skill with `jobinthebag gaps tag`). Its brief carries `no_topics`, the topics the user said no to. A gap on a `yes` topic adds a report line: the tailor did not use the answer there. Downstream of the critique (the fix action, the tailor) gaps are plain text.
 
-`gapwrite.write_yes` is the only writer of the user's facts and bullets. It checks the answer (roles are work names of a track, a bullet's tracks hold its role, its skills are strong in that role, and `tracer.source_text_problems`: no dash, banned wording, never_claim item, invisible character or unknown technology word), then appends a `[skills."X"]` block, or rewrites one existing skill's single-line `roles` and `depth_by_role` values to add roles, and appends `[[bullet]]` blocks with ids `gap-<n>`. The file's own line ending is kept. It re-reads both files and runs `validate_profile_data`; a load error or a new FAIL puts both files back byte for byte. After a write, `workflow.refresh_open_hashes` takes the new files as the state open tailor and fix actions rest on (facts only grew, so their results still pass). Ready and exported jobs keep their approval hashes, so `jobinthebag export` warns that facts changed since the critic approved.
+`gapwrite.write_yes` writes a yes into the user's facts and bullets. It checks the answer (roles are work names of a track, a bullet's tracks hold its role, its skills are strong in that role, and `tracer.source_text_problems`: no dash, banned wording, never_claim item, invisible character or unknown technology word). Then it adds a `[skills.X]` table, or the new roles to a skill that is there, and `[[bullet]]` tables with ids `gap-<date>-<time>`. `tomledit` keeps the comments and line endings. Both files are worked out in memory and checked with `validate_profile_data`; a load error or a new FAIL writes nothing. They are then replaced together, and the old ones are kept for one undo. After a write, `workflow.refresh_open_hashes` takes the new files as the state open tailor and fix actions rest on (facts only grew, so their results still pass). Ready and exported jobs keep their approval hashes, so `jobinthebag export` warns that facts changed since the critic approved.
 
 ## Dashboard
 

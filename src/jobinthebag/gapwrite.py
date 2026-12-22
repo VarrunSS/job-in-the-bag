@@ -1,8 +1,7 @@
 """Write a gap interview "yes" into the user's facts.toml and bullets.toml.
 
-Only adds: a new [skills."X"] block, new roles on an existing skill (its one-line `roles` and
-`depth_by_role` values), and new [[bullet]] blocks. The user's comments and layout are kept. Every write
-is re-read and checked; on any problem both files are put back byte for byte."""
+Only adds: a new [skills."X"] block, new roles on an existing skill, and new [[bullet]] blocks. The user's
+comments and layout are kept. Both files are worked out and checked in memory, then replaced together or not at all."""
 from __future__ import annotations
 
 import re
@@ -12,17 +11,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from jobinthebag import fileedit, tomledit
 from jobinthebag.config import bullets_path, facts_path, load_profile, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import model
 from jobinthebag.resume.tracer import source_text_problems, squash
 from jobinthebag.resume.validate import validate_profile_data
-from jobinthebag.tomledit import quote, quote_list
 
 DEPTHS = ("strong", "working")
 NO_TRACK = "a bullet must list at least one track"
-_HEADER = re.compile(r"^\s*\[\s*skills\s*\.\s*(.+?)\s*\]\s*(?:#.*)?$")
-_ANY_HEADER = re.compile(r"^\s*\[")
+OWN_COMMENT = "# added by the gap interview on "
 
 
 def squash_name(text: str) -> str:
@@ -57,76 +55,21 @@ def find_skill(facts: model.Facts, name: str) -> model.Skill | None:
     return None
 
 
-# ---------------------------------------------------------------- facts.toml text edits
-
-def _block(lines: list[str], name: str) -> tuple[int, int]:
-    """Line range [start, end) of the [skills.<name>] table."""
-    for i, line in enumerate(lines):
-        m = _HEADER.match(line)
-        if not m:
-            continue
-        try:
-            key = next(iter(tomllib.loads(f"{m.group(1)} = 1")))
-        except (tomllib.TOMLDecodeError, StopIteration):
-            continue
-        if key == name:
-            end = i + 1
-            while end < len(lines) and not _ANY_HEADER.match(lines[end]):
-                end += 1
-            return i, end
-    raise JobInTheBagError(f"cannot find the [skills] table of {name} in facts.toml; edit it by hand")
-
-
-def _value_line(lines: list[str], start: int, end: int, key: str, name: str) -> tuple[int | None, Any, str]:
-    """(index, value, trailing comment) of a one-line `key = value` in the block, or (None, None, "")."""
-    rx = re.compile(rf"^\s*{key}\s*=")
-    for i in range(start + 1, end):
-        if not rx.match(lines[i]):
-            continue
-        line = lines[i]
-        try:
-            value = tomllib.loads(line)[key]
-        except tomllib.TOMLDecodeError:
-            raise JobInTheBagError(f"{key} of {name} spans several lines; edit {name} in facts.toml by hand") from None
-        comment = ""
-        for pos in [m.start() for m in re.finditer("#", line)]:
-            try:
-                if tomllib.loads(line[:pos]).get(key) == value:
-                    comment = line[pos:]
-                    break
-            except tomllib.TOMLDecodeError:
-                continue
-        return i, value, comment
-    return None, None, ""
-
-
-def _add_roles(text: str, nl: str, sk: model.Skill, roles: list[str], depth: str) -> tuple[str, list[str]]:
-    new = [r for r in roles if r not in sk.roles and "*" not in sk.roles]
+def _add_skill(text: str, facts: model.Facts, skill: dict, comment: str) -> tuple[str, str, list[str]]:
+    """(facts.toml with the skill, its name there, the roles added to a skill it already had)."""
+    roles, depth = list(dict.fromkeys(skill["roles"])), skill["depth"]
+    old = find_skill(facts, skill["name"])
+    if old is None:
+        name = skill["name"].strip()
+        entry = {"depth": depth, "roles": roles, **({"aliases": skill["aliases"]} if skill.get("aliases") else {})}
+        return tomledit.add_table(text, ("skills", name), entry, comment), name, []
+    new = [r for r in roles if r not in old.roles and "*" not in old.roles]
     if not new:
-        return text, []
-    lines = text.split(nl)
-    start, end = _block(lines, sk.name)
-    ri, current, comment = _value_line(lines, start, end, "roles", sk.name)
-    if ri is None:
-        raise JobInTheBagError(f"{sk.name} has no roles line; edit it in facts.toml by hand")
-    indent = re.match(r"\s*", lines[ri]).group(0)
-    lines[ri] = f"{indent}roles = {quote_list(list(current) + new)}" + (f"  {comment.strip()}" if comment else "")
-    if depth != sk.depth:
-        di, by_role, dcomment = _value_line(lines, start, end, "depth_by_role", sk.name)
-        merged = dict(by_role or {})
-        merged.update({r: depth for r in new})
-        inline = "depth_by_role = { " + ", ".join(f"{quote(k)} = {quote(v)}" for k, v in merged.items()) + " }"
-        if di is None:
-            lines.insert(ri + 1, f"{indent}{inline}")
-        else:
-            lines[di] = f"{indent}{inline}" + (f"  {dcomment.strip()}" if dcomment else "")
-    return nl.join(lines), new
-
-
-def _append(text: str, nl: str, block: list[str]) -> str:
-    if text and not text.endswith(nl):
-        text += nl
-    return text + nl + nl.join(block) + nl
+        return text, old.name, []
+    changes: dict[str, Any] = {"roles": [*old.roles, *new]}
+    if depth != old.depth:
+        changes["depth_by_role"] = {**old.depth_by_role, **dict.fromkeys(new, depth)}
+    return tomledit.set_table(text, ("skills", old.name), changes), old.name, new
 
 
 # ---------------------------------------------------------------- the answer
@@ -241,8 +184,9 @@ def bullet_list_problems(bullets: list[dict], facts: model.Facts, bank: list[mod
 
 
 def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
-    """Validate a yes answer and write it. Returns {"skill", "roles_added", "bullets"}; raises
-    JobInTheBagError (every problem, joined by "; ") and leaves both files unchanged on any failure."""
+    """Validate a yes answer and write it, keeping both old files for one undo. Returns {"skill", "roles_added",
+    "bullets"}; raises JobInTheBagError (every problem, joined by "; ") and leaves both files unchanged on any
+    failure."""
     home = Path(home)
     if not isinstance(answer, dict):
         raise JobInTheBagError("a yes answer must be a JSON object")
@@ -252,68 +196,39 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     if skill is None and not bullets:
         raise JobInTheBagError("a yes answer needs a skill, a bullet or both")
     ff, bf = facts_path(home), bullets_path(home)
+    facts, bank = model.load_facts(ff), model.load_bullets(bf)   # first, for their clear errors
     facts_raw, bullets_raw = ff.read_bytes(), bf.read_bytes()
-    facts = model.load_facts(ff)
-    bank = model.load_bullets(bf)
     roles = track_roles(home)
-    roles_ok = {r for names in roles.values() for r in names}
 
-    problems = _check_skill(skill, facts, roles_ok) if skill is not None else []
-    if not problems and skill is not None:
-        skill = {**skill, "roles": list(dict.fromkeys(skill["roles"]))}
+    problems = _check_skill(skill, facts, {r for names in roles.values() for r in names}) if skill is not None else []
     for b in bullets:
         problems += bullet_shape_problems(b, roles)
     if problems:
         raise JobInTheBagError("; ".join(problems))
 
+    comment = f"{OWN_COMMENT}{now:%Y-%m-%d}, topic {topic}"
+    ftext, btext = facts_raw.decode("utf-8"), bullets_raw.decode("utf-8")
+    out: dict[str, Any] = {"skill": None, "roles_added": [], "bullets": []}
+    if skill is not None:
+        ftext, out["skill"], out["roles_added"] = _add_skill(ftext, facts, skill, comment)
+        facts = model.facts_from(tomllib.loads(ftext), ff)
+    problems = bullet_problems(bullets, facts, bank)
+    if problems:
+        raise JobInTheBagError("; ".join(problems))
+    taken = {x.id for x in bank}
+    for b in bullets:
+        bid = new_bullet_id("gap", now, taken)
+        taken.add(bid)
+        out["bullets"].append(bid)
+        entry = {"id": bid, "role": b["role"], "text": b["text"].strip(), "tags": b.get("tags", []),
+                 "skills": b.get("skills", []), "tracks": b["tracks"]}
+        btext = tomledit.add_table(btext, ("bullet",), entry, comment, many=True)
+
     before = {m for lvl, m in validate_profile_data(home) if lvl == "FAIL"}
-    ftext = facts_raw.decode("utf-8")
-    fnl = "\r\n" if "\r\n" in ftext else "\n"
-    out = {"skill": None, "roles_added": [], "bullets": []}
-    try:
-        if skill is not None:
-            existing = find_skill(facts, skill["name"])
-            if existing is None:
-                block = [f"[skills.{quote(skill['name'].strip())}]", f"depth = {quote(skill['depth'])}",
-                         f"roles = {quote_list(skill['roles'])}"]
-                if skill.get("aliases"):
-                    block.append(f"aliases = {quote_list(skill['aliases'])}")
-                ftext = _append(ftext, fnl, block)
-                out["skill"] = skill["name"].strip()
-            else:
-                ftext, out["roles_added"] = _add_roles(ftext, fnl, existing, skill["roles"], skill["depth"])
-                out["skill"] = existing.name
-            if ftext.encode("utf-8") != facts_raw:
-                ff.write_bytes(ftext.encode("utf-8"))
-            facts = model.load_facts(ff)
-        if bullets:
-            problems = bullet_problems(bullets, facts, bank)
-            if problems:
-                raise JobInTheBagError("; ".join(problems))
-            btext = bullets_raw.decode("utf-8")
-            bnl = "\r\n" if "\r\n" in btext else "\n"
-            taken = {x.id for x in bank}
-            for b in bullets:
-                bid = new_bullet_id("gap", now, taken)
-                taken.add(bid)
-                block = [f"# added by the gap interview on {now:%Y-%m-%d}, topic {topic}", "[[bullet]]",
-                         f"id = {quote(bid)}", f"role = {quote(b['role'])}", f"text = {quote(b['text'].strip())}",
-                         f"tags = {quote_list(b.get('tags', []))}", f"skills = {quote_list(b.get('skills', []))}",
-                         f"tracks = {quote_list(b['tracks'])}"]
-                btext = _append(btext, bnl, block)
-                out["bullets"].append(bid)
-            bf.write_bytes(btext.encode("utf-8"))
-            model.load_bullets(bf)
-        after = [m for lvl, m in validate_profile_data(home) if lvl == "FAIL" and m not in before]
-        if after:
-            raise JobInTheBagError("the profile check fails after this answer: " + "; ".join(after))
-    except BaseException as e:
-        for path, raw in ((ff, facts_raw), (bf, bullets_raw)):
-            try:
-                path.write_bytes(raw)
-            except OSError:
-                pass
-        if isinstance(e, (JobInTheBagError, ResumeError, OSError, UnicodeError)):
-            raise JobInTheBagError(str(e)) from e
-        raise
+    new_bank = model.bullets_from(tomllib.loads(btext), bf)
+    after = [m for lvl, m in validate_profile_data(home, facts, new_bank) if lvl == "FAIL" and m not in before]
+    if after:
+        raise JobInTheBagError("the profile check fails after this answer: " + "; ".join(after))
+    fileedit.replace_all(home, [(path, raw, text) for path, raw, text in ((ff, facts_raw, ftext), (bf, bullets_raw, btext))
+                                if text.encode("utf-8") != raw])
     return out

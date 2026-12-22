@@ -1,4 +1,4 @@
-"""What the Bullets and Facts pages of the desktop app share: the page around the list, and the script that opens
+"""What the Bullets, Facts and Gaps pages of the desktop app share: the page around the list, and the script that opens
 one editor or one delete question at a time, sends a change to the parent window and shows why it was refused.
 
 A page's own script goes after `_SCRIPT`, in the same function. It defines draw(), which rebuilds the list."""
@@ -59,7 +59,7 @@ function button(text,act,cls,label){
 function short(t){return t.length>60?t.slice(0,60)+'...':t;}
 function tag(text,cls){return h('span',{class:'tag'+(cls?' '+cls:''),text:text});}
 function dirty(){send({type:'dirty',value:!!editor&&editor.changed()});}
-function focusOn(attr,id){var n=document.querySelector('['+attr+'="'+CSS.escape(id)+'"]');(n||document.getElementById('search')).focus();}
+function focusOn(attr,id){var n=document.querySelector('['+attr+'="'+CSS.escape(id)+'"]');n=n||document.getElementById('search');if(n)n.focus();}
 function field(label,id,kids,hint){
   return h('div',{class:'field'},[h('label',{for:id,text:label})].concat(kids,[hint?h('p',{class:'hint',text:hint}):null]));}
 
@@ -87,7 +87,7 @@ function chips(name,label,start,hint,options,onchange){
 }
 
 /* o: key (what is edited, for draw), label, save (button text), nodes, chips, note, value(), problem(), change(value),
-   back() (where the focus goes on Cancel), first (the field to start in). Returns the function to call on any edit. */
+   back() (where the focus goes on Cancel), first (the field to start in), ready (it can be saved as it opens). Returns the function to call on any edit. */
 function edit(o){
   asking=null;
   var msg=h('span',{id:'savemsg',role:'status','aria-live':'polite',class:'bad'}),start;
@@ -95,7 +95,7 @@ function edit(o){
   function isChanged(){return JSON.stringify(o.value())!==start||o.chips.some(function(c){return !!c.typed();});}
   function submit(){
     o.chips.forEach(function(c){c.take();});
-    if(!isChanged())return;
+    if(!isChanged()&&!o.ready)return;
     var why=o.problem();
     if(why){msg.textContent='Not saved: '+why;return;}
     msg.textContent='';
@@ -107,10 +107,10 @@ function edit(o){
     h('div',{class:'acts'},[save,button('Cancel',function(){editor=null;draw();dirty();o.back();}),msg])]);
   node.addEventListener('mousedown',function(e){   /* leaving a field adds a chip, which would move the button from under the click */
     if(e.target.closest('.acts,.checks'))e.preventDefault();});
-  start=JSON.stringify(o.value());save.disabled=true;
+  start=JSON.stringify(o.value());save.disabled=!o.ready;
   editor={key:o.key,node:node,changed:isChanged};
   draw();o.first.focus();node.scrollIntoView({block:'nearest'});
-  return function(){save.disabled=!isChanged();dirty();};
+  return function(){save.disabled=!isChanged()&&!o.ready;dirty();};
 }
 function sure(question,hint,changes,back){   /* the question in place of a row's buttons */
   var msg=h('p',{class:'bad',role:'status'});
@@ -176,7 +176,7 @@ def page(what: str, title: str, about: str, state: dict[str, Any], buttons: str,
 <header><div><h1>{esc(title)}</h1>
 <div class="muted small">{esc(about)}</div></div>
 <div class="top">{undo}{buttons}</div></header>
-<div class="bar">{bar}</div>
+{bar and f'<div class="bar">{bar}</div>'}
 <div id="list"></div>
 </main>
 <script type="application/json" id="state">{data}</script>

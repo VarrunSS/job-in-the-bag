@@ -6,7 +6,7 @@ JobInTheBag is in alpha. The whole pipeline works end to end: collecting, filter
 - Wider testing, then the first tagged release.
 
 ## Later
-- The dashboard app, next phase: answer gaps and set up a new profile without opening files by hand. (Search preferences, the bullet bank and facts are done.)
+- The dashboard app, next phase: set up a new profile without opening files by hand. (Search preferences, the bullet bank, facts and gap answers are done.)
 - The dashboard app: a Run scout button that copies `/jobinthebag:scout` to paste in Claude.
 - An Indeed alert-email parser.
 - More company job boards: Workable and SmartRecruiters.

@@ -115,15 +115,36 @@ def read_at(path: Path, base: Any) -> bytes:
     return raw
 
 
+def _write_all(files: list[tuple[Path, bytes, bytes]]) -> None:
+    """Write (path, old, new) for each file. If one fails, those already written get their old text back."""
+    done: list[tuple[Path, bytes]] = []
+    try:
+        for path, old, new in files:
+            _write(path, new)
+            done.append((path, old))
+    except BaseException:
+        for path, old in done:
+            with contextlib.suppress(JobInTheBagError):
+                _write(path, old)
+        raise
+
+
+def replace_all(home: Path, files: list[tuple[Path, bytes, str]]) -> None:
+    """Write each `text` over the file that held `raw`, all or none, and keep each `raw` for one undo."""
+    new = [(path, raw, text.encode("utf-8")) for path, raw, text in files]
+    backups = {path: _backup(home, path, digest(data)) for path, _, data in new}
+    for path, raw, _ in new:
+        _write(backups[path], raw)
+    for path, raw, _ in new:
+        if read(path) != raw:
+            raise _changed(path)
+    _write_all(new)
+    for path, backup in backups.items():
+        _drop_backups(home, path, keep=backup)
+
+
 def replace(home: Path, path: Path, raw: bytes, text: str) -> None:
-    """Write `text` over the file that held `raw`, and keep `raw` for one undo."""
-    data = text.encode("utf-8")
-    backup = _backup(home, path, digest(data))
-    _write(backup, raw)
-    if read(path) != raw:
-        raise _changed(path)
-    _write(path, data)
-    _drop_backups(home, path, keep=backup)
+    replace_all(home, [(path, raw, text)])
 
 
 def can_undo(home: Path, path: Path, base: str) -> bool:
@@ -145,7 +166,13 @@ def check_undo(home: Path, path: Path) -> Path:
     return backup
 
 
+def put_all_back(files: list[tuple[Path, Path]]) -> None:
+    """Put back each (path, backup), all or none."""
+    _write_all([(path, read(path), read(backup)) for path, backup in files])
+    for _, backup in files:
+        with contextlib.suppress(OSError):
+            backup.unlink()
+
+
 def put_back(path: Path, backup: Path) -> None:
-    _write(path, read(backup))
-    with contextlib.suppress(OSError):
-        backup.unlink()
+    put_all_back([(path, backup)])

@@ -21,6 +21,7 @@ DUE_DAYS = 7
 STATUSES = ("open", "skipped", "no", "yes")
 _STRENGTH = {"open": 0, "skipped": 1, "no": 2, "yes": 3}
 _LAST = "last_gap_interview"
+_LAST_ANSWER = "last_gap_answer"     # what `gapsedit.undo` needs to take the last answer back
 MERGED = "merged"          # a topic moved into another by retopic; `note` holds the key it joined
 
 
@@ -223,14 +224,23 @@ def set_status(conn: sqlite3.Connection, topic: str, status: str, now: datetime,
     conn.commit()
 
 
+def _meta(conn: sqlite3.Connection, name: str) -> str:
+    row = conn.execute("SELECT value FROM meta WHERE name = ?", (name,)).fetchone()
+    return row["value"] if row else ""
+
+
+def _set_meta(conn: sqlite3.Connection, name: str, value: str) -> None:
+    conn.execute("INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                 (name, value))
+
+
 def last_interview(conn: sqlite3.Connection) -> datetime | None:
-    row = conn.execute("SELECT value FROM meta WHERE name = ?", (_LAST,)).fetchone()
-    return db.parse_ts(row["value"]) if row else None
+    value = _meta(conn, _LAST)
+    return db.parse_ts(value) if value else None
 
 
 def set_last_interview(conn: sqlite3.Connection, now: datetime) -> None:
-    conn.execute("INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
-                 (_LAST, db.iso(now)))
+    _set_meta(conn, _LAST, db.iso(now))
     conn.commit()
 
 
@@ -289,8 +299,9 @@ def render_overview(data: dict) -> str:
     return "\n".join(lines)
 
 
-def answer(home: Path, topic: str, result: Any, now: datetime) -> str:
-    """Record one answer: no, skip, or yes (written into facts and bullets after the checks)."""
+def record(home: Path, topic: str, result: Any, now: datetime) -> dict[str, Any]:
+    """Record one answer: no, skip, or yes (written into facts and bullets after the checks). Returns {"topic",
+    "answer", "skill", "roles_added", "bullets"}, and keeps what an undo needs."""
     from jobinthebag import gapwrite, workflow
     from jobinthebag.config import bullets_path, facts_path
     if not isinstance(result, dict) or result.get("answer") not in ("yes", "no", "skip"):
@@ -299,26 +310,82 @@ def answer(home: Path, topic: str, result: Any, now: datetime) -> str:
     conn = _connect(home)
     try:
         facts = _facts_or_none(home)
+        conn.execute("BEGIN IMMEDIATE")   # before the files change, so a busy database refuses the whole answer
         row = _topic_row(conn, topic, facts)
         kind = result["answer"]
+        out = {"topic": row["name"], "answer": kind, "skill": None, "roles_added": [], "bullets": []}
         if kind != "yes":
-            set_status(conn, row["name"], "no" if kind == "no" else "skipped", now, facts=facts)
-            return f"{row['name']}: {'no, not asked again' if kind == 'no' else 'skipped, asked again later'}"
-        before = {"facts": workflow._sha(facts_path(home)), "bullets": workflow._sha(bullets_path(home))}
+            status = "no" if kind == "no" else "skipped"
+            _keep_for_undo(conn, row, status, now, {**out, "wrote": []}, {})
+            set_status(conn, row["name"], status, now, facts=facts)
+            return out
+        paths = {"facts": facts_path(home), "bullets": bullets_path(home)}
+        before = {k: workflow._sha(p) for k, p in paths.items()}
         written = gapwrite.write_yes(home, result, now, row["name"])
-        parts = []
-        if written["skill"]:
-            parts.append(f"skill {written['skill']}" + (f" (roles added: {', '.join(written['roles_added'])})"
-                                                        if written["roles_added"] else ""))
-        if written["bullets"]:
-            parts.append(f"bullet(s) {', '.join(written['bullets'])}")
-        note = "; ".join(parts)
-        set_status(conn, row["name"], "yes", now, note, facts=facts)
+        out.update(written)
+        after = {k: workflow._sha(p) for k, p in paths.items()}
+        _keep_for_undo(conn, row, "yes", now, {**out, "wrote": [k for k in paths if after[k] != before[k]]}, after)
+        set_status(conn, row["name"], "yes", now, _note(out), facts=facts)
         workflow.refresh_open_hashes(conn, home, before)
         conn.commit()
-        return f"{row['name']}: yes, saved {note or 'nothing new (already in facts)'}"
+        return out
     finally:
         conn.close()
+
+
+def _keep_for_undo(conn: sqlite3.Connection, row: sqlite3.Row, status: str, now: datetime, out: dict[str, Any],
+                   files: dict[str, str]) -> None:
+    """`files` holds the hash of each file after a yes, and out["wrote"] says which it changed. Committed with the topic's new status."""
+    _set_meta(conn, _LAST_ANSWER, json.dumps({
+        "key": row["key"], "was": [row["status"], row["answered_at"], row["note"]], "status": status,
+        "answered_at": db.iso(now), "interview": _meta(conn, _LAST), "files": files, **out}))
+
+
+def _note(out: dict[str, Any]) -> str:
+    parts = []
+    if out["skill"]:
+        parts.append(f"skill {out['skill']}" + (f" (roles added: {', '.join(out['roles_added'])})"
+                                                if out["roles_added"] else ""))
+    if out["bullets"]:
+        parts.append(f"bullet(s) {', '.join(out['bullets'])}")
+    return "; ".join(parts)
+
+
+def answer(home: Path, topic: str, result: Any, now: datetime) -> str:
+    """`record`, in one line for the interview."""
+    out = record(home, topic, result, now)
+    if out["answer"] == "yes":
+        return f"{out['topic']}: yes, saved {_note(out) or 'nothing new (already in facts)'}"
+    return f"{out['topic']}: {'no, not asked again' if out['answer'] == 'no' else 'skipped, asked again later'}"
+
+
+def last_answer(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """The last answer, as `record` kept it, while its topic still has it."""
+    value = _meta(conn, _LAST_ANSWER)
+    kept = json.loads(value) if value else None
+    if kept is None:
+        return None
+    row = conn.execute("SELECT status, answered_at FROM gap_topics WHERE key = ?", (kept["key"],)).fetchone()
+    return kept if row and (row["status"], row["answered_at"]) == (kept["status"], kept["answered_at"]) else None
+
+
+def take_back(conn: sqlite3.Connection, kept: dict[str, Any]) -> None:
+    """The topic, and the time of the last interview, as they were before `kept`."""
+    conn.execute("UPDATE gap_topics SET status = ?, answered_at = ?, note = ? WHERE key = ?", (*kept["was"], kept["key"]))
+    if kept["interview"]:
+        _set_meta(conn, _LAST, kept["interview"])
+    else:
+        conn.execute("DELETE FROM meta WHERE name = ?", (_LAST,))
+    conn.execute("DELETE FROM meta WHERE name = ?", (_LAST_ANSWER,))
+    conn.commit()
+
+
+def may_improve(conn: sqlite3.Connection, keys: list[str], statuses: tuple[str, ...]) -> list[sqlite3.Row]:
+    """Jobs with one of these statuses that asked for one of these topics."""
+    marks = [", ".join("?" for _ in x) for x in (keys, statuses)]
+    return conn.execute(f"SELECT DISTINCT j.key, j.company, j.role, j.status FROM gaps g JOIN jobs j ON j.key = g.key "
+                        f"WHERE g.topic_key IN ({marks[0]}) AND j.status IN ({marks[1]}) ORDER BY j.key",
+                        (*keys, *statuses)).fetchall()
 
 
 def done(home: Path, now: datetime) -> str:
@@ -333,13 +400,8 @@ def done(home: Path, now: datetime) -> str:
         yes = [t["key"] for t in answered if t["status"] == "yes"]
         counts = {s: sum(1 for t in answered if t["status"] == s) for s in ("yes", "no", "skipped")}
         lines = [f"Gap interview done: {counts['yes']} yes, {counts['no']} no, {counts['skipped']} skipped."]
-        jobs = []
-        if yes:
-            marks = ", ".join("?" for _ in yes)
-            jobs = conn.execute(f"SELECT DISTINCT j.key, j.company, j.role, j.status FROM gaps g JOIN jobs j "
-                                f"ON j.key = g.key WHERE g.topic_key IN ({marks}) ORDER BY j.key", yes).fetchall()
-        can = [j for j in jobs if j["status"] in (NEEDS_REVIEW, READY, EXPORTED)]
-        busy = [j for j in jobs if j["status"] in (TAILORING, TAILORED)]
+        can = may_improve(conn, yes, (NEEDS_REVIEW, READY, EXPORTED))
+        busy = may_improve(conn, yes, (TAILORING, TAILORED))
         if can or busy:
             lines += ["", "Jobs your answers may improve (pick which to re-tailor):"]
             lines += [f"- {j['company']} | {j['role']}: jobinthebag tailor {j['key']}" for j in can]

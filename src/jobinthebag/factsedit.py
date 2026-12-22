@@ -19,7 +19,7 @@ from jobinthebag.resume.validate import validate_profile_data
 
 ANY_ROLE = "*"
 _SKILL_KEYS = ("depth", "roles", "depth_by_role", "years", "aliases")
-_OWN_COMMENTS = ("# added in the dashboard app on ",)
+_OWN_COMMENTS = ("# added in the dashboard app on ", gapwrite.OWN_COMMENT)
 
 
 def _roles(home: Path) -> list[str]:

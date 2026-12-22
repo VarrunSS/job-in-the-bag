@@ -24,7 +24,7 @@ async function open({ hold = false, replies = {} } = {}) {
     if (!els[id]) { const e = els[id] = element(id); e.classList.of = () => e.className; }
     return els[id];
   };
-  const tabs = ["jobs", "preferences", "bullets", "facts"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
+  const tabs = ["jobs", "preferences", "bullets", "facts", "gaps"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
   $("frame").contentWindow = { postMessage: m => sent.push(m) };
   const listeners = [];
   const spawn = (cmd, args) => {
@@ -110,7 +110,7 @@ const tests = {
   },
   async "saves that are not allowed are refused"() {
     const app = await preferences();
-    app.say({ type: "save", what: "gaps", data: { base: "b", changes: {} } });
+    app.say({ type: "save", what: "forget", data: { base: "b", changes: {} } });
     app.save([]); app.say({ type: "save", what: "preferences" }); app.save({ locations: ["x".repeat(21000)] });
     await app.settle();
     assert.equal(app.sent.length, 4); assert.deepEqual(app.calls, []);

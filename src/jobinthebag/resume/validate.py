@@ -9,9 +9,10 @@ from jobinthebag.resume import model
 from jobinthebag.resume.tracer import DASHES, SkillMatcher, claim_hit, resolve_item, skill_lookup
 
 
-def validate_profile_data(home: Path, new_facts: model.Facts | None = None) -> list[tuple[str, str]]:
-    """(level, message) lines; level is "ok", "warn" or "FAIL". `new_facts` stand in for facts.toml, to see what
-    they would change."""
+def validate_profile_data(home: Path, new_facts: model.Facts | None = None,
+                          new_bullets: list[model.Bullet] | None = None) -> list[tuple[str, str]]:
+    """(level, message) lines; level is "ok", "warn" or "FAIL". `new_facts` and
+    `new_bullets` stand in for the files, to see what they would change."""
     home = Path(home)
     out: list[tuple[str, str]] = []
     profile = load_profile(home)
@@ -40,7 +41,7 @@ def validate_profile_data(home: Path, new_facts: model.Facts | None = None) -> l
     bullets: list[model.Bullet] = []
     facts = model.Facts()
     try:
-        bullets = model.load_bullets(bullets_path(home))
+        bullets = new_bullets if new_bullets is not None else model.load_bullets(bullets_path(home))
         out.append(("ok", f"bullets.toml: {len(bullets)} bullets"))
     except ResumeError as e:
         out.append(("FAIL", str(e)))

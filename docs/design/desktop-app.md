@@ -15,7 +15,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 
 ## Non-goals (this phase)
 
-- Profile setup and editing the user's own files. [Preferences](#preferences) and [Bullets](#bullets) came next; facts, gap answers and first-time setup follow.
+- Profile setup and editing the user's own files. [Preferences](#preferences), [Bullets](#bullets), [Facts](#facts) and [Gaps](#gaps) came next; first-time setup follows.
 - Running Claude's agents (scout, tailor, gaps) from the app. Those buttons keep copying a command.
 - Any copy of the user's data in the artifact, its storage or Claude's servers.
 
@@ -70,6 +70,14 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 - **Looser and stricter are treated differently.** A change that would leave a bullet without its skill is refused. A change that makes the facts stricter is always saved, since refusing it would keep a claim the user has just said is not true. The profile check runs before and after, and what is new comes back as a warning.
 - **Used by bullets** means the bullet lists the skill or its text names it, found the way the tracer finds it.
 - **The file keeps its shape.** `tomledit.set_entry` changes one entry of a list and leaves the other lines alone, and refuses a layout it cannot edit safely.
-- **Shared page code:** `editkit.py` holds the page, the one-at-a-time editor, the delete question and the place each tab keeps, for Bullets and Facts.
+- **Shared page code:** `editkit.py` holds the page, the one-at-a-time editor, the delete question and the place each tab keeps, for Bullets, Facts and Gaps.
+
+### Gaps
+
+- **One path for an answer.** The app and the gap interview both go through `gaps.record`. `gapsedit.py` adds what a page needs: a refusal when the topic was answered elsewhere, or when the facts or bullets changed after the page loaded.
+- **Both files or neither.** A yes is worked out and checked in memory, then `fileedit.replace_all` writes `facts.toml` and `bullets.toml`. If the second cannot be written, the first gets its old text back.
+- **Undo takes back the last answer**, whichever it was, since a no is never asked again. For a yes, both files must be as the answer left them: a bullet added since may rest on the skill the undo would remove.
+- **Skipped topics have their own list**, so a skip never brings the same topic straight back.
+- **Going through every topic counts as an interview**, so the "due" notice stops for a week.
 
 **Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. [The dashboard app](../dashboard-app.md) documents it.

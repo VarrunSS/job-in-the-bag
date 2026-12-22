@@ -19,7 +19,7 @@ from jobinthebag.resume.tracer import source_text_problems
 
 MAX_TEXT = 1000
 EDITABLE = ("text", "tags", "skills", "tracks")   # not the role: plans hold bullets by role
-_OWN_COMMENTS = ("# added in the dashboard app on ", "# added by the gap interview on ")
+_OWN_COMMENTS = ("# added in the dashboard app on ", gapwrite.OWN_COMMENT)
 
 
 def _used_by(home: Path) -> dict[str, list[str]]:

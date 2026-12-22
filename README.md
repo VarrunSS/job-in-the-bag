@@ -133,7 +133,7 @@ Run `/jobinthebag:scout` once a day, by hand or [on a schedule](docs/scheduling.
 1. **Read the report** or open the dashboard. It lists the shortlist, with a score and a reason for each job, and the resumes that are ready.
 2. **Check each ready resume.** Export the ones you like with `export KEY`, which saves an ATS-friendly PDF named `<YourName>_Resume.pdf`.
 3. **Apply yourself,** then record it with `mark KEY applied`. `/jobinthebag:sync-status` can find receipts, replies and rejections in your email for you.
-4. **Now and then, run `/jobinthebag:gaps`.** It asks about skills that jobs wanted and your resume did not show, so future resumes can include them if they are true.
+4. **Now and then, run `/jobinthebag:gaps`**, or open the Gaps tab in the dashboard app. It asks about skills that jobs wanted and your resume did not show, so future resumes can include them if they are true.
 
 > [!TIP]
 > **Prefer an app?** The dashboard can also run in its own window from the Claude desktop app, with buttons that do the work. See [The dashboard app](docs/dashboard-app.md).
@@ -161,6 +161,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
 | `bullets show`, `set`, `undo` | Reads your bullet bank, adds, edits or deletes one bullet, and restores it |
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |
+| `gaps show`, `set`, `undo` | Reads the gap topics that wait for you, stores one answer, and takes back the last one |
 | `export KEY` | Makes the PDF for a job that is ready |
 | `tailor KEY` | Tailors a job in the next run, outside the per-run limit and even below the threshold |
 | `mark KEY applied` | Records that you applied, or an outcome such as `interview` or `rejected` |

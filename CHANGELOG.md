@@ -18,6 +18,7 @@ The first public version.
 - **Preferences in the app:** the dashboard app has a Preferences tab that changes your search settings. Each save is checked, keeps the comments in your file and can be undone. The commands behind it are `profile show`, `profile set` and `profile undo`.
 - **Bullets in the app:** a Bullets tab searches the bullet bank and adds, edits or deletes one bullet at a time, with the same checks as the gap interview and one step of undo. The commands behind it are `bullets show`, `bullets set` and `bullets undo`.
 - **Facts in the app:** a Facts tab adds, edits or deletes a skill or a never-claim entry, and changes your allowed numbers. A skill your bullets use cannot be deleted, and a change that a bullet or resume track no longer fits says so. The commands behind it are `facts show`, `facts set` and `facts undo`.
+- **Gaps in the app:** a Gaps tab asks about one topic at a time. Yes saves the skill and, if you like, a bullet; no and skip take one click; and the last answer can be taken back. The commands behind it are `gaps show`, `gaps set` and `gaps undo`.
 - **Job folders:** each job's folder keeps a copy of its job description beside the resume, for interview prep.
 - **Outcomes:** application tracking, status sync from email, and response statistics with threshold suggestions.
 - **Costs:** an estimate for each run and an optional budget per run.

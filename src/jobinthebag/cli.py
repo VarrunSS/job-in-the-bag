@@ -17,6 +17,7 @@ from jobinthebag import (
     factsedit,
     forget,
     gaps,
+    gapsedit,
     outcomes,
     profileedit,
     stats,
@@ -344,6 +345,25 @@ def cmd_gaps_answer(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_gaps_show(args: argparse.Namespace) -> int:
+    print(json.dumps(gapsedit.current(get_home(), db.utcnow()), ensure_ascii=True))
+    return 0
+
+
+def cmd_gaps_set(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(gapsedit.save(home, *_base_and_changes(args, "gaps"), db.utcnow()))
+    _refresh_dashboard(home)
+    return 0
+
+
+def cmd_gaps_undo(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(gapsedit.undo(home, db.utcnow()))
+    _refresh_dashboard(home)
+    return 0
+
+
 def cmd_gaps_done(args: argparse.Namespace) -> int:
     home = get_home()
     print(gaps.done(home, db.utcnow()))
@@ -643,6 +663,15 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--json")
     x.add_argument("--file")
     s.set_defaults(func=cmd_gaps_answer)
+    gsub.add_parser("show", help="print the waiting topics as JSON, as the desktop app reads them").set_defaults(
+        func=cmd_gaps_show)
+    s = gsub.add_parser("set", help='answer one as the app does: {"base": "<from show>", "changes": {"topic": "<key>", '
+                                    '"answer": "no"}}')
+    x = s.add_mutually_exclusive_group(required=True)
+    x.add_argument("--json")
+    x.add_argument("--file")
+    s.set_defaults(func=cmd_gaps_set)
+    gsub.add_parser("undo", help="take back the last answer").set_defaults(func=cmd_gaps_undo)
     gsub.add_parser("done", help="end the interview and list jobs your answers may improve").set_defaults(
         func=cmd_gaps_done)
     s = gsub.add_parser("due", help="is a gap interview due")
