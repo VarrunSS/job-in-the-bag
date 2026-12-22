@@ -253,7 +253,11 @@ def bullets_from(data: dict[str, Any], path: Path) -> list[Bullet]:
 # ---------------------------------------------------------------- facts.toml
 
 def load_facts(path: Path) -> Facts:
-    data = read_toml(path)
+    return facts_from(read_toml(path), path)
+
+
+def facts_from(data: dict[str, Any], path: Path) -> Facts:
+    """The checked facts in parsed facts.toml data; `path` is named in the errors."""
     problems: list[str] = []
     facts = Facts()
     skills = data.get("skills", {})

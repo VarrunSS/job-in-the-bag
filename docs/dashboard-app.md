@@ -30,10 +30,23 @@ The **Bullets** tab lists your approved bullets by role, with search. You can ad
 - **A bullet keeps its role.** To move one, add it to the other role and delete it here.
 - **Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.
 
+## Edit your facts
+
+The **Facts** tab holds what every resume is checked against: your skills, your never-claim list and your allowed numbers. You can search all three, and change one thing at a time.
+
+- **A skill** has how well you know it, the roles where you used it, the most years you can claim, and other names for it. A role can differ from the rest, for example strong in one job and working knowledge in another.
+- **A skill that bullets use cannot be deleted.** The page names those bullets, so you can change them first.
+- **A stricter fact is always saved.** If you lower a skill, take a role away or add to your never-claim list, and a bullet or a resume track no longer fits, the save says which.
+- **A skill cannot be on your never-claim list too.** Delete it from one before you add it to the other.
+- **Names are fixed.** To rename a skill, add the new one and delete the old one.
+- **Deleting asks first. Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.
+
+Banned wording, and the rule that keeps a skill to tech stack or skills lines, are still set in `facts.toml`.
+
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, and saving or undoing preferences and bullets.
+- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, and saving or undoing preferences, bullets and facts.
 - **It opens only** resumes, their folders and job postings.
 
 The design is in [design/desktop-app.md](design/desktop-app.md).

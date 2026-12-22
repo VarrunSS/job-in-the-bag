@@ -1,5 +1,5 @@
 """Command line: init, next, submit, skip, add, status, report, doctor, tailor, check, render, export,
-template import, mark, mark-stale, sync-plan, sync-apply, dashboard, profile, bullets, stats, forget, demo, gaps."""
+template import, mark, mark-stale, sync-plan, sync-apply, dashboard, profile, bullets, facts, stats, forget, demo, gaps."""
 from __future__ import annotations
 
 import argparse
@@ -14,6 +14,7 @@ from jobinthebag import (
     dashboard,
     db,
     demo,
+    factsedit,
     forget,
     gaps,
     outcomes,
@@ -245,6 +246,21 @@ def cmd_profile_undo(args: argparse.Namespace) -> int:
     home = get_home()
     print(profileedit.undo(home, db.utcnow()))
     _refresh_dashboard(home)
+    return 0
+
+
+def cmd_facts_show(args: argparse.Namespace) -> int:
+    print(json.dumps(factsedit.current(get_home()), ensure_ascii=True))
+    return 0
+
+
+def cmd_facts_set(args: argparse.Namespace) -> int:
+    print(factsedit.save(get_home(), *_base_and_changes(args, "facts"), db.utcnow()))
+    return 0
+
+
+def cmd_facts_undo(args: argparse.Namespace) -> int:
+    print(factsedit.undo(get_home(), db.utcnow()))
     return 0
 
 
@@ -575,6 +591,15 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--file")
     s.set_defaults(func=cmd_bullets_set)
     bsub.add_parser("undo", help="put back the bullets as they were before the last save").set_defaults(func=cmd_bullets_undo)
+    g = sub.add_parser("facts", help="read or change your facts, as the desktop app does")
+    fsub = g.add_subparsers(dest="facts_command", required=True)
+    fsub.add_parser("show", help="print the facts as JSON").set_defaults(func=cmd_facts_show)
+    s = fsub.add_parser("set", help='make one change: {"base": "<from show>", "changes": {"delete_skill": "<name>"}}')
+    x = s.add_mutually_exclusive_group(required=True)
+    x.add_argument("--json")
+    x.add_argument("--file")
+    s.set_defaults(func=cmd_facts_set)
+    fsub.add_parser("undo", help="put back the facts as they were before the last save").set_defaults(func=cmd_facts_undo)
     s = sub.add_parser("stats", help="response and interview rates, funnel counts and threshold suggestions")
     s.add_argument("--since", help="YYYY-MM-DD: applications on or after this date, jobs found on or after it")
     s.add_argument("--json", action="store_true")

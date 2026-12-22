@@ -148,7 +148,7 @@ class ItemTest(unittest.TestCase):
         return tomllib.loads(text)["bullet"]
 
     def test_change_one_entry(self):
-        out = tomledit.set_item(BANK, "bullet", 1, {"text": "New", "tags": ["x"]})
+        out = tomledit.set_table(BANK, ("bullet", 1), {"text": "New", "tags": ["x"]})
         want = self.bank(BANK)
         want[1].update(text="New", tags=["x"])
         self.assertEqual(self.bank(out), want)
@@ -156,19 +156,19 @@ class ItemTest(unittest.TestCase):
             self.assertIn(c, out)
 
     def test_change_keeps_comments_inside_the_entry(self):
-        out = tomledit.set_item(BANK, "bullet", 0, {"role": "Testco", "tags": []})
+        out = tomledit.set_table(BANK, ("bullet", 0), {"role": "Testco", "tags": []})
         self.assertIn('role = "Testco"   # inner', out)
         self.assertIn("# why a\ntags = []", out)
 
     def test_add_goes_at_the_end_with_its_comment(self):
         for text in (BANK, BANK.rstrip("\n")):
-            out = tomledit.add_item(text, "bullet", {"id": "n", "tags": ["q\"#"]}, "# mine")
+            out = tomledit.add_table(text, ("bullet",), {"id": "n", "tags": ["q\"#"]}, "# mine", many=True)
             self.assertEqual(self.bank(out), [*self.bank(BANK), {"id": "n", "tags": ["q\"#"]}])
             self.assertTrue(out.endswith('\n\n# mine\n[[bullet]]\nid = "n"\ntags = ["q\\"#"]\n'))
 
     def test_remove_keeps_headings_and_drops_the_tools_own_line(self):
         for i in range(3):
-            out = tomledit.remove_item(BANK, "bullet", i, ("# added by a tool",))
+            out = tomledit.remove_table(BANK, ("bullet", i), ("# added by a tool",))
             want = self.bank(BANK)
             del want[i]
             self.assertEqual(self.bank(out), want)
@@ -179,23 +179,143 @@ class ItemTest(unittest.TestCase):
 
     def test_items_keep_crlf(self):
         text = BANK.replace("\n", "\r\n")
-        for out in (tomledit.set_item(text, "bullet", 0, {"id": "z", "more": "y"}), tomledit.remove_item(text, "bullet", 1),
-                    tomledit.add_item(text, "bullet", {"id": "n"}, "# mine"),
-                    tomledit.add_item(text.removesuffix("\r\n"), "bullet", {"id": "n"}, "# mine")):
+        for out in (tomledit.set_table(text, ("bullet", 0), {"id": "z", "more": "y"}), tomledit.remove_table(text, ("bullet", 1)),
+                    tomledit.add_table(text, ("bullet",), {"id": "n"}, "# mine", many=True),
+                    tomledit.add_table(text.removesuffix("\r\n"), ("bullet",), {"id": "n"}, "# mine", many=True)):
             self.assertNotIn("\n", out.replace("\r\n", ""))
             self.bank(out)
 
     def test_remove_the_last_entry_without_a_final_line_break(self):
         for text in (BANK.rstrip("\n"), BANK.rstrip("\n").replace("\n", "\r\n")):
-            self.assertEqual(self.bank(tomledit.remove_item(text, "bullet", 2)), self.bank(BANK)[:2])
+            self.assertEqual(self.bank(tomledit.remove_table(text, ("bullet", 2))), self.bank(BANK)[:2])
 
     def test_entries_laid_out_another_way_are_refused(self):
         for text in ('bullet = [{ id = "a" }, { id = "b" }]\n',
                      '[[bullet]]\nid = "a"\n[[bullet]]\nid = "b"\n[bullet.more]\nx = 1\n'):
-            for act in (lambda t=text: tomledit.remove_item(t, "bullet", 1),
-                        lambda t=text: tomledit.set_item(t, "bullet", 5, {"id": "z"})):
+            for act in (lambda t=text: tomledit.remove_table(t, ("bullet", 1)),
+                        lambda t=text: tomledit.set_table(t, ("bullet", 5), {"id": "z"})):
                 with self.subTest(text), self.assertRaisesRegex(JobInTheBagError, "edit it by hand"):
                     act()
+
+
+FACTS = '''\
+# What is true.
+[skills."C#"]   # main
+depth = "strong"
+years = 9   # since 2015
+roles = ["Testco"]
+
+# ---- Tools
+[skills.Redis]
+depth = "strong"
+
+[skills.Redis.depth_by_role]
+Testco = "working"
+
+[numbers.allowed]
+"*" = ["9 years"]
+Testco = ["40%",
+  "3x"]
+
+[never_claim]
+items = [
+  # tools
+  { name = "Kubernetes", aliases = ["K8s", "kube"] },   # never ran it
+  "Kafka, or streams",  # only read about it
+  "PhD"   # no
+]
+'''
+NEVER = ("never_claim",)
+
+
+class TableTest(unittest.TestCase):
+    def test_set_and_remove_keys_of_a_named_table(self):
+        out = tomledit.set_table(FACTS, ("skills", "C#"), {"roles": ["Testco", "Examplecorp"], "years": None,
+                                                         "depth_by_role": {"Testco": "working", "A b": "strong"}})
+        want = tomllib.loads(FACTS)
+        del want["skills"]["C#"]["years"]
+        want["skills"]["C#"].update(roles=["Testco", "Examplecorp"], depth_by_role={"Testco": "working", "A b": "strong"})
+        self.assertEqual(tomllib.loads(out), want)
+        self.assertIn('depth_by_role = { Testco = "working", "A b" = "strong" }', out)
+        self.assertIn("# main", out)
+        self.assertNotIn("# since 2015", out)
+
+    def test_removing_a_missing_key_changes_nothing(self):
+        self.assertEqual(tomledit.set_table(FACTS, ("skills", "Redis"), {"years": None}), FACTS)
+
+    def test_add_and_remove_a_named_table(self):
+        for name in ("Go", "ASP.NET Core", 'a"b'):
+            for text in (FACTS, FACTS.replace("\n", "\r\n")):
+                out = tomledit.add_table(text, ("skills", name), {"depth": "strong", "roles": []}, "# mine")
+                self.assertEqual(tomllib.loads(out)["skills"][name], {"depth": "strong", "roles": []})
+                self.assertEqual(tomledit.remove_table(out, ("skills", name), ("# mine",)), text)
+
+    def test_remove_takes_the_sub_tables_and_keeps_the_heading(self):
+        out = tomledit.remove_table(FACTS, ("skills", "Redis"))
+        want = tomllib.loads(FACTS)
+        del want["skills"]["Redis"]
+        self.assertEqual(tomllib.loads(out), want)
+        self.assertIn("# ---- Tools", out)
+
+    def test_a_table_that_is_not_there(self):
+        for act in (lambda: tomledit.remove_table(FACTS, ("skills", "Go")),
+                    lambda: tomledit.set_table(FACTS, ("skills", "Go"), {"depth": "strong"})):
+            with self.assertRaisesRegex(JobInTheBagError, "by hand"):
+                act()
+
+
+class ListTest(unittest.TestCase):
+    def change(self, text, section, key, index, value):
+        out = tomledit.set_entry(text, section, key, index, value)
+        want = tomllib.loads(text)
+        node = want
+        for name in section:
+            node = node[name]
+        items = node[key]
+        if index is None:
+            items.append(value)
+        elif value is None:
+            del items[index]
+        else:
+            items[index] = value
+        self.assertEqual(tomllib.loads(out), want)
+        return out
+
+    def test_other_entries_keep_their_lines(self):
+        for text in (FACTS, FACTS.replace("\n", "\r\n")):
+            nl = "\r\n" if "\r" in text else "\n"
+            for index, value in ((None, "New"), (0, None), (1, None), (2, None), (0, {"name": "Kubernetes", "aliases": []}),
+                                 (1, "Kafka")):
+                with self.subTest(index=index, value=value, nl=nl):
+                    out = self.change(text, NEVER, "items", index, value)
+                    self.assertNotIn("\n", out.replace("\r\n", "") if nl == "\r\n" else "")
+                    before = [x for i, x in enumerate(text.split(nl)) if "items" in x or "#" in x]
+                    lost = [x for x in before if x not in out.split(nl)]
+                    self.assertLessEqual(len(lost), 1, lost)
+
+    def test_a_new_entry_goes_on_its_own_line(self):
+        self.assertIn('  "PhD",   # no\n  "New",\n]', self.change(FACTS, NEVER, "items", None, "New"))
+
+    def test_a_removed_entry_takes_its_own_comment(self):
+        out = self.change(FACTS, NEVER, "items", 1, None)
+        self.assertNotIn("only read", out)
+        self.assertIn("# never ran it", out)
+
+    def test_lists_on_one_line_and_in_other_shapes(self):
+        for items in ('["a", "b"]', '["a, ]", \'b"\',]', "[ ]", "[]", '[\n]', '["a",\n"b", "c"]', '[ # why\n]', '["""a\n,b""", "c"]'):
+            text = f'[never_claim]\nitems = {items}   # end\nother = 1\n'
+            n = len(tomllib.loads(text)["never_claim"]["items"])
+            for index, value in [(None, "x"), *((i, None) for i in range(n)), *((i, "y") for i in range(n))]:
+                with self.subTest(items=items, index=index, value=value):
+                    self.assertIn("# end", self.change(text, NEVER, "items", index, value))
+
+    def test_numbers_by_role(self):
+        self.change(FACTS, ("numbers", "allowed"), "Testco", None, "5s")
+        self.change(FACTS, ("numbers", "allowed"), "*", 0, None)
+
+    def test_a_missing_list_is_made(self):
+        for text in ("", "[never_claim]\n"):
+            self.assertEqual(tomllib.loads(tomledit.set_entry(text, NEVER, "items", None, "x")), {"never_claim": {"items": ["x"]}})
 
 
 if __name__ == "__main__":

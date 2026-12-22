@@ -50,7 +50,7 @@ pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px
 </div>
 <div id="bar" hidden>
   <strong>JobInTheBag</strong>
-  <nav id="tabs" aria-label="Sections"><button type="button" data-view="jobs" aria-current="page">Jobs</button><button type="button" data-view="preferences">Preferences</button><button type="button" data-view="bullets">Bullets</button></nav>
+  <nav id="tabs" aria-label="Sections"><button type="button" data-view="jobs" aria-current="page">Jobs</button><button type="button" data-view="preferences">Preferences</button><button type="button" data-view="bullets">Bullets</button><button type="button" data-view="facts">Facts</button></nav>
   <button type="button" id="refresh">Refresh</button>
   <button type="button" id="setbtn">Settings</button>
   <div id="msg" role="status" aria-live="polite"></div>
@@ -78,8 +78,8 @@ const $ = id => document.getElementById(id);
 const KEY = /^[A-Za-z0-9][A-Za-z0-9:._@+=-]*$/;   // as the engine: never a leading dash
 const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"];
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
-const VIEWS = ["jobs", "preferences", "bullets"];
-const SAVES = { preferences: "profile", bullets: "bullets" };   // what a tab may save or undo, and the command for it
+const VIEWS = ["jobs", "preferences", "bullets", "facts"];
+const SAVES = { preferences: "profile", bullets: "bullets", facts: "facts" };   // what a tab may save or undo, and the command for it
 const HASH = /^[A-Za-z0-9=&%._+-]{0,300}$/;
 const STORE = "jobinthebag-app";
 

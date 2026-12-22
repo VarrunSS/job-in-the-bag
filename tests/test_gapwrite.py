@@ -94,7 +94,7 @@ class GapWriteTest(unittest.TestCase):
             with self.assertRaises(JobInTheBagError) as e:
                 self.write({"skill": skill})
             self.assertIn("never-claim", str(e.exception))
-            self.assertIn("by hand", str(e.exception))
+            self.assertIn("delete it there first", str(e.exception))
         self.assertEqual(self.snapshot(), before)
 
     def test_new_alias_clashing_with_existing_skill_refused(self):

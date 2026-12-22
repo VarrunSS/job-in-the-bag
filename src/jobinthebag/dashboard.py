@@ -887,7 +887,7 @@ def build(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime)
     return render(collect(conn, home, profile, now))
 
 
-APP_VIEWS = ("jobs", "preferences", "bullets")
+APP_VIEWS = ("jobs", "preferences", "bullets", "facts")
 
 
 def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> dict[str, Any]:
@@ -901,6 +901,9 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
     elif view == "bullets":
         from jobinthebag import bulletedit, bulletspage
         page = bulletspage.render(bulletedit.current(home))
+    elif view == "facts":
+        from jobinthebag import factsedit, factspage
+        page = factspage.render(factsedit.current(home))
     else:
         profile = load_profile(home)
         conn = db.connect(db_path(home))

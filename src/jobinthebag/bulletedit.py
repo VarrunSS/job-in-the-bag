@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag import db, fileedit, gapwrite, tomledit, workflow
-from jobinthebag.config import bullets_path, db_path, facts_path, job_work_dir, load_profile, track_json_path
+from jobinthebag.config import bullets_path, db_path, facts_path, job_work_dir, load_profile
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.models import NEEDS_REVIEW, READY
 from jobinthebag.resume import model
@@ -20,17 +20,6 @@ from jobinthebag.resume.tracer import source_text_problems
 MAX_TEXT = 1000
 EDITABLE = ("text", "tags", "skills", "tracks")   # not the role: plans hold bullets by role
 _OWN_COMMENTS = ("# added in the dashboard app on ", "# added by the gap interview on ")
-
-
-def _track_roles(home: Path) -> dict[str, list[str]]:
-    """Each track's roles in resume order. A track that has no usable JSON file has none."""
-    out: dict[str, list[str]] = {}
-    for t in load_profile(home).tracks:
-        try:
-            out[t.name] = model.work_names(model.load_track(track_json_path(home, t)))
-        except ResumeError:
-            out[t.name] = []
-    return out
 
 
 def _used_by(home: Path) -> dict[str, list[str]]:
@@ -62,7 +51,7 @@ def current(home: Path) -> dict[str, Any]:
     home = Path(home)
     path = bullets_path(home)
     base = workflow._sha(path)   # before reading, so a change in between is caught at the save
-    bank, facts, tracks, used = model.load_bullets(path), model.load_facts(facts_path(home)), _track_roles(home), _used_by(home)
+    bank, facts, tracks, used = model.load_bullets(path), model.load_facts(facts_path(home)), gapwrite.track_roles(home), _used_by(home)
     names = dict.fromkeys([r for roles in tracks.values() for r in roles] + [b.role for b in bank])
     roles = []
     for role in names:
@@ -114,7 +103,7 @@ def _clean_one(key: str, value: Any) -> Any:
 
 
 def _list_problems(home: Path, b: dict[str, Any], facts: model.Facts, others: list[model.Bullet]) -> list[str]:
-    return (gapwrite.bullet_shape_problems(b, {t: set(r) for t, r in _track_roles(home).items()})
+    return (gapwrite.bullet_shape_problems(b, gapwrite.track_roles(home))
             + gapwrite.bullet_list_problems([b], facts, others))
 
 
@@ -132,7 +121,7 @@ def _add(home: Path, text: str, bank: list[model.Bullet], value: Any, now: datet
     _refuse(_list_problems(home, new, facts, bank)
             + source_text_problems(new["text"], facts, new["role"], " ".join(b.text for b in bank)))
     entry = {"id": gapwrite.new_bullet_id("app", now, {b.id for b in bank}), **new}
-    return (tomledit.add_item(text, "bullet", entry, f"{_OWN_COMMENTS[0]}{now:%Y-%m-%d}"),
+    return (tomledit.add_table(text, ("bullet",), entry, f"{_OWN_COMMENTS[0]}{now:%Y-%m-%d}", many=True),
             f"added a bullet to {new['role']}")
 
 
@@ -164,7 +153,7 @@ def _edit(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple[
     message = f"changed a bullet of {role}"
     if after or wording:
         message += "\nwarning: it still has a problem it had before: " + "; ".join(dict.fromkeys(after + wording))
-    return tomledit.set_item(text, "bullet", i, changes), message
+    return tomledit.set_table(text, ("bullet", i), changes), message
 
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
@@ -185,7 +174,7 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
         i = _index(bank, changes["delete"])
         if len(bank) == 1:
             raise JobInTheBagError("your bullet bank needs at least one bullet, so add another before deleting this one")
-        text = tomledit.remove_item(text, "bullet", i, _OWN_COMMENTS)
+        text = tomledit.remove_table(text, ("bullet", i), _OWN_COMMENTS)
         message = f"deleted a bullet from {bank[i].role}"
     data = text.encode("utf-8")
     if data == raw:

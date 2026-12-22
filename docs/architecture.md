@@ -91,6 +91,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default), `preferences` or `bullets`. |
 | `profile show`, `set`, `undo` | Reads, changes and restores the search preferences, as the desktop app does. |
 | `bullets show`, `set`, `undo` | Reads the bullet bank, adds, edits or deletes one bullet, and restores it, as the desktop app does. |
+| `facts show`, `set`, `undo` | Reads the facts, changes one skill, never-claim entry or list of numbers, and restores them, as the desktop app does. |
 | `stats [--since D] [--json]` | Response and interview rates, funnel counts and threshold suggestions. |
 | `gaps list`, `tag`, `retopic`, `answer`, `done`, `due` | The gap interview (see "Gap interview"). |
 

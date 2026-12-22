@@ -25,7 +25,7 @@ _HEADER = re.compile(r"^\s*\[\s*skills\s*\.\s*(.+?)\s*\]\s*(?:#.*)?$")
 _ANY_HEADER = re.compile(r"^\s*\[")
 
 
-def _squash(text: str) -> str:
+def squash_name(text: str) -> str:
     return re.sub(r"[\s._\-]+", "", str(text).lower())
 
 
@@ -33,20 +33,21 @@ def _texts(v: Any) -> bool:
     return isinstance(v, list) and all(isinstance(x, str) and x.strip() for x in v)
 
 
-def track_roles_of(home: Path) -> dict[str, set[str]]:
-    out: dict[str, set[str]] = {}
+def track_roles(home: Path) -> dict[str, list[str]]:
+    """Each track's roles in resume order. A track that has no usable JSON file has none."""
+    out: dict[str, list[str]] = {}
     for t in load_profile(home).tracks:
         try:
-            out[t.name] = set(model.work_names(model.load_track(track_json_path(home, t))))
+            out[t.name] = model.work_names(model.load_track(track_json_path(home, t)))
         except ResumeError:
-            out[t.name] = set()
+            out[t.name] = []
     return out
 
 
-def _find_skill(facts: model.Facts, name: str) -> model.Skill | None:
-    want = _squash(name)
+def find_skill(facts: model.Facts, name: str) -> model.Skill | None:
+    want = squash_name(name)
     for sk in facts.skills.values():
-        if want in {_squash(sk.name), *(_squash(a) for a in sk.aliases)}:
+        if want in {squash_name(sk.name), *(squash_name(a) for a in sk.aliases)}:
             return sk
     return None
 
@@ -143,31 +144,31 @@ def _check_skill(skill: Any, facts: model.Facts, roles_ok: set[str]) -> list[str
     if not _texts(aliases):
         out.append("skill.aliases must be a list of names")
     elif isinstance(name, str) and name.strip():
-        existing = _find_skill(facts, name)
+        existing = find_skill(facts, name)
         if existing is None:
             for a in aliases:
-                other = _find_skill(facts, a)
+                other = find_skill(facts, a)
                 if other is not None:
                     out.append(f"alias {a!r} is already {other.name} in facts.toml")
-        elif [a for a in aliases if _squash(a) not in {_squash(x) for x in [existing.name, *existing.aliases]}]:
+        elif [a for a in aliases if squash_name(a) not in {squash_name(x) for x in [existing.name, *existing.aliases]}]:
             out.append(f"{existing.name} is already in facts.toml; add new aliases to it by hand")
-    out += _never_claim_clashes([n for n in [name, *(aliases if _texts(aliases) else [])] if isinstance(n, str)],
+    out += never_claim_clashes([n for n in [name, *(aliases if _texts(aliases) else [])] if isinstance(n, str)],
                                 facts)
     return out
 
 
-def _never_claim_clashes(names: list[str], facts: model.Facts) -> list[str]:
+def never_claim_clashes(names: list[str], facts: model.Facts) -> list[str]:
     """A skill name or alias that is on the never-claim list: saving it would make a skill the checks then block."""
     out = []
     for item, aliases in facts.never_claim_terms():
-        spellings = {_squash(x) for x in [item, *aliases]}
-        if any(_squash(n) in spellings for n in names if n.strip()):
+        spellings = {squash_name(x) for x in [item, *aliases]}
+        if any(squash_name(n) in spellings for n in names if n.strip()):
             out.append(f"{item} is on the never-claim list in facts.toml; if that is no longer true, "
-                       f"remove it from [never_claim] by hand first")
+                       "delete it there first")
     return out
 
 
-def bullet_shape_problems(b: Any, track_roles: dict[str, set[str]]) -> list[str]:
+def bullet_shape_problems(b: Any, roles: dict[str, list[str]]) -> list[str]:
     if not isinstance(b, dict):
         return ['each bullet must be {"role", "text", "skills", "tracks", "tags"?}']
     out = []
@@ -181,11 +182,11 @@ def bullet_shape_problems(b: Any, track_roles: dict[str, set[str]]) -> list[str]
         out.append(NO_TRACK)
     else:
         for t in tracks:
-            if t not in track_roles:
+            if t not in roles:
                 out.append(f"track {t!r} does not exist")
-            elif role not in track_roles[t]:
+            elif role not in roles[t]:
                 out.append(f"track {t} has no role {role!r}")
-    if not any(role in r for r in track_roles.values()):
+    if not any(role in r for r in roles.values()):
         out.append(f"{role!r} is not a role (work name) in any track")
     for k in ("skills", "tags"):
         if not _texts(b.get(k, [])):
@@ -218,18 +219,18 @@ def bullet_list_problems(bullets: list[dict], facts: model.Facts, bank: list[mod
     seen: set[tuple[str, str]] = set()
     for b in bullets:
         role, text = b["role"], b["text"].strip()
-        if (role, _squash(text)) in seen:
+        if (role, squash_name(text)) in seen:
             out.append(f"the same bullet is in this answer twice for {role}")
-        seen.add((role, _squash(text)))
+        seen.add((role, squash_name(text)))
         for s in b.get("skills", []):
-            sk = _find_skill(facts, s)
+            sk = find_skill(facts, s)
             if sk is None:
                 out.append(f"bullet skill {s!r} is not in facts.toml")
             elif not sk.allowed_in(role):
                 out.append(f"{sk.name} is not confirmed for {role}")
             elif sk.depth_in(role) != "strong":
                 out.append(f"{sk.name} is working knowledge in {role}, so it cannot be in a bullet")
-        if any(x.role == role and _squash(x.text) == _squash(text) for x in bank):
+        if any(x.role == role and squash_name(x.text) == squash_name(text) for x in bank):
             out.append(f"this bullet is already in the bullet bank for {role}")
     return out
 
@@ -249,14 +250,14 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     facts_raw, bullets_raw = ff.read_bytes(), bf.read_bytes()
     facts = model.load_facts(ff)
     bank = model.load_bullets(bf)
-    track_roles = track_roles_of(home)
-    roles_ok = set().union(*track_roles.values()) if track_roles else set()
+    roles = track_roles(home)
+    roles_ok = {r for names in roles.values() for r in names}
 
     problems = _check_skill(skill, facts, roles_ok) if skill is not None else []
     if not problems and skill is not None:
         skill = {**skill, "roles": list(dict.fromkeys(skill["roles"]))}
     for b in bullets:
-        problems += bullet_shape_problems(b, track_roles)
+        problems += bullet_shape_problems(b, roles)
     if problems:
         raise JobInTheBagError("; ".join(problems))
 
@@ -266,7 +267,7 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     out = {"skill": None, "roles_added": [], "bullets": []}
     try:
         if skill is not None:
-            existing = _find_skill(facts, skill["name"])
+            existing = find_skill(facts, skill["name"])
             if existing is None:
                 block = [f"[skills.{quote(skill['name'].strip())}]", f"depth = {quote(skill['depth'])}",
                          f"roles = {quote_list(skill['roles'])}"]

@@ -64,4 +64,12 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 - **Comments:** a deleted bullet takes the comments inside it. A comment above it stays, since it is often a heading, unless the engine wrote it.
 - **Saves wait** while a tailor, critique, fix or recheck step is open, since those rest on the bullet bank.
 
+### Facts
+
+- **One change per save**, named by its key: `add_skill`, `edit_skill`, `delete_skill`, `numbers`, `add_never`, `edit_never` or `delete_never`, checked by `factsedit.py`.
+- **Looser and stricter are treated differently.** A change that would leave a bullet without its skill is refused. A change that makes the facts stricter is always saved, since refusing it would keep a claim the user has just said is not true. The profile check runs before and after, and what is new comes back as a warning.
+- **Used by bullets** means the bullet lists the skill or its text names it, found the way the tracer finds it.
+- **The file keeps its shape.** `tomledit.set_entry` changes one entry of a list and leaves the other lines alone, and refuses a layout it cannot edit safely.
+- **Shared page code:** `editkit.py` holds the page, the one-at-a-time editor, the delete question and the place each tab keeps, for Bullets and Facts.
+
 **Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. [The dashboard app](../dashboard-app.md) documents it.
