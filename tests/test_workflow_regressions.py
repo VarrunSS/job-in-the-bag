@@ -121,12 +121,12 @@ class AdhocPlans(TailorCase):
 
     def test_data_changes_warn_but_export_goes_ahead(self):
         key = self.to_ready()
-        with open(self.home / "bullets.toml", "a", encoding="utf-8") as f:
+        with open(self.home / "facts.toml", "a", encoding="utf-8") as f:
             f.write("\n# edited after the critique\n")
         msg = workflow.export_job(self.home, key, now=NOW, render_kw=render_kw(FakeRunner()))
         self.assertEqual(self.job(key)["status"], "exported")
         self.assertIn("warning", msg)
-        self.assertIn("bullets.toml", msg)
+        self.assertIn("facts.toml", msg)
 
     def test_unchanged_data_gives_no_warning(self):
         key = self.to_ready()

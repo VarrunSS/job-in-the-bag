@@ -428,7 +428,8 @@ def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet
                template_lines: list[tuple[str, str]] | None = None, require_top: bool = False) -> Report:
     """All checks on one tailoring plan. `pages` is a real page count when a PDF exists. `template_lines` are the
     fixed lines of a DOCX template ((label, text) pairs), which no plan ever wrote: they get the text checks too.
-    `require_top` is for a new plan: it must have the `top` field. An older plan without it skips those checks."""
+    `require_top` is for a new plan: it must have the `top` field and tell each achievement once. An older plan skips
+    those checks."""
     rep = Report()
     try:
         built = build_resume(track, plan, bullets, track_name)
@@ -445,6 +446,8 @@ def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet
     matcher = SkillMatcher(facts)
 
     _check_bullets(rep, plan, index)
+    if require_top:
+        _check_repeats(rep, plan, index)
     _check_characters(rep, segs)
     _check_skills(rep, segs, matcher, facts, track)
     _check_numbers(rep, segs, track, facts, matcher)
@@ -461,6 +464,18 @@ def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet
     _check_keywords(rep, plan, resume, facts)
     _check_length(rep, resume, pages, paper)
     return rep
+
+
+def _check_repeats(rep: Report, plan: dict[str, Any], index: dict[str, Bullet]) -> None:
+    """A new plan tells each achievement once."""
+    bad = []
+    for entries in plan["roles"].values():
+        picks = [index[e["id"]] for e in entries if e["id"] in index]
+        bad += [f"{a.id} and {b.id}" for i, a in enumerate(picks) for b in picks[i + 1:] if same_work(a.text, b.text)]
+    if bad:
+        rep.add("FAIL", "repeats", f"{_list(bad)}: two wordings of one achievement; keep one")
+    else:
+        rep.add("PASS", "repeats", "each achievement is told once")
 
 
 def _check_bullets(rep: Report, plan: dict[str, Any], index: dict[str, Bullet]) -> None:
@@ -1009,6 +1024,29 @@ def overlap(text: str, source: str) -> float:
     """Jaccard overlap of the content words of two texts, 0 to 1."""
     a, b = _content_words(text), _content_words(source)
     return len(a & b) / len(a | b) if a | b else 1.0
+
+
+SAME_WORK = 0.7          # share of the shorter bullet's content words that another wording of the same work also has
+
+
+def same_work(a: str, b: str) -> bool:
+    """Two wordings of one achievement: one has nearly all that the other says."""
+    x, y = _content_words(a), _content_words(b)
+    short = min(len(x), len(y))
+    return short >= 4 and len(x & y) / short >= SAME_WORK
+
+
+def wordings(bullets: list[Bullet]) -> list[list[Bullet]]:
+    """The bullets with the wordings of one achievement together, the fullest first; otherwise in the order given."""
+    out: list[list[Bullet]] = []
+    for b in bullets:
+        near = [g for g in out if g[0].role == b.role and any(same_work(b.text, x.text) for x in g)]
+        if not near:
+            out.append([b])
+            continue
+        near[0].extend([x for g in near[1:] for x in g] + [b])
+        out = [g for g in out if not any(g is n for n in near[1:])]
+    return [sorted(g, key=lambda b: -len(_content_words(b.text))) for g in out]
 
 
 def _is_condensed(text: str, source: str) -> bool:

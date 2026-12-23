@@ -14,15 +14,19 @@ function open() {
   page.press("Yes");
   return page;
 }
+function openNew() {
+  const p = open(); p.tick("f-to-new", true);
+  return p;
+}
 function twoRoles() {
-  const p = open();
+  const p = openNew();
   p.tick("f-r0", true); p.tick("f-r1", true); p.set("f-text", "Built live search with RxJS.");
   return p;
 }
 
 const tests = {
   "with one role the bullet is for it"() {
-    const p = open(); p.tick("f-r1", true); p.set("f-text", "Built it.");
+    const p = openNew(); p.tick("f-r1", true); p.set("f-text", "Built it.");
     assert.deepEqual(p.save().bullet, { role: "Testco", text: "Built it." });
   },
   "with several roles the user says which"() {
@@ -49,6 +53,30 @@ const tests = {
   "a typed bullet stays in sight with working knowledge"() {
     const p = twoRoles(); p.set("f-depth", "working");
     assert.equal(p.save(), undefined); assert.match(p.said(), /know it well/); assert.equal(p.id("f-text").value, "Built live search with RxJS.");
+  },
+  "an existing bullet is updated in place"() {
+    const p = open(); p.tick("f-r1", true);
+    const ids = p.id("f-which").kids.map(o => o.val);
+    assert.ok(ids.includes("te-1")); assert.ok(!ids.includes("ex-1"), "only roles ticked as strong");
+    p.set("f-which", "te-1");
+    assert.match(p.id("f-text").value, /messaging layer/);
+    assert.equal(p.save(), undefined); assert.match(p.said(), /add the detail/);
+    p.set("f-text", "Built a messaging layer with RxJS.");
+    assert.deepEqual(p.save().bullet, { id: "te-1", text: "Built a messaging layer with RxJS." });
+  },
+  "no bullet saves the skill alone"() {
+    const p = open(); p.tick("f-r1", true);
+    assert.equal(p.save().bullet, null);
+  },
+  "what was typed for each choice is kept"() {
+    const p = open(); p.tick("f-r1", true); p.set("f-which", "te-1"); p.set("f-text", "Changed.");
+    p.tick("f-to-new", true); assert.equal(p.id("f-text").value, ""); p.set("f-text", "New one.");
+    p.tick("f-to-up", true); assert.equal(p.id("f-text").value, "Changed.");
+    p.tick("f-to-new", true); assert.equal(p.id("f-text").value, "New one.");
+  },
+  "a bullet whose role is not ticked is not saved"() {
+    const p = open(); p.tick("f-r1", true); p.set("f-which", "te-1"); p.set("f-text", "Changed."); p.tick("f-r1", false); p.tick("f-r0", true);
+    assert.equal(p.save(), undefined); assert.match(p.said(), /tick Testco/);
   },
 };
 

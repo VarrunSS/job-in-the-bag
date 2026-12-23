@@ -14,7 +14,7 @@ export class Node {
   get textContent() { return this.text + this.kids.map(k => k.textContent).join(""); }
   get value() {
     if (this.tag !== "select") return this.val ?? "";
-    const has = this.kids.map(k => k.val);
+    const has = this.all().filter(n => n.tag === "option").map(k => k.val);
     return has.includes(this.val) ? this.val : has[0] ?? "";
   }
   set value(v) { this.val = String(v); }

@@ -1,6 +1,8 @@
 """The Bullets page of the desktop app: it lists the bank and asks its parent window to save."""
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -50,6 +52,16 @@ class BulletsPageTest(unittest.TestCase):
         self.assertIn('<html lang="en">', html)
         self.assertIn(dashboard.CSP, html)
         self.assertIsNone(re.search("[\u2013\u2014]", html))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_wordings_in_the_page(self):
+        old = next(b for b in bulletedit.current(self.home)["bullets"] if b["id"] == "te-1")
+        bulletedit.save(self.home, bulletedit.current(self.home)["base"], {"add": {
+            "role": old["role"], "text": old["text"][:-1] + ", with weekly releases.", "skills": old["skills"],
+            "tags": ["extra"], "tracks": old["tracks"]}}, NOW)
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("bullets_page.mjs"))], input=self.page(),
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_payload(self):
         payload = dashboard.app_payload(self.home, NOW, view="bullets")

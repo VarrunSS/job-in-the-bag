@@ -66,6 +66,8 @@ Check the plan against its shape: `track`, `top` (2 to 4 entries), `headline`, `
 - **Every bullet is a bank `id` for that role.**
   - Pick the 4 to 6 that best evidence the JD's must-haves for recent roles, and fewer for old roles.
   - Order them most relevant first.
+  - Tell each achievement once. Two bank bullets that are wordings of the same work count as one: pick the one that fits this job best. The engine refuses a plan with both.
+  - A bank bullet may hold more detail than this job needs. Shorten it in `text` to what the JD asks for, in the bullet's own words, and keep its result. Leave it whole when all of it helps.
 - **Rewording may only carry the JD's terms onto facts the bullet already has.**
   - Never add a number, tool, result, scope or adjective that the bullet and `facts_path` do not support.
   - A skill may appear in a role's bullet only if `facts_path` lists that role for it.

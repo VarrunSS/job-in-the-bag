@@ -56,8 +56,8 @@ from jobinthebag.resume import build as rbuild
 from jobinthebag.resume import docx_convert as rconvert
 from jobinthebag.resume import docx_template as rtemplate
 from jobinthebag.resume import model as rmodel
+from jobinthebag.resume import picked, tracer
 from jobinthebag.resume import render as rrender
-from jobinthebag.resume import tracer
 
 ATS_PREFIXES = ("gh:", "lv:", "ab:")
 DONE_WINDOW = timedelta(hours=1)
@@ -1258,8 +1258,9 @@ def _track_file(home: Path, profile: Profile, track_name: str) -> Path:
     return track_json_path(home, tr)
 
 
-def _load_tailor_data(home: Path, profile: Profile, track_name: str) -> TailorData:
-    """The user's resume data for a track. Raises ResumeError naming the file that is wrong."""
+def _load_tailor_data(home: Path, profile: Profile, track_name: str, plan_in: Path | None = None) -> TailorData:
+    """The user's resume data for a track, with the bullets as the plan in the work folder `plan_in` picked them.
+    Raises ResumeError naming the file that is wrong."""
     tr = next((t for t in profile.tracks if t.name == track_name), profile.tracks[0])
     tfile = track_json_path(home, tr)
     template, error, sha = None, "", ""
@@ -1270,7 +1271,8 @@ def _load_tailor_data(home: Path, profile: Profile, track_name: str) -> TailorDa
             template = rtemplate.load_template(docx)
         except rtemplate.TemplateError as e:
             error = str(e)
-    return TailorData(tr.name, tfile, rmodel.load_track(tfile), rmodel.load_bullets(bullets_path(home)),
+    bank = rmodel.load_bullets(bullets_path(home))
+    return TailorData(tr.name, tfile, rmodel.load_track(tfile), picked.bank_for(plan_in, bank) if plan_in else bank,
                       rmodel.load_facts(facts_path(home)), template, error, sha)
 
 
@@ -1483,6 +1485,9 @@ def _submit_plan(stage: str, conn, home, profile, action, payload, result, now, 
     data = _load_tailor_data(home, profile, payload["track"])
     resume, rep = _evaluate(profile, data, plan_file, new_plan=True)
     wd = job_work_dir(home, key)
+    canonical = wd / "plan.json"
+    if plan_file.resolve() == canonical.resolve():
+        picked.keep(wd, data.bullets)
     if stage == "tailor" or rep.passed:
         _save_outputs(wd, resume, rep)
     else:
@@ -1498,11 +1503,11 @@ def _submit_plan(stage: str, conn, home, profile, action, payload, result, now, 
             raise _check_failed(fails, attempt)
         _needs_review(conn, home, key, rid, now, fails, f"the check still fails after {attempt} tries")
         return f"{key}: needs_review, the check still fails after {attempt} tries"
-    canonical = wd / "plan.json"
     if stage == "fix" and canonical.is_file():
         shutil.copyfile(canonical, wd / "plan-v1.json")
     if plan_file.resolve() != canonical.resolve():
         shutil.copyfile(plan_file, canonical)
+        picked.keep(wd, data.bullets)
     if stage == "tailor":
         db.bump(conn, rid, "tailored")
     if stage == "fix":
@@ -1624,7 +1629,7 @@ def _make_ready(conn, home: Path, profile: Profile, job: sqlite3.Row, rid: int, 
     key = job["key"]
     wd = job_work_dir(home, key)
     try:
-        data = _load_tailor_data(home, profile, job["track"])
+        data = _load_tailor_data(home, profile, job["track"], wd)
     except ResumeError as e:
         _needs_review(conn, home, key, rid, now, [str(e)], "resume data problem")
         return f"{key}: needs_review, {e}"
@@ -1736,8 +1741,8 @@ def _job_context(home: Path, key: str, plan_file: str | Path | None, track_name:
         conn.close()
     if job is None:
         raise WorkflowError(f"no job {key}")
-    data = _load_tailor_data(home, profile, track_name or job["track"] or profile.tracks[0].name)
     wd = job_work_dir(home, key)
+    data = _load_tailor_data(home, profile, track_name or job["track"] or profile.tracks[0].name, None if plan_file else wd)
     wd.mkdir(parents=True, exist_ok=True)
     if plan_file:
         src = Path(plan_file)
@@ -1784,7 +1789,7 @@ def render_job(home: Path, key: str, plan_file: str | Path | None = None, track_
 def _approval_hashes(home: Path, data: TailorData, wd: Path) -> dict[str, str]:
     """SHA-256 of everything the critic's approval rests on: the plan and the data it was built from."""
     return {"plan": _sha(wd / "plan.json"), "track": _sha(data.track_file),
-            "bullets": _sha(bullets_path(home)), "facts": _sha(facts_path(home)), "template": data.template_sha}
+            "picked": _sha(wd / picked.NAME), "facts": _sha(facts_path(home)), "template": data.template_sha}
 
 
 def _approval(conn: sqlite3.Connection, key: str) -> dict[str, Any] | None:
@@ -1810,7 +1815,7 @@ def export_job(home: Path, key: str, force: bool = False, now: datetime | None =
         wd = job_work_dir(home, key)
         if not (wd / "plan.json").is_file():
             raise WorkflowError(f"no plan for {key}; run `jobinthebag tailor {key}` first")
-        data = _load_tailor_data(home, profile, job["track"])
+        data = _load_tailor_data(home, profile, job["track"], wd)
         warnings: list[str] = []
         approved = _approval(conn, key) if job["status"] in (READY, EXPORTED) else None
         if approved:
@@ -1821,8 +1826,10 @@ def export_job(home: Path, key: str, force: bool = False, now: datetime | None =
             if "template" in approved and now_hashes["template"] != approved["template"]:
                 raise WorkflowError(f"{key}: the DOCX template changed since the critic approved this job (not even "
                                     f"--force exports it); run `jobinthebag tailor {key}` to review it again")
-            for name, label in (("track", data.track_file.name), ("bullets", "bullets.toml"),
-                                ("facts", "facts.toml")):
+            if approved.get("picked") and now_hashes["picked"] != approved["picked"]:
+                raise WorkflowError(f"{key}: the bullets kept with the plan differ from those the critic approved (not even "
+                                    f"--force exports it); run `jobinthebag tailor {key}` to review it again")
+            for name, label in (("track", data.track_file.name), ("facts", "facts.toml")):
                 if approved.get(name) and now_hashes[name] != approved[name]:
                     warnings.append(f"warning: {label} changed since the critic approved this job; "
                                     f"read the resume before you send it")

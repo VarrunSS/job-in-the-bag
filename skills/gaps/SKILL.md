@@ -27,9 +27,10 @@ The critic lists, for each tailored job, what the job asks for that the resume c
    - **Skip:** run `ENGINE gaps answer "<topic>" --json '{"answer": "skip"}'`. It is asked again next time.
    - **Yes:**
      - Ask whether it is strong (used hands on, could talk about it in depth) or working knowledge, unless the answer already makes it plain.
-     - If the user wants a bullet, or the gap says no bullet shows it, ask what they did in a line or two. Draft one bullet per role in the style of their existing bullets. Use only what they said: no new numbers, tools, results or scope. Show the draft and ask them to keep, edit or skip it. A working skill cannot be in a bullet, so offer a bullet only for strong.
+     - If the user wants a bullet, or the gap says no bullet shows it, ask what they did in a line or two. Then run `ENGINE bullets show` and look for a bullet of that role about the same work. If there is one, add the detail to it: draft its new text and show it beside the old one. Add a new bullet only for work no bullet covers. Draft one bullet per role in the style of their existing bullets. Use only what they said: no new numbers, tools, results or scope. Show the draft and ask them to keep, edit or skip it. A working skill cannot be in a bullet, so offer a bullet only for strong.
      - Write the answer to a file and run `ENGINE gaps answer "<topic>" --file <file>`:
        `{"answer": "yes", "skill": {"name": "<skill>", "roles": ["<company>"], "depth": "strong" or "working"}, "bullets": [{"role": "<company>", "text": "<kept text>", "skills": ["<skill>"], "tracks": ["<track>"]}]}`.
+       To change a bullet they have, the item is `{"id": "<bullet id>", "text": "<kept text>"}` instead.
        Leave out `skill` when it is already in facts for those roles and only a bullet is new. Leave out `bullets` when there is none. `tracks` are the profile's track names that include that role.
      - If the engine refuses, explain the reason in plain words and fix the answer with the user, or skip the topic.
    - If two topics turn out to be the same thing, run `ENGINE gaps retopic "<one>" "<other>"` and ask once.

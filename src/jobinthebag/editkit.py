@@ -103,7 +103,7 @@ function chips(name,label,start,hint,options,onchange){
       button('+ Add',function(){take();input.focus();},'','Add to '+label),data])],hint)};
 }
 
-/* o: key (what is edited, for draw), label, save (button text), nodes, chips, note, value(), problem(), change(value),
+/* o: key (what is edited, for draw), label, save (button text), nodes, chips, value(), problem(), change(value),
    back() (where the focus goes on Cancel), first (the field to start in), ready (it can be saved as it opens). Returns the function to call on any edit. */
 function edit(o){
   asking=null;
@@ -120,7 +120,6 @@ function edit(o){
   }
   var node=h('div',{class:'editor',role:'group','aria-label':o.label},[
     h('div',{class:'fields'},o.nodes),
-    o.note?h('p',{class:'hint',text:o.note}):null,
     h('div',{class:'acts'},[save,button('Cancel',function(){editor=null;draw();dirty();o.back();}),msg])]);
   node.addEventListener('mousedown',function(e){   /* leaving a field adds a chip, which would move the button from under the click */
     if(e.target.closest('.acts,.checks'))e.preventDefault();});

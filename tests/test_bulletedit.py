@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobinthebag import bulletedit, cli, db, factsedit
-from jobinthebag.config import db_path, job_work_dir
+from jobinthebag.config import db_path
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model
 from tests.resume_fixtures import copy_home
@@ -221,20 +221,64 @@ class BulletEditTest(unittest.TestCase):
                 db.close_action(conn, action, {}, NOW)
                 conn.commit()
 
-    def test_bullets_used_by_a_waiting_resume_are_marked(self):
-        conn = db.connect(db_path(self.home))
-        self.addCleanup(conn.close)
-        for key, status in (("li:1", "ready"), ("li:2", "needs_review"), ("li:3", "applied"), ("li:4", "ready")):
-            conn.execute("INSERT INTO jobs (key, source, company, role, status, found_at, updated_at) "
-                         "VALUES (?, 'linkedin', ?, 'Dev', ?, '2026-12-22', '2026-12-22')",
-                         (key, "Co " + key[-1], status))
-            folder = job_work_dir(self.home, key)
-            folder.mkdir(parents=True)
-            plan = "{broken" if key == "li:4" else json.dumps({"roles": {"Testco": [{"id": "te-1"}]}})
-            (folder / "plan.json").write_text(plan, encoding="utf-8")
-        conn.commit()
-        used = {b["id"]: b["used_by"] for b in bulletedit.current(self.home)["bullets"]}
-        self.assertEqual((used["te-1"], used["te-2"]), (["Co 1", "Co 2"], []))
+    def two_wordings(self):
+        """The first bullet of Testco, with a second wording that says more."""
+        first = self.bank()["te-1"]
+        text = first.text[:-1] + ", with weekly releases."
+        self.save({"add": {**NEW, "text": text}})
+        return first, next(b for i, b in self.bank().items() if i.startswith("app-"))
+
+    def merge(self, *ids, **values):
+        old = self.bank()[ids[-1]]
+        return self.save({"merge": {"ids": list(ids), "text": old.text, "skills": old.skills, "tags": old.tags,
+                                    "tracks": old.tracks, **values}})
+
+    def test_wordings_of_one_achievement_are_grouped(self):
+        self.assertTrue(all(len(g) == 1 for g in bulletedit.current(self.home)["groups"]))
+        first, other = self.two_wordings()
+        groups = bulletedit.current(self.home)["groups"]
+        self.assertIn([other.id, first.id], groups)   # the fullest first
+        self.assertEqual(sorted(i for g in groups for i in g), sorted(self.bank()))
+
+    def test_a_new_bullet_like_an_old_one_says_so(self):
+        text = self.bank()["te-1"].text[:-1] + ", with weekly releases."
+        self.assertIn("another wording", self.save({"add": {**NEW, "text": text}}))
+        self.assertNotIn("another wording", self.save({"add": NEW}))
+
+    def test_merge(self):
+        first, other = self.two_wordings()
+        before = self.file.read_text(encoding="utf-8")
+        count = len(self.bank())
+        self.assertEqual(self.merge(first.id, other.id, tags=["one"]), "merged 2 wordings into one bullet of Testco")
+        bank = self.bank()
+        self.assertEqual(len(bank), count - 1)
+        self.assertEqual((bank[first.id].text, bank[first.id].tags), (other.text, ["one"]))
+        self.assertNotIn(other.id, bank)
+        self.assertEqual(bulletedit.current(self.home)["last_save"], "This brings back the 2 wordings you merged for Testco.")
+        bulletedit.undo(self.home, NOW)
+        self.assertEqual(self.file.read_text(encoding="utf-8"), before)
+
+    def test_merge_keeping_the_first_wording(self):
+        first, other = self.two_wordings()
+        self.merge(other.id, first.id)
+        self.assertEqual(self.bank()[first.id], first)
+        self.assertNotIn(other.id, self.bank())
+
+    def test_merge_refusals(self):
+        first, other = self.two_wordings()
+        for ids, why in (([first.id], "at least two"), ([first.id, first.id], "at least two"), ("te-1", "at least two"),
+                         ([first.id, "gone"], "not in your bullet bank"), ([first.id, "ex-1"], "same role")):
+            with self.subTest(ids=ids):
+                value = {"ids": ids, "text": first.text, "skills": first.skills, "tags": [], "tracks": ["A"]}
+                self.refused(lambda value=value: self.save({"merge": value}), why)
+        self.refused(lambda: self.merge(first.id, other.id, text="Ran it on Kubernetes."), "Kubernetes")
+        self.refused(lambda: self.merge(first.id, other.id, skills=["Nope"]), "not in facts.toml")
+
+    def test_merge_with_an_old_wording_problem_only_warns(self):
+        first, other = self.two_wordings()
+        text = self.file.read_text(encoding="utf-8").replace(other.text, other.text[:-1] + " \u2014 fast.")
+        self.file.write_text(text, encoding="utf-8")
+        self.assertIn("\nwarning: ", self.merge(first.id, other.id))
 
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()

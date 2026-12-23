@@ -1,20 +1,21 @@
 """Write a gap interview "yes" into the user's facts.toml and bullets.toml.
 
-Only adds: a new [skills."X"] block, new roles on an existing skill, and new [[bullet]] blocks. The user's
-comments and layout are kept. Both files are worked out and checked in memory, then replaced together or not at all."""
+It adds a new [skills."X"] block or new roles on an existing skill, and new [[bullet]] blocks, or it changes the text of
+a bullet the user has, so that a new detail does not become a second copy of it. The user's comments and layout are kept. Both files are worked out and checked in memory, then replaced together or not at all."""
 from __future__ import annotations
 
 import re
 import tomllib
 from collections.abc import Container
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from jobinthebag import fileedit, tomledit
-from jobinthebag.config import bullets_path, facts_path, load_profile, track_json_path
+from jobinthebag.config import bullets_path, facts_path, load_profile, track_json_path, work_dir
 from jobinthebag.errors import JobInTheBagError, ResumeError
-from jobinthebag.resume import model
+from jobinthebag.resume import model, picked
 from jobinthebag.resume.tracer import source_text_problems, squash
 from jobinthebag.resume.validate import validate_profile_data
 
@@ -153,15 +154,6 @@ def new_bullet_id(prefix: str, now: datetime, taken: Container[str]) -> str:
     return out
 
 
-def bullet_problems(bullets: list[dict], facts: model.Facts, bank: list[model.Bullet]) -> list[str]:
-    """Why these new bullets may not join `bank`."""
-    approved = " ".join(x.text for x in bank)
-    out = bullet_list_problems(bullets, facts, bank)
-    for b in bullets:
-        out += source_text_problems(b["text"].strip(), facts, b["role"], approved)
-    return list(dict.fromkeys(out))
-
-
 def bullet_list_problems(bullets: list[dict], facts: model.Facts, bank: list[model.Bullet]) -> list[str]:
     """The checks beside the wording: repeats, and skills the facts do not confirm for the role."""
     out = []
@@ -184,9 +176,27 @@ def bullet_list_problems(bullets: list[dict], facts: model.Facts, bank: list[mod
     return out
 
 
+def _changed_bullets(items: list[dict], bank: list[model.Bullet], skill: str | None) -> dict[int, model.Bullet]:
+    """Place in the bank -> the bullet as {"id", "text"} changes it, which now shows `skill` too."""
+    at = {b.id: i for i, b in enumerate(bank)}
+    out: dict[int, model.Bullet] = {}
+    for x in items:
+        if set(x) != {"id", "text"} or not (isinstance(x["text"], str) and x["text"].strip()) or "\n" in x["text"]:
+            raise JobInTheBagError('to change a bullet, send {"id", "text"}, with the text on one line')
+        i = at.get(x["id"]) if isinstance(x["id"], str) else None
+        if i is None:
+            raise JobInTheBagError("that bullet is not in your bullet bank")
+        if i in out:
+            raise JobInTheBagError("a bullet can be changed once in an answer")
+        old = bank[i]
+        more = [skill] if skill and name_key(skill) not in {name_key(s) for s in old.skills} else []
+        out[i] = replace(old, text=x["text"].strip(), skills=[*old.skills, *more])
+    return out
+
+
 def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
-    """Validate a yes answer and write it, keeping both old files for one undo. Returns {"skill", "roles_added",
-    "bullets"}; raises JobInTheBagError (every problem, joined by "; ") and leaves both files unchanged on any
+    """Validate a yes answer and write it, keeping both old files for one undo. An item of "bullets" is a new
+    bullet, or {"id", "text"} for one to change. Returns {"skill", "roles_added", "bullets", "changed"}; raises JobInTheBagError (every problem, joined by "; ") and leaves both files unchanged on any
     failure."""
     home = Path(home)
     if not isinstance(answer, dict):
@@ -200,6 +210,8 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     facts, bank = model.load_facts(ff), model.load_bullets(bf)   # first, for their clear errors
     facts_raw, bullets_raw = ff.read_bytes(), bf.read_bytes()
     roles = track_roles(home)
+    edits = [b for b in bullets if isinstance(b, dict) and "id" in b]
+    bullets = [b for b in bullets if not (isinstance(b, dict) and "id" in b)]
 
     problems = _check_skill(skill, facts, {r for names in roles.values() for r in names}) if skill is not None else []
     for b in bullets:
@@ -209,13 +221,23 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
 
     comment = f"{OWN_COMMENT}{now:%Y-%m-%d}, topic {topic}"
     ftext, btext = facts_raw.decode("utf-8"), bullets_raw.decode("utf-8")
-    out: dict[str, Any] = {"skill": None, "roles_added": [], "bullets": []}
+    out: dict[str, Any] = {"skill": None, "roles_added": [], "bullets": [], "changed": []}
     if skill is not None:
         ftext, out["skill"], out["roles_added"] = _add_skill(ftext, facts, skill, comment)
         facts = model.facts_from(tomllib.loads(ftext), ff)
-    problems = bullet_problems(bullets, facts, bank)
+    changed = _changed_bullets(edits, bank, out["skill"])
+    others = [b for i, b in enumerate(bank) if i not in changed]
+    problems = bullet_list_problems([*bullets, *(vars(b) for b in changed.values())], facts, others)
+    approved = " ".join(b.text for b in bank)
+    for b in [*bullets, *(vars(b) for b in changed.values())]:
+        problems += source_text_problems(b["text"].strip(), facts, b["role"], approved)
     if problems:
-        raise JobInTheBagError("; ".join(problems))
+        raise JobInTheBagError("; ".join(dict.fromkeys(problems)))
+    for i, b in changed.items():
+        new = {k: getattr(b, k) for k in ("text", "skills") if getattr(b, k) != getattr(bank[i], k)}
+        if new:
+            btext = tomledit.set_table(btext, ("bullet", i), new)
+            out["changed"].append(b.id)
     taken = {x.id for x in bank}
     for b in bullets:
         bid = new_bullet_id("gap", now, taken)
@@ -230,6 +252,8 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     after = [m for lvl, m in validate_profile_data(home, facts, new_bank) if lvl == "FAIL" and m not in before]
     if after:
         raise JobInTheBagError("the profile check fails after this answer: " + "; ".join(after))
+    if btext.encode("utf-8") != bullets_raw:
+        picked.keep_all(work_dir(home), bank)
     fileedit.replace_all(home, [(path, raw, text) for path, raw, text in ((ff, facts_raw, ftext), (bf, bullets_raw, btext))
                                 if text.encode("utf-8") != raw], BACKUPS)
     return out

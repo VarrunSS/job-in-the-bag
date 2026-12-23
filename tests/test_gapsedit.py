@@ -83,8 +83,7 @@ class GapsEditTest(unittest.TestCase):
 
     def test_yes_with_a_bullet(self):
         message = self.yes(bullet="Built live search\n in Angular with RxJS streams. ")
-        self.assertEqual(message, "saved: yes to RxJS, with the skill RxJS and a bullet for Examplecorp. The resumes "
-                                  "for Acme and Bolt can use it once you tailor them again")
+        self.assertEqual(message, "saved: yes to RxJS, with the skill RxJS and a bullet for Examplecorp")
         self.assertEqual(model.load_facts(self.files[0]).skills["RxJS"].roles, ["Examplecorp"])
         b = model.load_bullets(self.files[1])[-1]
         self.assertEqual((b.role, b.text, b.skills, b.tracks), ("Examplecorp", TEXT, ["RxJS"], ["A"]))
@@ -326,13 +325,45 @@ class GapsEditTest(unittest.TestCase):
         self.assertFalse(self.current()["can_undo"])
         self.refused(lambda: gapsedit.undo(self.home, NOW), "nothing to undo")
 
+    def add_to(self, bullet_id="ex-4", text=None, **kw):
+        old = next(b for b in model.load_bullets(self.files[1]) if b.id == bullet_id)
+        text = text or old.text[:-1] + ", with live search in RxJS."
+        return old, self.save({"topic": "rxjs", "answer": "yes", "skill": {"name": "RxJS", "roles": ["Examplecorp"], "depth": "strong"},
+                               "bullet": {"id": bullet_id, "text": text}, **kw})
+
+    def test_yes_changes_a_bullet_you_have(self):
+        count = len(model.load_bullets(self.files[1]))
+        old, message = self.add_to()
+        self.assertEqual(message, "saved: yes to RxJS, with the skill RxJS and a changed bullet for Examplecorp")
+        bank = model.load_bullets(self.files[1])
+        new = next(b for b in bank if b.id == old.id)
+        self.assertEqual((len(bank), new.text, new.skills), (count, old.text[:-1] + ", with live search in RxJS.", [*old.skills, "RxJS"]))
+        self.assertIn("a changed bullet for Examplecorp", self.current()["last_save"])
+        gapsedit.undo(self.home, NOW)
+        self.assertEqual(self.read(), self.original)
+
+    def test_changing_a_bullet_is_checked(self):
+        self.refused(lambda: self.add_to(text="Ran it on Kubernetes."), "Kubernetes")
+        self.refused(lambda: self.add_to("te-1"), "not confirmed for Testco")
+        self.refused(lambda: self.save({"topic": "rxjs", "answer": "yes", "bullet": {"id": "gone", "text": "x"},
+                                        "skill": {"name": "RxJS", "roles": ["Examplecorp"], "depth": "strong"}}), "not in your bullet bank")
+
+    def test_the_page_offers_each_achievement_once(self):
+        bank = model.load_bullets(self.files[1])
+        self.assertEqual([b["id"] for b in self.current()["bullets"]], [b.id for b in bank])
+        self.yes(bullet=next(b.text for b in bank if b.id == "ex-4")[:-1] + ", with live search in RxJS.")
+        self.assertEqual(len(self.current()["bullets"]), len(bank))
+        self.assertNotIn("ex-4", [b["id"] for b in self.current()["bullets"]])
+
     def test_a_removed_job_is_not_named(self):
         conn = db.connect(db_path(self.home))
         conn.execute("UPDATE jobs SET flags = ? WHERE key = 't:1'", (json.dumps(["removed"]),))
         conn.commit()
         conn.close()
-        self.assertIn("The resume for Bolt can use it once you tailor it again", self.yes())
-        self.assertNotIn("Acme", gaps.done(self.home, NOW))
+        self.yes()
+        done = gaps.done(self.home, NOW)
+        self.assertIn("Bolt", done)
+        self.assertNotIn("Acme", done)
 
     def test_commands(self):
         def run(*argv):

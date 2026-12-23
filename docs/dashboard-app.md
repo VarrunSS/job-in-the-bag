@@ -27,8 +27,10 @@ In the Bullets, Facts and Gaps tabs, a list of more than 10 items scrolls in its
 
 The **Bullets** tab lists your approved bullets by role, with search. You can add, edit or delete one at a time.
 
+- **Similar bullets are shown as one.** Several wordings of the same achievement in a role become one entry that says how many there are. **Show all** lists them, to edit or delete each. **Merge** turns them into one bullet: it starts from the fullest wording, marks what only the others say, and adds a detail with one click. Nothing is merged until you save, and you can keep the wordings apart.
 - **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, new text is checked in full; an old problem in a part you did not change gives a warning instead.
-- **Deleting asks first.** If a resume that is waiting for you uses the bullet, the question says which. That resume cannot be exported until you tailor it again.
+- **Changes count for new resumes.** A resume that is already tailored keeps the bullets it was built from.
+- **Deleting asks first.**
 - **A bullet keeps its role.** To move one, add it to the other role and delete it here.
 - **Undo last save** says what it will undo and asks first. It does not bring back a bullet with a skill you have since taken out of your facts. Saving waits for a scout run, as in Preferences.
 
@@ -49,9 +51,9 @@ Banned wording, and the rule that keeps a skill to tech stack or skills lines, a
 
 The **Gaps** tab lists what jobs asked for and your resume did not show, the most asked first. It asks about one topic at a time, with the rest beside it.
 
-- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can add one bullet in your own words. If you ticked more than one role, choose which one the bullet is for. It gets the same checks as in the Bullets tab, and joins every resume track that has that role.
+- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can put it in a bullet too: update one you have, or add a new one in your own words. If you add one and ticked more than one role, choose which one it is for. The text gets the same checks as in the Bullets tab, and a new bullet joins every resume track that has that role.
 - **No** is not asked again. **Skip** moves the topic to its own list, so you can come back to it.
-- **Nothing is tailored again by itself.** After a yes, the page names the resumes that asked for it. To use the answer there, run `jobinthebag tailor KEY` for the job.
+- **Nothing is tailored again by itself.** To use an answer for a job you have already tailored, run `jobinthebag tailor KEY`.
 - **Undo last save** takes back your last answer, and asks first. After a yes it puts back your facts and bullets too, so it is not offered once either file has changed since. The Facts and Bullets tabs do not undo a gap answer, since that would take back only part of it.
 - **A yes waits for a scout run**, as in Preferences. No and skip do not touch your files, so they can be saved at any time.
 

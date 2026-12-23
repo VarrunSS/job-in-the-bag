@@ -17,7 +17,7 @@ _CSS = """
 .said li{margin:0 0 4px}
 .card .acts{flex-wrap:wrap;margin:10px 0 0}
 .row .acts{margin:0}
-.fields[hidden]{display:none}
+.fields[hidden],.field[hidden]{display:none}
 .name{font-weight:650}
 .row p.name{margin:0}
 .has{color:var(--muted);font-size:13px}
@@ -47,9 +47,20 @@ function openYes(t){
     var row={role:r,on:on,note:note,ticked:false,node:h('label',{for:'f-r'+i},[on,h('span',{text:r}),note])};
     on.onchange=function(){row.ticked=on.checked;changed();};
     return row;});
-  var where=h('select',{id:'f-where'}),text=h('textarea',{id:'f-text',maxlength:'@TEXT@'}),bullet=h('div',{class:'fields'},[
-    field('Add a bullet in your own words','f-text',[text],'Optional. One sentence, true as written. It is checked against your facts when you save.'),
-    field('For the role','f-where',[where])]);
+  /* A detail belongs in the bullet it is about, so that comes first. What is typed for each choice is kept. */
+  var where=h('select',{id:'f-where'}),text=h('textarea',{id:'f-text',maxlength:'@TEXT@'}),which=h('select',{id:'f-which'});
+  var mode=state.bullets.length?'up':'new',mine=null,typed={};   /* mine is the bullet to update */
+  function go(id,label,to){
+    var b=h('input',{type:'radio',name:'f-to',id:id});b.onchange=function(){turn(to,mine);};
+    return {on:b,to:to,node:h('label',{for:id},[b,h('span',{text:label})])};}
+  var ways=[go('f-to-up','Update a bullet you have','up'),go('f-to-new','Add a new bullet','new')];
+  function turn(to,b){
+    typed[mode==='up'&&mine?mine.id:mode]=text.value;mode=to;mine=b;
+    var key=to==='up'&&b?b.id:to;text.value=typed[key]!==undefined?typed[key]:to==='up'&&b?b.text:'';changed();}
+  var words=field('Bullet','f-text',[text],'One sentence, true as written. It is checked against your facts when you save.');
+  var whichField=field('Which bullet?','f-which',[which],'Optional. Your new detail goes into it, so you do not end up with two of the same.'),whereField=field('For the role','f-where',[where]);
+  var bullet=h('div',{class:'fields'},[h('div',{class:'field',role:'group','aria-label':'Where should this go?'},[
+    h('label',{text:'Where should this go?'}),h('div',{class:'checks'},ways.map(function(w){return w.node;}))]),whichField,words,whereField]);
   var no=h('p',{class:'hint'});
   function strong(){   /* the ticked roles a bullet may show it in */
     if(had&&had.placement.length)return [];
@@ -66,12 +77,20 @@ function openYes(t){
     where.textContent='';   /* never a role the user did not choose: the claim would be about another job */
     (role?[]:['']).concat(can).forEach(function(r){where.appendChild(h('option',{value:r,text:r||'Choose the role'}));});
     where.value=role;
+    var some=state.bullets.filter(function(b){return can.indexOf(b.role)>=0||b===mine;});
+    which.textContent='';which.appendChild(h('option',{value:'',text:some.length?'No bullet, only the skill':'No bullet for this role yet'}));
+    some.forEach(function(b){which.appendChild(h('option',{value:b.id,text:b.role+': '+short(b.text)}));});
+    which.value=mine?mine.id:'';
+    ways.forEach(function(w){w.on.checked=w.to===mode;});
+    whichField.hidden=mode!=='up';whereField.hidden=mode!=='new';words.hidden=mode==='up'&&!mine;
     bullet.hidden=!can.length&&!text.value.trim();   /* what was typed never disappears */
     no.textContent=can.length?'':had&&had.placement.length?'Your facts keep '+had.name+' out of bullets.'
       :rows.some(function(r){return r.on.checked;})?'Working knowledge cannot go in a bullet.':'';
   }
   [name,text].forEach(function(n){n.addEventListener('input',changed);});
-  depth.onchange=changed;where.onchange=function(){picked=where.value;changed();};show();
+  depth.onchange=changed;
+  which.onchange=function(){turn('up',state.bullets.filter(function(b){return b.id===which.value;})[0]||null);};
+  where.onchange=function(){picked=where.value;changed();};show();
   touched=edit({key:t.key,label:'Yes to '+t.name,save:'Save answer',chips:[],ready:true,
     first:rows.filter(function(r){return !r.on.disabled;}).map(function(r){return r.on;})[0]||text,
     nodes:[field('Skill','f-name',[name],'As it should read on a resume.'),
@@ -83,10 +102,15 @@ function openYes(t){
       var said=text.value.trim();
       return {topic:t.key,answer:'yes',skill:{name:name.value.trim(),depth:depth.value,
         roles:rows.filter(function(r){return r.on.checked;}).map(function(r){return r.role;})},
-        bullet:said?{role:where.value,text:said}:null};},
+        bullet:mode==='up'?(mine?{id:mine.id,text:said}:null):said?{role:where.value,text:said}:null};},
     problem:function(){
       if(!name.value.trim()){name.focus();return 'name the skill first.';}
       if(!rows.some(function(r){return r.on.checked;})){if(rows.length)rows[0].on.focus();return 'tick where you used it first.';}
+      if(mode==='up'){
+        if(!mine)return '';
+        text.focus();
+        if(!text.value.trim()||text.value.trim()===mine.text)return 'add the detail to the bullet first, or choose no bullet.';
+        return strong().indexOf(mine.role)>=0?'':'tick '+mine.role+' and say you know it well there, or choose no bullet.';}
       if(text.value.trim()&&!where.value&&strong().length){where.focus();return 'choose the role the bullet is for.';}
       if(text.value.trim()&&!where.value){text.focus();return 'a bullet needs a role where you know it well. Change the depth, or clear the bullet.';}
       return '';},

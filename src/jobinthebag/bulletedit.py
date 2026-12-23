@@ -1,49 +1,23 @@
-"""Add, change, delete and undo one bullet of bullets.toml, for the dashboard app.
+"""Add, change, merge, delete and undo bullets of bullets.toml, one change at a time, for the dashboard app.
 
 A bullet gets the same checks as one from the gap interview. When a bullet is edited, its text is checked in full
 if it changed. What did not change is not a reason to refuse: an old problem there comes back as a warning."""
 from __future__ import annotations
 
-import json
 import tomllib
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import db, fileedit, gapwrite, tomledit, workflow
-from jobinthebag.config import bullets_path, db_path, facts_path, job_work_dir, load_profile
+from jobinthebag import fileedit, gapwrite, tomledit, workflow
+from jobinthebag.config import bullets_path, facts_path, load_profile, work_dir
 from jobinthebag.errors import JobInTheBagError, ResumeError
-from jobinthebag.models import NEEDS_REVIEW, READY
-from jobinthebag.resume import model
-from jobinthebag.resume.tracer import source_text_problems
+from jobinthebag.resume import model, picked
+from jobinthebag.resume.tracer import same_work, source_text_problems, wordings
 
 MAX_TEXT = 1000
 EDITABLE = ("text", "tags", "skills", "tracks")   # not the role: plans hold bullets by role
 _OWN_COMMENTS = ("# added in the dashboard app on ", gapwrite.OWN_COMMENT)
-
-
-def _used_by(home: Path) -> dict[str, list[str]]:
-    """Bullet id -> the companies whose waiting resume uses it: without the bullet, it cannot be exported."""
-    if not db_path(home).is_file():
-        return {}
-    conn = db.connect(db_path(home))
-    try:
-        jobs = conn.execute("SELECT key, company FROM jobs WHERE status IN (?, ?) ORDER BY company, key",
-                            (READY, NEEDS_REVIEW)).fetchall()
-    finally:
-        conn.close()
-    out: dict[str, list[str]] = {}
-    for job in jobs:
-        try:
-            plan = json.loads((job_work_dir(home, job["key"]) / "plan.json").read_text(encoding="utf-8-sig"))
-            ids = {e["id"] for entries in plan["roles"].values() for e in entries}
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            continue   # a plan that cannot be read cannot be exported either
-        for bullet_id in ids:
-            companies = out.setdefault(bullet_id, [])
-            if job["company"] not in companies:
-                companies.append(job["company"])
-    return out
 
 
 def current(home: Path) -> dict[str, Any]:
@@ -51,7 +25,7 @@ def current(home: Path) -> dict[str, Any]:
     home = Path(home)
     path = bullets_path(home)
     base = workflow._sha(path)   # before reading, so a change in between is caught at the save
-    bank, facts, tracks, used = model.load_bullets(path), model.load_facts(facts_path(home)), gapwrite.track_roles(home), _used_by(home)
+    bank, facts, tracks = model.load_bullets(path), model.load_facts(facts_path(home)), gapwrite.track_roles(home)
     names = dict.fromkeys([r for roles in tracks.values() for r in roles] + [b.role for b in bank])
     roles = []
     for role in names:
@@ -59,26 +33,29 @@ def current(home: Path) -> dict[str, Any]:
         skills = [s.name for s in facts.skills.values()
                   if s.allowed_in(role) and s.depth_in(role) == "strong" and not s.placement] if on else []
         roles.append({"name": role, "tracks": on, "skills": sorted(skills, key=str.casefold)})
-    bullets = [{"id": b.id, "role": b.role, "text": b.text, "skills": b.skills, "tags": b.tags, "tracks": b.tracks,
-                "used_by": used.get(b.id, [])} for b in bank]
-    return {"base": base, "roles": roles, "bullets": bullets, "can_undo": fileedit.can_undo(home, path, base),
-            "last_save": _last_save(fileedit.last_text(home, path, base), bank, used)}
+    bullets = [{"id": b.id, "role": b.role, "text": b.text, "skills": b.skills, "tags": b.tags, "tracks": b.tracks}
+               for b in bank]
+    return {"base": base, "roles": roles, "bullets": bullets,
+            "groups": [[b.id for b in g] for g in wordings(bank)], "can_undo": fileedit.can_undo(home, path, base),
+            "last_save": _last_save(fileedit.last_text(home, path, base), bank)}
 
 
-def _last_save(before: Path, bank: list[model.Bullet], used: dict[str, list[str]]) -> str:
+def _last_save(before: Path, bank: list[model.Bullet]) -> str:
     """What an undo would do, for the question it asks first."""
     try:
         old = {b.id: b for b in model.load_bullets(before)}
     except ResumeError:
         return ""
     new = {b.id: b for b in bank}
+    gone = [b for i, b in old.items() if i not in new]
+    if len(gone) > 1 or (gone and any(b.id in old and b != old[b.id] for b in bank)):
+        return f"This brings back the {len(gone) + 1} wordings you merged for {gone[0].role}."
     for b in bank:
         if b.id not in old:
-            waiting = f" (The resume waiting for {', '.join(used[b.id])} uses it.)" if b.id in used else ""
-            return f"This takes away the bullet you added to {b.role}: {b.text}{waiting}"
+            return f"This takes away the bullet you added to {b.role}: {b.text}"
         if b != old[b.id]:
             return f"This puts back the bullet of {b.role} you changed. It now says: {b.text}"
-    return next((f"This brings back the bullet you deleted from {b.role}: {b.text}" for i, b in old.items() if i not in new), "")
+    return next((f"This brings back the bullet you deleted from {b.role}: {b.text}" for b in gone), "")
 
 
 def _clean(value: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -120,9 +97,11 @@ def _add(home: Path, text: str, bank: list[model.Bullet], value: Any, now: datet
     facts = model.load_facts(facts_path(home))
     _refuse(_list_problems(home, new, facts, bank)
             + source_text_problems(new["text"], facts, new["role"], " ".join(b.text for b in bank)))
+    message = f"added a bullet to {new['role']}"
+    if any(b.role == new["role"] and same_work(b.text, new["text"]) for b in bank):
+        message += ". It looks like another wording of one you have, so the two are shown together"
     entry = {"id": gapwrite.new_bullet_id("app", now, {b.id for b in bank}), **new}
-    return (tomledit.add_table(text, ("bullet",), entry, f"{_OWN_COMMENTS[0]}{now:%Y-%m-%d}", many=True),
-            f"added a bullet to {new['role']}")
+    return (tomledit.add_table(text, ("bullet",), entry, f"{_OWN_COMMENTS[0]}{now:%Y-%m-%d}", many=True), message)
 
 
 def _index(bank: list[model.Bullet], bullet_id: Any) -> int:
@@ -156,12 +135,38 @@ def _edit(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple[
     return tomledit.set_table(text, ("bullet", i), changes), message
 
 
+def _merge(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple[str, str]:
+    """One bullet in place of several wordings of it. The first keeps its id and its place in the file."""
+    sent = _clean(value, ("ids", *EDITABLE))
+    ids = sent["ids"]
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids) or len(ids) < 2:
+        raise JobInTheBagError("choose at least two wordings to merge")
+    at = sorted(_index(bank, i) for i in ids)
+    olds, others = [bank[i] for i in at], [b for i, b in enumerate(bank) if i not in at]
+    role = olds[0].role
+    if any(b.role != role for b in olds):
+        raise JobInTheBagError("only bullets of the same role can be merged")
+    new = {k: _clean_one(k, sent[k]) for k in EDITABLE}
+    facts = model.load_facts(facts_path(home))
+    before = {p for b in olds for p in _list_problems(home, vars(b), facts, others)}
+    wording = source_text_problems(new["text"], facts, role, " ".join(b.text for b in bank))
+    known = any(new["text"] == " ".join(b.text.split()) for b in olds)   # an old problem is no reason to refuse
+    _refuse([p for p in _list_problems(home, {"role": role, **new}, facts, others) if p not in before] + ([] if known else wording))
+    message = f"merged {len(ids)} wordings into one bullet of {role}"
+    if known and wording:
+        message += "\nwarning: it still has a problem it had before: " + "; ".join(dict.fromkeys(wording))
+    for i in reversed(at[1:]):
+        text = tomledit.remove_table(text, ("bullet", i), _OWN_COMMENTS)
+    changes = {k: v for k, v in new.items() if v != getattr(olds[0], k)}
+    return (tomledit.set_table(text, ("bullet", at[0]), changes) if changes else text), message
+
+
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
-    """Make one change: {"add": {...}}, {"edit": {"id", ...}} or {"delete": "<id>"}. Raises JobInTheBagError,
-    leaving the file as it was, on any problem."""
+    """Make one change: {"add": {...}}, {"edit": {"id", ...}}, {"merge": {"ids", ...}} or
+    {"delete": "<id>"}. Raises JobInTheBagError, leaving the file as it was, on any problem."""
     home = Path(home)
-    if not isinstance(changes, dict) or len(changes) != 1 or not set(changes) <= {"add", "edit", "delete"}:
-        raise JobInTheBagError("send one bullet to add, edit or delete")
+    if not isinstance(changes, dict) or len(changes) != 1 or not set(changes) <= {"add", "edit", "merge", "delete"}:
+        raise JobInTheBagError("send one bullet to add, edit, merge or delete")
     fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
     path = bullets_path(home)
     raw = fileedit.read_at(path, base)
@@ -170,6 +175,8 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
         text, message = _add(home, text, bank, changes["add"], now)
     elif "edit" in changes:
         text, message = _edit(home, text, bank, changes["edit"])
+    elif "merge" in changes:
+        text, message = _merge(home, text, bank, changes["merge"])
     else:
         i = _index(bank, changes["delete"])
         if len(bank) == 1:
@@ -180,6 +187,7 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     if data == raw:
         return message
     model.bullets_from(tomllib.loads(text), path)   # as every other command will read it
+    picked.keep_all(work_dir(home), bank)
     fileedit.replace(home, path, raw, text)
     return message
 
@@ -195,6 +203,7 @@ def undo(home: Path, now: datetime) -> str:
     _refuse(gapwrite.bullet_list_problems([vars(b) for b in back], facts, []))
     approved = " ".join(b.text for b in bank)
     wording = [p for b in back for p in source_text_problems(b.text, facts, b.role, approved)]
+    picked.keep_all(work_dir(home), bank)
     fileedit.put_back(bullets_path(home), backup)
     return ("undone: your bullets are as they were before the last save"
             + (f"\nwarning: a bullet that came back has a problem: {'; '.join(dict.fromkeys(wording))}" if wording else ""))

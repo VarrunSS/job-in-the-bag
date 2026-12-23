@@ -320,7 +320,7 @@ def lock(conn: sqlite3.Connection) -> None:
 
 def record(home: Path, topic: str, result: Any, now: datetime) -> dict[str, Any]:
     """Record one answer: no, skip, or yes (written into facts and bullets after the checks). Returns {"topic",
-    "answer", "skill", "roles_added", "bullets", "wrote"}, where "wrote" names the files that changed, and keeps what an
+    "answer", "skill", "roles_added", "bullets", "changed", "wrote"}, where "wrote" names the files that changed, and keeps what an
     undo needs. The files and the topic change together or not at all."""
     from jobinthebag import fileedit, gapwrite, workflow
     from jobinthebag.config import bullets_path, facts_path
@@ -333,7 +333,7 @@ def record(home: Path, topic: str, result: Any, now: datetime) -> dict[str, Any]
         lock(conn)
         row = _topic_row(conn, topic, facts)
         kind = result["answer"]
-        out = {"topic": row["name"], "answer": kind, "skill": None, "roles_added": [], "bullets": [], "wrote": []}
+        out = {"topic": row["name"], "answer": kind, "skill": None, "roles_added": [], "bullets": [], "changed": [], "wrote": []}
         if kind != "yes":
             status = "no" if kind == "no" else "skipped"
             _keep_for_undo(conn, row, status, now, out, {})
@@ -374,6 +374,8 @@ def _note(out: dict[str, Any]) -> str:
                                                 if out["roles_added"] else ""))
     if out["bullets"]:
         parts.append(f"bullet(s) {', '.join(out['bullets'])}")
+    if out["changed"]:
+        parts.append(f"changed bullet(s) {', '.join(out['changed'])}")
     return "; ".join(parts)
 
 

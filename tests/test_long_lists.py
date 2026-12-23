@@ -35,6 +35,7 @@ class LongListsTest(unittest.TestCase):
         state = bulletedit.current(self.home)
         first, other = state["roles"][0]["name"], state["roles"][1]["name"]
         state["bullets"] = [{**state["bullets"][0], "id": f"b-{i}", "role": first if i < 14 else other} for i in range(16)]
+        state["groups"] = [[b["id"]] for b in state["bullets"]]
         self.check(bulletspage.render(state))
 
     def test_gaps(self):

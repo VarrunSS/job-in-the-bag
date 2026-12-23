@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag import bulletedit, fileedit, gaps, gapwrite, workflow
-from jobinthebag.config import bullets_path, facts_path, load_profile
+from jobinthebag.config import bullets_path, facts_path, load_profile, work_dir
 from jobinthebag.errors import JobInTheBagError
-from jobinthebag.models import EXPORTED, NEEDS_REVIEW, READY
-from jobinthebag.resume import model
+from jobinthebag.resume import model, picked
+from jobinthebag.resume.tracer import wordings
 
 SHOWN = 3   # gap texts for each topic
 
@@ -39,6 +39,7 @@ def current(home: Path, now: datetime) -> dict[str, Any]:
         conn.close()
     can_undo = kept is not None and not _changed_since(home, kept)
     return {"base": base, "topics": topics, "untagged": len(data["untagged"]), "skills": skills,
+            "bullets": [{"id": g[0].id, "role": g[0].role, "text": g[0].text} for g in wordings(model.load_bullets(bullets_path(home)))],
             "roles": list(dict.fromkeys(r for roles in tracks.values() for r in roles)),
             "can_undo": can_undo, "last_save": _undo_text(home, kept) if can_undo else ""}
 
@@ -52,9 +53,10 @@ def _wrote(home: Path, out: dict[str, Any]) -> str:
         parts.append(f"{', '.join(out['roles_added'])} added to the skill {out['skill']}")
     elif out["skill"] and "facts" in out["wrote"]:
         parts.append(f"the skill {out['skill']}")
-    if out["bullets"]:
-        roles = [b.role for b in model.load_bullets(bullets_path(home)) if b.id in out["bullets"]]
-        parts.append(f"{'a bullet' if len(roles) == 1 else f'{len(roles)} bullets'} for {', '.join(dict.fromkeys(roles))}")
+    for ids, one, many in ((out["bullets"], "a bullet", "bullets"), (out.get("changed", []), "a changed bullet", "changed bullets")):
+        if ids:   # an answer kept by an older version has no "changed"
+            roles = [b.role for b in model.load_bullets(bullets_path(home)) if b.id in ids]
+            parts.append(f"{one if len(roles) == 1 else f'{len(roles)} {many}'} for {', '.join(dict.fromkeys(roles))}")
     return " and ".join(parts)
 
 
@@ -72,8 +74,10 @@ def _yes(home: Path, changes: dict[str, Any]) -> dict[str, Any]:
         raise JobInTheBagError("the depth must be strong or working")
     out: dict[str, Any] = {"answer": "yes", "skill": {**skill, "name": names[0]}}
     if bullet is not None:
-        if not isinstance(bullet, dict) or set(bullet) != {"role", "text"}:
-            raise JobInTheBagError("a bullet needs its role and text")
+        if not isinstance(bullet, dict) or set(bullet) not in ({"role", "text"}, {"id", "text"}):
+            raise JobInTheBagError("a bullet needs its text, and its role or the id of the one to change")
+        if "id" in bullet:
+            return {**out, "bullets": [{"id": bullet["id"], "text": bulletedit._clean_text(bullet["text"])}]}
         role, known = bullet["role"], gapwrite.find_skill(model.load_facts(facts_path(home)), names[0])
         out["bullets"] = [{"role": role, "text": bulletedit._clean_text(bullet["text"]),
                            "skills": [known.name if known else names[0]],
@@ -90,20 +94,10 @@ def _waiting(conn: sqlite3.Connection, key: Any) -> str:
     return row["key"]
 
 
-def _asked(conn: sqlite3.Connection, key: str) -> str:
-    """The waiting resumes that asked for a topic, which only a new tailoring changes."""
-    names = list(dict.fromkeys(j["company"] for j in gaps.may_improve(conn, [key], (NEEDS_REVIEW, READY, EXPORTED))
-                               if j["company"]))
-    if not names:
-        return ""
-    who = f"{', '.join(names[:3])} and {len(names) - 3} more" if len(names) > 3 else " and ".join(
-        [x for x in (", ".join(names[:-1]), names[-1]) if x])
-    return f". The resume{'s' if len(names) > 1 else ''} for {who} can use it once you tailor {'them' if len(names) > 1 else 'it'} again"
-
-
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     """Store one answer: {"topic": "<key>", "answer": "no" | "skip"}, or "yes" with "skill": {"name", "roles",
-    "depth"} and "bullet": {"role", "text"} or null. Raises JobInTheBagError, changing nothing, on any problem."""
+    "depth"} and "bullet": {"role", "text"}, {"id", "text"} to change
+    one, or null. Raises JobInTheBagError, changing nothing, on any problem."""
     home = Path(home)
     kind = changes.get("answer") if isinstance(changes, dict) else None
     keys = {"topic", "answer", "skill", "bullet"} if kind == "yes" else {"topic", "answer"}
@@ -125,7 +119,7 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
         if kind == "skip":
             return f"skipped {out['topic']} for now"
         wrote = _wrote(home, out)
-        return (f"saved: yes to {out['topic']}" + (f", with {wrote}{_asked(conn, key)}" if wrote
+        return (f"saved: yes to {out['topic']}" + (f", with {wrote}" if wrote
                                                    else ". Your facts had it already"))
     finally:
         conn.close()
@@ -146,11 +140,8 @@ def _changed_since(home: Path, kept: dict[str, Any]) -> list[str]:
 def _undo_text(home: Path, kept: dict[str, Any]) -> str:
     """What an undo would do, for the question it asks first."""
     wrote = _wrote(home, kept)
-    used = bulletedit._used_by(home)
-    waiting = list(dict.fromkeys(c for b in kept["bullets"] for c in used.get(b, [])))
     said = "skip of" if kept["answer"] == "skip" else f"{kept['answer']} to"
-    return (f"This takes back your {said} {kept['topic']}, {f'with {wrote}, ' if wrote else ''}and asks about it again."
-            + (f" (The resume waiting for {', '.join(waiting)} uses the bullet.)" if waiting else ""))
+    return (f"This takes back your {said} {kept['topic']}, {f'with {wrote}, ' if wrote else ''}and asks about it again.")
 
 
 def undo(home: Path, now: datetime) -> str:
@@ -166,6 +157,8 @@ def undo(home: Path, now: datetime) -> str:
             raise JobInTheBagError(f"your {' and '.join(changed)} changed after that answer, so undo would lose the later change")
         if kept["wrote"]:
             fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
+        if "bullets" in kept["wrote"]:
+            picked.keep_all(work_dir(home), model.load_bullets(bullets_path(home)))
         gaps.lock(conn)
         if gaps.last_answer(conn) != kept:
             raise JobInTheBagError("your answers changed just now. Refresh, then try again")
