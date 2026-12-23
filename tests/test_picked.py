@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from jobinthebag import bulletedit, workflow
+from jobinthebag import bulletedit, config, db, workflow
 from jobinthebag.config import job_work_dir
 from jobinthebag.errors import WorkflowError
 from jobinthebag.resume import picked
@@ -68,6 +68,42 @@ class PickedTest(TailorCase):
         workflow.request_tailor(self.home, key, NOW)
         workflow.skip(self.home, self.nxt()["id"], now=NOW)
         self.assertEqual(self.resume(key), before)
+
+    def test_a_plan_that_was_never_submitted_reads_the_bank(self):
+        key = self.to_ready()
+        first = self.plan_ids(key)[0]
+        self.reword(first)
+        workflow.request_tailor(self.home, key, NOW)
+        a = self.nxt()
+        self.plan_result(a, mutated(GOOD, headline=GOOD["headline"] + " "))   # written, never submitted
+        workflow.skip(self.home, a["id"], now=NOW)
+        self.assertIn("in the team.", self.resume(key))
+        self.reword(first)   # and the copy kept before this change is of the new plan
+        self.assertEqual(self.resume(key).count("in the team in the team"), 0)
+
+    def old_approval(self, key):
+        """The job as an older version left it: its approval names the whole bank, and no bullets are kept."""
+        conn = db.connect(config.db_path(self.home))
+        self.addCleanup(conn.close)
+        row = conn.execute("SELECT id, data FROM events WHERE key = ? AND kind = 'ready' ORDER BY id DESC", (key,)).fetchone()
+        data = json.loads(row["data"])
+        del data["picked"]
+        data["bullets"] = workflow._sha(config.bullets_path(self.home))
+        conn.execute("UPDATE events SET data = ? WHERE id = ?", (json.dumps(data), row["id"]))
+        conn.commit()
+        (job_work_dir(self.home, key) / picked.NAME).unlink()
+
+    def test_an_old_approval_warns_only_about_changes_it_could_not_keep(self):
+        key = self.to_ready()
+        self.old_approval(key)
+        self.reword(self.plan_ids(key)[0])
+        self.assertNotIn("warning", self.export(key))
+
+        key = self.to_ready()
+        self.old_approval(key)
+        with open(config.bullets_path(self.home), "a", encoding="utf-8") as f:
+            f.write("\n# changed by hand\n")
+        self.assertIn("bullets.toml changed", self.export(key))
 
     def test_a_new_plan_tells_an_achievement_once(self):
         bank = {b["id"]: b for b in bulletedit.current(self.home)["bullets"]}

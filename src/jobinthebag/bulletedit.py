@@ -13,7 +13,7 @@ from jobinthebag import fileedit, gapwrite, tomledit, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile, work_dir
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import model, picked
-from jobinthebag.resume.tracer import same_work, source_text_problems, wordings
+from jobinthebag.resume.tracer import source_text_problems, wordings
 
 MAX_TEXT = 1000
 EDITABLE = ("text", "tags", "skills", "tracks")   # not the role: plans hold bullets by role
@@ -55,7 +55,7 @@ def _last_save(before: Path, bank: list[model.Bullet]) -> str:
             return f"This takes away the bullet you added to {b.role}: {b.text}"
         if b != old[b.id]:
             return f"This puts back the bullet of {b.role} you changed. It now says: {b.text}"
-    return next((f"This brings back the bullet you deleted from {b.role}: {b.text}" for b in gone), "")
+    return next((f"This brings back a bullet of {b.role} that the last save took out: {b.text}" for b in gone), "")
 
 
 def _clean(value: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -98,7 +98,7 @@ def _add(home: Path, text: str, bank: list[model.Bullet], value: Any, now: datet
     _refuse(_list_problems(home, new, facts, bank)
             + source_text_problems(new["text"], facts, new["role"], " ".join(b.text for b in bank)))
     message = f"added a bullet to {new['role']}"
-    if any(b.role == new["role"] and same_work(b.text, new["text"]) for b in bank):
+    if any(len(g) > 1 and any(b.id == "" for b in g) for g in wordings([*bank, model.Bullet(id="", **new)])):
         message += ". It looks like another wording of one you have, so the two are shown together"
     entry = {"id": gapwrite.new_bullet_id("app", now, {b.id for b in bank}), **new}
     return (tomledit.add_table(text, ("bullet",), entry, f"{_OWN_COMMENTS[0]}{now:%Y-%m-%d}", many=True), message)
@@ -187,7 +187,7 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     if data == raw:
         return message
     model.bullets_from(tomllib.loads(text), path)   # as every other command will read it
-    picked.keep_all(work_dir(home), bank)
+    picked.keep_all(work_dir(home), bullets_path(home), bank)
     fileedit.replace(home, path, raw, text)
     return message
 
@@ -203,7 +203,7 @@ def undo(home: Path, now: datetime) -> str:
     _refuse(gapwrite.bullet_list_problems([vars(b) for b in back], facts, []))
     approved = " ".join(b.text for b in bank)
     wording = [p for b in back for p in source_text_problems(b.text, facts, b.role, approved)]
-    picked.keep_all(work_dir(home), bank)
+    picked.keep_all(work_dir(home), bullets_path(home), bank)
     fileedit.put_back(bullets_path(home), backup)
     return ("undone: your bullets are as they were before the last save"
             + (f"\nwarning: a bullet that came back has a problem: {'; '.join(dict.fromkeys(wording))}" if wording else ""))

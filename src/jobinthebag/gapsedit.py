@@ -13,7 +13,6 @@ from jobinthebag import bulletedit, fileedit, gaps, gapwrite, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile, work_dir
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model, picked
-from jobinthebag.resume.tracer import wordings
 
 SHOWN = 3   # gap texts for each topic
 
@@ -39,7 +38,7 @@ def current(home: Path, now: datetime) -> dict[str, Any]:
         conn.close()
     can_undo = kept is not None and not _changed_since(home, kept)
     return {"base": base, "topics": topics, "untagged": len(data["untagged"]), "skills": skills,
-            "bullets": [{"id": g[0].id, "role": g[0].role, "text": g[0].text} for g in wordings(model.load_bullets(bullets_path(home)))],
+            "bullets": [{"id": b.id, "role": b.role, "text": b.text} for b in model.load_bullets(bullets_path(home))],
             "roles": list(dict.fromkeys(r for roles in tracks.values() for r in roles)),
             "can_undo": can_undo, "last_save": _undo_text(home, kept) if can_undo else ""}
 
@@ -158,7 +157,7 @@ def undo(home: Path, now: datetime) -> str:
         if kept["wrote"]:
             fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
         if "bullets" in kept["wrote"]:
-            picked.keep_all(work_dir(home), model.load_bullets(bullets_path(home)))
+            picked.keep_all(work_dir(home), bullets_path(home), model.load_bullets(bullets_path(home)))
         gaps.lock(conn)
         if gaps.last_answer(conn) != kept:
             raise JobInTheBagError("your answers changed just now. Refresh, then try again")

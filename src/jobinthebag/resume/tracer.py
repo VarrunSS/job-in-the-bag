@@ -471,7 +471,7 @@ def _check_repeats(rep: Report, plan: dict[str, Any], index: dict[str, Bullet]) 
     bad = []
     for entries in plan["roles"].values():
         picks = [index[e["id"]] for e in entries if e["id"] in index]
-        bad += [f"{a.id} and {b.id}" for i, a in enumerate(picks) for b in picks[i + 1:] if same_work(a.text, b.text)]
+        bad += [f"{a.id} and {b.id}" for i, a in enumerate(picks) for b in picks[i + 1:] if told_twice(a.text, b.text)]
     if bad:
         rep.add("FAIL", "repeats", f"{_list(bad)}: two wordings of one achievement; keep one")
     else:
@@ -1030,23 +1030,30 @@ SAME_WORK = 0.7          # share of the shorter bullet's content words that anot
 
 
 def same_work(a: str, b: str) -> bool:
-    """Two wordings of one achievement: one has nearly all that the other says."""
+    """Perhaps two wordings of one achievement: one has nearly all that the other says. A suggestion for the user."""
     x, y = _content_words(a), _content_words(b)
     short = min(len(x), len(y))
     return short >= 4 and len(x & y) / short >= SAME_WORK
 
 
+def told_twice(a: str, b: str) -> bool:
+    """Surely one achievement: besides, one of them adds next to nothing. Two similar jobs each have words of their own."""
+    x, y = _content_words(a), _content_words(b)
+    return same_work(a, b) and min(len(x - y), len(y - x)) < 2
+
+
 def wordings(bullets: list[Bullet]) -> list[list[Bullet]]:
-    """The bullets with the wordings of one achievement together, the fullest first; otherwise in the order given."""
+    """The bullets with the wordings of one achievement together, the fullest first; otherwise in the order given.
+    Each is compared with the fullest only, so that a short general bullet does not tie different ones together."""
     out: list[list[Bullet]] = []
-    for b in bullets:
-        near = [g for g in out if g[0].role == b.role and any(same_work(b.text, x.text) for x in g)]
-        if not near:
+    for b in sorted(bullets, key=lambda b: -len(_content_words(b.text))):
+        near = next((g for g in out if g[0].role == b.role and same_work(b.text, g[0].text)), None)
+        if near is None:
             out.append([b])
-            continue
-        near[0].extend([x for g in near[1:] for x in g] + [b])
-        out = [g for g in out if not any(g is n for n in near[1:])]
-    return [sorted(g, key=lambda b: -len(_content_words(b.text))) for g in out]
+        else:
+            near.append(b)
+    place = {b.id: i for i, b in enumerate(bullets)}
+    return sorted(out, key=lambda g: min(place[b.id] for b in g))
 
 
 def _is_condensed(text: str, source: str) -> bool:

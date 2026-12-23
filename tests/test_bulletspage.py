@@ -57,7 +57,7 @@ class BulletsPageTest(unittest.TestCase):
     def test_wordings_in_the_page(self):
         old = next(b for b in bulletedit.current(self.home)["bullets"] if b["id"] == "te-1")
         bulletedit.save(self.home, bulletedit.current(self.home)["base"], {"add": {
-            "role": old["role"], "text": old["text"][:-1] + ", with weekly releases.", "skills": old["skills"],
+            "role": old["role"], "text": old["text"][:-1] + " (with weekly releases).", "skills": old["skills"],
             "tags": ["extra"], "tracks": old["tracks"]}}, NOW)
         r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("bullets_page.mjs"))], input=self.page(),
                            capture_output=True, encoding="utf-8", timeout=60)

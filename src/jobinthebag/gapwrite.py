@@ -253,7 +253,7 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     if after:
         raise JobInTheBagError("the profile check fails after this answer: " + "; ".join(after))
     if btext.encode("utf-8") != bullets_raw:
-        picked.keep_all(work_dir(home), bank)
+        picked.keep_all(work_dir(home), bullets_path(home), bank)
     fileedit.replace_all(home, [(path, raw, text) for path, raw, text in ((ff, facts_raw, ftext), (bf, bullets_raw, btext))
                                 if text.encode("utf-8") != raw], BACKUPS)
     return out

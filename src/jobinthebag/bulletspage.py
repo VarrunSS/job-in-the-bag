@@ -95,7 +95,8 @@ function openMerge(g){
         p.appendChild(h('span',{text:' '}));at=r[1]+1;});
       plain(words.length);
       others.appendChild(h('div',{class:'wording'},[p].concat(parts.length?[h('div',{class:'top'},parts.map(function(r){
-        var says=words.slice(r[0],r[1]+1).join(' ').replace(/^and /i,'').replace(/^[(,;]+|[.,;:]+$/g,'');
+        var says=words.slice(r[0],r[1]+1).join(' ').replace(/^and /i,'').replace(/^[,;]+|[.,;:]+$/g,'');
+        if(says.split('(').length!==says.split(')').length||/^\\([^()]*\\)$/.test(says))says=says.replace(/^\\(|\\)$/g,'');
         var own=r[0]===0||/[.]$/.test(words[r[0]-1]);   /* a sentence of its own stays one */
         return button(parts.length===1?'Add this detail':'+ '+short(says),function(){
           text.value=text.value.trim().replace(/[.]$/,'')+(own?'. ':', ')+says+'.';show();changed();text.focus();},'','Add: '+says);}))]
@@ -127,7 +128,7 @@ function entry(g){
   var see=button(all?'Hide':'Show all',function(){opened[key]=!all;draw();focusOn('data-see',key);},'',(all?'Hide':'Show all')+' wordings: '+short(g[0].text));
   see.setAttribute('data-see',key);see.setAttribute('aria-expanded',String(!!all));
   var merge=button('Merge',function(){openMerge(g);},'','Merge the wordings: '+short(g[0].text));merge.setAttribute('data-merge',key);
-  see.disabled=merge.disabled=!!editor;
+  merge.disabled=!!editor;see.disabled=!!editor||inside(g);
   return h('div',{class:'group'},[h('div',{class:'row'},[h('div',{class:'body'},all?[h('strong',{text:g.length+' wordings of one achievement'})]
       :[h('p',{text:g[0].text}),h('div',{class:'meta'},[tag(g.length+' wordings','warn')].concat(
         union(g,'skills').map(function(s){return tag(s,'accent');}),union(g,'tags').map(function(s){return tag(s);})))]),

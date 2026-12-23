@@ -67,7 +67,7 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 - **The role is fixed**, because plans hold bullets by role. New ids are made from the date and time and are not used again, so an old plan cannot pick up a different bullet.
 - **Undo asks first** and names the bullet, since text that was just written has no other copy.
 - **Comments:** a deleted bullet takes the comments inside it. A comment above it stays, since it is often a heading, unless the engine wrote it.
-- **Wordings of one achievement are grouped** by `tracer.wordings`: same role, and the shorter one shares at least 70% of its content words with the other. It is only a suggestion; nothing merges by itself. The same rule refuses a new plan that picks two of them.
+- **Wordings of one achievement are grouped** by `tracer.wordings`: same role, and the shorter one shares at least 70% of its content words with the fullest of the group. It is only a suggestion; nothing merges by itself. A new plan is refused only when one of two such bullets adds at most one word to the other (`told_twice`), since two similar jobs can read alike.
 - **Changes are forward-only.** `picked.keep_all` runs before the file changes, so tailored resumes keep their text and the page needs no warnings about them.
 - **Saves wait** while a tailor, critique, fix or recheck step is open, since those rest on the bullet bank.
 

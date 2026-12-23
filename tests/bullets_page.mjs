@@ -37,7 +37,7 @@ const tests = {
   "a detail left out is offered back"() {
     const p = open(); p.press("Merge");
     const full = p.id("f-text").value;
-    p.set("f-text", full.replace(", with weekly releases", ""));
+    p.set("f-text", full.replace(" (with weekly releases)", ""));
     const add = p.list.all().find(n => n.tag === "button" && n.attrs["aria-label"]?.startsWith("Add: "));
     assert.match(add.attrs["aria-label"], /with weekly releases$/);
     add.onclick();
@@ -50,6 +50,17 @@ const tests = {
     const last = p.list.all().filter(n => n.tag === "button" && n.attrs["aria-label"]?.startsWith("Add: "))[0];
     last.onclick();
     assert.match(p.id("f-text").value, /^Did it\. Built a RabbitMQ/);
+  },
+  "a detail in brackets keeps them balanced"() {
+    const p = open(); p.press("Merge");
+    const words = p.list.all().filter(n => n.tag === "button" && n.attrs["aria-label"]?.startsWith("Add: ")).map(n => n.attrs["aria-label"]);
+    p.set("f-text", "Did it.");
+    for (const n of p.list.all().filter(n => n.attrs["aria-label"]?.startsWith("Add: "))) words.push(n.attrs["aria-label"]);
+    for (const w of words) assert.equal(w.split("(").length, w.split(")").length, w);
+  },
+  "wordings stay in sight while a delete question is open"() {
+    const p = open(); p.press("Show all"); p.buttons("Delete").find(n => /RabbitMQ/.test(n.attrs["aria-label"])).onclick();
+    assert.equal(p.buttons("Hide")[0].disabled, true);
   },
   "an empty bullet is not saved"() {
     const p = open(); p.press("Merge"); p.set("f-text", " "); p.press("Save as one bullet");

@@ -624,7 +624,7 @@ def _score_hashes(home: Path, profile: Profile) -> dict[str, str]:
 
 
 def refresh_open_hashes(conn: sqlite3.Connection, home: Path, before: dict[str, str]) -> int:
-    """After a gap interview answer (facts and bullets only grew), take the new facts and bullets as the
+    """After a gap interview answer (facts and bullets only grew: one that changes a bullet waits for these steps), take the new facts and bullets as the
     state open tailor and fix actions rest on. Only actions whose saved facts and bullets hashes equal
     `before` (the files just before the answer) are updated, and only those two hashes: any other change
     made while the action was open is still caught. Returns how many were updated."""
@@ -1487,7 +1487,7 @@ def _submit_plan(stage: str, conn, home, profile, action, payload, result, now, 
     wd = job_work_dir(home, key)
     canonical = wd / "plan.json"
     if plan_file.resolve() == canonical.resolve():
-        picked.keep(wd, data.bullets)
+        picked.keep(wd, bullets_path(home), data.bullets)
     if stage == "tailor" or rep.passed:
         _save_outputs(wd, resume, rep)
     else:
@@ -1507,7 +1507,7 @@ def _submit_plan(stage: str, conn, home, profile, action, payload, result, now, 
         shutil.copyfile(canonical, wd / "plan-v1.json")
     if plan_file.resolve() != canonical.resolve():
         shutil.copyfile(plan_file, canonical)
-        picked.keep(wd, data.bullets)
+        picked.keep(wd, bullets_path(home), data.bullets)
     if stage == "tailor":
         db.bump(conn, rid, "tailored")
     if stage == "fix":
@@ -1833,6 +1833,10 @@ def export_job(home: Path, key: str, force: bool = False, now: datetime | None =
                 if approved.get(name) and now_hashes[name] != approved[name]:
                     warnings.append(f"warning: {label} changed since the critic approved this job; "
                                     f"read the resume before you send it")
+            # an approval from before bullets were kept: did the bank change before this job's were?
+            if not approved.get("picked") and approved.get("bullets") not in (None, "", picked.bank_sha(wd, bullets_path(home))):
+                warnings.append("warning: bullets.toml changed since the critic approved this job; "
+                                "read the resume before you send it")
         resume, rep = _evaluate(profile, data, wd / "plan.json")
         _save_outputs(wd, resume, rep)
         if not rep.passed or resume is None:

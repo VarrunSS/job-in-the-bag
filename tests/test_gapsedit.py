@@ -348,12 +348,16 @@ class GapsEditTest(unittest.TestCase):
         self.refused(lambda: self.save({"topic": "rxjs", "answer": "yes", "bullet": {"id": "gone", "text": "x"},
                                         "skill": {"name": "RxJS", "roles": ["Examplecorp"], "depth": "strong"}}), "not in your bullet bank")
 
-    def test_the_page_offers_each_achievement_once(self):
-        bank = model.load_bullets(self.files[1])
-        self.assertEqual([b["id"] for b in self.current()["bullets"]], [b.id for b in bank])
-        self.yes(bullet=next(b.text for b in bank if b.id == "ex-4")[:-1] + ", with live search in RxJS.")
-        self.assertEqual(len(self.current()["bullets"]), len(bank))
-        self.assertNotIn("ex-4", [b["id"] for b in self.current()["bullets"]])
+    def test_the_page_offers_every_bullet(self):
+        self.assertEqual([b["id"] for b in self.current()["bullets"]], [b.id for b in model.load_bullets(self.files[1])])
+
+    def test_the_interview_waits_to_change_a_bullet(self):
+        conn = db.connect(db_path(self.home))
+        self.addCleanup(conn.close)
+        run = db.start_run(conn, NOW)
+        db.create_action(conn, run, "critique", {}, NOW)
+        conn.commit()
+        self.refused(lambda: gaps.answer(self.home, "Go", {"answer": "yes", "bullets": [{"id": "ex-4", "text": "Built it."}]}, NOW), "scout run")
 
     def test_a_removed_job_is_not_named(self):
         conn = db.connect(db_path(self.home))

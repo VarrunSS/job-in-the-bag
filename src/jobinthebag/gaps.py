@@ -323,10 +323,12 @@ def record(home: Path, topic: str, result: Any, now: datetime) -> dict[str, Any]
     "answer", "skill", "roles_added", "bullets", "changed", "wrote"}, where "wrote" names the files that changed, and keeps what an
     undo needs. The files and the topic change together or not at all."""
     from jobinthebag import fileedit, gapwrite, workflow
-    from jobinthebag.config import bullets_path, facts_path
+    from jobinthebag.config import bullets_path, facts_path, load_profile
     if not isinstance(result, dict) or result.get("answer") not in ("yes", "no", "skip"):
         raise JobInTheBagError('expected {"answer": "yes" | "no" | "skip", ...}')
     home = Path(home)
+    if any(isinstance(b, dict) and "id" in b for b in result.get("bullets") or []):   # an open step may rest on that bullet
+        fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
     conn = _connect(home)
     try:
         facts = _facts_or_none(home)

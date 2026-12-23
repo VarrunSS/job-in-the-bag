@@ -11,7 +11,7 @@ from unittest import mock
 from jobinthebag import bulletedit, cli, db, factsedit
 from jobinthebag.config import db_path
 from jobinthebag.errors import JobInTheBagError
-from jobinthebag.resume import model
+from jobinthebag.resume import model, tracer
 from tests.resume_fixtures import copy_home
 
 NOW = datetime(2026, 12, 22, 9, 30, 5, tzinfo=UTC)
@@ -171,7 +171,7 @@ class BulletEditTest(unittest.TestCase):
         self.edit("te-1", text="Rebuilt the imports.")
         self.assertEqual(last(), "This puts back the bullet of Testco you changed. It now says: Rebuilt the imports.")
         self.save({"delete": "te-1"})
-        self.assertEqual(last(), "This brings back the bullet you deleted from Testco: Rebuilt the imports.")
+        self.assertEqual(last(), "This brings back a bullet of Testco that the last save took out: Rebuilt the imports.")
 
     def test_an_old_problem_warns_but_does_not_block(self):
         self.write(a=(self.bank()["te-1"].text, "Ran Kafka."))
@@ -245,6 +245,19 @@ class BulletEditTest(unittest.TestCase):
         self.assertIn("another wording", self.save({"add": {**NEW, "text": text}}))
         self.assertNotIn("another wording", self.save({"add": NEW}))
 
+    def test_groups_do_not_chain(self):
+        b = {"role": "Testco", "skills": [], "tags": [], "tracks": ["A"]}
+        texts = ["Built REST APIs in Angular screens.", "Built REST APIs in Angular screens for claims intake with audit history.",
+                 "Built REST APIs in Angular screens for warehouse scanner stock counts nightly."]
+        bank = [model.Bullet(id=f"t-{i}", text=t, **b) for i, t in enumerate(texts)]
+        self.assertEqual(sorted(sorted(x.id for x in g) for g in tracer.wordings(bank)), [["t-0", "t-2"], ["t-1"]])
+
+    def test_alike_is_not_the_same(self):
+        a = "Built REST APIs in C# and .NET Core for the payments team, handling refunds."
+        b = "Built REST APIs in C# and .NET Core for the billing team, handling invoices."
+        self.assertFalse(tracer.told_twice(a, b))
+        self.assertTrue(tracer.told_twice(a, a[:-1] + " and chargebacks."))
+
     def test_merge(self):
         first, other = self.two_wordings()
         before = self.file.read_text(encoding="utf-8")
@@ -263,6 +276,7 @@ class BulletEditTest(unittest.TestCase):
         self.merge(other.id, first.id)
         self.assertEqual(self.bank()[first.id], first)
         self.assertNotIn(other.id, self.bank())
+        self.assertNotIn("deleted", bulletedit.current(self.home)["last_save"])
 
     def test_merge_refusals(self):
         first, other = self.two_wordings()
