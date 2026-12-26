@@ -15,6 +15,7 @@ from jobinthebag.errors import JobInTheBagError, ProfileError
 FIELDS: dict[str, tuple[str, str, str]] = {
     "locations": ("search", "locations", "Locations"),
     "remote_ok": ("search", "remote_ok", "Remote is fine"),
+    "contracts_ok": ("search", "contracts_ok", "Contract roles are fine"),
     "remote_countries": ("search", "remote_countries", "Countries for remote jobs"),
     "salary_floor": ("search", "salary_floor", "Minimum salary"),
     "currency": ("search", "currency", "Currency"),
@@ -55,6 +56,14 @@ def _clean(name: str, value: Any) -> Any:
     return value
 
 
+def plain(error: ProfileError) -> str:
+    """The profile's own complaint, with the names people see on the page."""
+    message = str(error).removeprefix("invalid profile: ")
+    for section, key, label in FIELDS.values():
+        message = message.replace(f"{section}.{key} ", f"{label} ")
+    return message
+
+
 def current(home: Path) -> dict[str, Any]:
     """The preferences as they are now, and `base`: the file's hash, which a save sends back."""
     home = Path(home)
@@ -85,10 +94,7 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     try:
         parse_profile(tomllib.loads(text))
     except ProfileError as e:
-        message = str(e).removeprefix("invalid profile: ")
-        for section, key, label in FIELDS.values():
-            message = message.replace(f"{section}.{key} ", f"{label} ")
-        raise JobInTheBagError(message) from e
+        raise JobInTheBagError(plain(e)) from e
     fileedit.replace(home, path, raw, text)
     return "saved: " + ", ".join(FIELDS[n][2] for n in clean)
 

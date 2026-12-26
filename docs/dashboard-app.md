@@ -6,9 +6,25 @@ It is optional. `jobinthebag dashboard` writes the same page as a file you can o
 
 ## Install it
 
-1. Ask Claude to set it up (`/jobinthebag:setup` offers it), or create a private artifact from `app/dashboard-app.html` yourself and give it the `desktop` capability.
+1. Ask Claude to set it up (`/jobinthebag:setup` offers it), or create a private artifact from `app/dashboard-app.html` yourself and give it the `desktop` capability, and `sample` with images so its setup can ask Claude to sort your resume.
 2. Open it in the Claude desktop app, click the **⋯** menu and choose **Install as app (beta)**.
-3. In the app, enter your Python command (for example `py -3`) and the plugin folder, then allow full access when asked. The app needs it to run JobInTheBag on your computer.
+3. In the app, choose **Start setup** and allow full access when asked. The app needs it to run JobInTheBag on your computer. It finds Python and the plugin folder itself; if it cannot, enter them under **Settings** (for example `py -3`).
+
+## Set up your profile
+
+The first time, the app takes you through three steps. **Finish later** keeps what you have saved, and a checklist on the Jobs tab brings you back until your first jobs arrive.
+
+1. **Your preferences:** where you will work, your lowest salary, and the titles and technologies you want. Saving creates your profile. It never replaces one you have.
+2. **Your resume:** choose a PDF or Word file, or paste the text.
+   - You see the text first and can correct it. Two columns, for example, can come out mixed together.
+   - Claude sorts it into jobs, bullets and skills, on your own account. The app asks before the first time.
+   - The engine compares each bullet with your resume. One that is not there word for word is marked, and is saved only after you confirm or remove it.
+   - You say how well you know each skill and where you used it, and which numbers you can stand behind. A skill marked **Not true** goes on your never-claim list.
+   - A scanned PDF has no text, so Claude reads pictures of its first 5 pages. Nothing can be compared then, and you confirm every bullet.
+   - If the app cannot ask Claude, it gives you a command to finish this step in a Claude chat.
+3. **Job sources:** job alert emails, company job boards on Greenhouse, Lever or Ashby, or both. How alert emails are read, and reading public job pages, are still set with `/jobinthebag:setup` or in the file.
+
+**Run scout** then copies the command that finds jobs. It runs in a Claude chat, not in the app.
 
 ## Change your preferences
 
@@ -19,7 +35,7 @@ The **Preferences** tab holds the search settings from `profile.toml`: locations
 - **Undo last save** puts the file back as it was before the last save. It asks first, and is not offered once you have edited the file by hand since.
 - **Saving waits for a scout run.** While a run is scoring or tailoring, a save is refused, because the engine rejects results when the profile changes under them.
 
-Email alerts, job boards and resume tracks are still set in the file, or with `/jobinthebag:setup`.
+After the first-time setup, email alerts, job boards and resume tracks are changed in the file, or with `/jobinthebag:setup`.
 
 In the Bullets, Facts and Gaps tabs, a list of more than 10 items scrolls in its own box, so the sections below it stay in reach. The app keeps your place in each list after a save or refresh.
 
@@ -62,7 +78,8 @@ Gaps that have no topic yet are grouped by the gap interview in Claude. The page
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, and saving or undoing preferences, bullets, facts and gap answers.
+- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, saving or undoing preferences, bullets, facts and gap answers, and the first-time setup.
+- **It asks Claude only to sort your resume,** during setup and when you choose **Read my resume**.
 - **It opens only** resumes, their folders and job postings.
 
 The design is in [design/desktop-app.md](design/desktop-app.md).

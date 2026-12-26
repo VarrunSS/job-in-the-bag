@@ -20,13 +20,13 @@ from jobinthebag import (
     gapsedit,
     outcomes,
     profileedit,
+    setupedit,
     stats,
     workflow,
 )
 from jobinthebag.config import (
     bullets_path,
     db_path,
-    ensure_dirs,
     get_home,
     inbox_dir,
     jd_dir,
@@ -45,11 +45,12 @@ from jobinthebag.resume import model as rmodel
 from jobinthebag.resume import render as rrender
 from jobinthebag.resume.validate import validate_profile_data
 
-TEMPLATE = Path(__file__).parent / "data" / "profile.example.toml"
-
 
 def _read_text(path: str) -> str:
+    """The text of a file, or of standard input for "-", which has no length limit as a command line has."""
     try:
+        if path == "-":
+            return sys.stdin.buffer.read().decode("utf-8-sig")
         return Path(path).read_text(encoding="utf-8-sig")
     except OSError as e:
         raise JobInTheBagError(f"cannot read {path}: {e.strerror or e}") from e
@@ -57,18 +58,9 @@ def _read_text(path: str) -> str:
 
 def cmd_init(args: argparse.Namespace) -> int:
     home = get_home()
-    target = profile_path(home)
-    if target.exists():
-        raise JobInTheBagError(f"{target} already exists; not overwriting")
-    ensure_dirs(home)
-    target.write_text(TEMPLATE.read_text(encoding="utf-8"), encoding="utf-8")
-    for track in load_profile(home).tracks:
-        p = track_path(home, track)
-        if p.suffix.lower() == ".txt" and not p.exists():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(f"Paste the plain text of your {track.name} resume here.\n", encoding="utf-8")
+    setupedit.create(home)
     print(f"created {home}")
-    print(f"edit {target} and the files in {home / 'tracks'}, then run `jobinthebag doctor`")
+    print(f"edit {profile_path(home)} and the files in {home / 'tracks'}, then run `jobinthebag doctor`")
     return 0
 
 
@@ -246,6 +238,28 @@ def cmd_profile_set(args: argparse.Namespace) -> int:
 def cmd_profile_undo(args: argparse.Namespace) -> int:
     home = get_home()
     print(profileedit.undo(home, db.utcnow()))
+    _refresh_dashboard(home)
+    return 0
+
+
+def cmd_setup_show(args: argparse.Namespace) -> int:
+    print(json.dumps(setupedit.current(get_home()), ensure_ascii=True))
+    return 0
+
+
+def cmd_setup_docx(args: argparse.Namespace) -> int:
+    print(json.dumps(setupedit.read_docx(_json_arg(args)), ensure_ascii=True))
+    return 0
+
+
+def cmd_setup_draft(args: argparse.Namespace) -> int:
+    print(json.dumps(setupedit.draft(_json_arg(args)), ensure_ascii=True))
+    return 0
+
+
+def cmd_setup_set(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(setupedit.save(home, *_base_and_changes(args, "setup"), db.utcnow()))
     _refresh_dashboard(home)
     return 0
 
@@ -452,7 +466,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if profile:
         for t in profile.tracks:
             p = track_path(home, t)
-            line("ok" if p.is_file() else "warn", f"track {t.name} resume {p}")
+            empty = p.is_file() and p.read_bytes().strip() == setupedit.placeholder(t.name).strip().encode()
+            line("ok" if p.is_file() and not empty else "warn",
+                 f"track {t.name} resume {p}" + (" still holds only the example line; add your resume" if empty else ""))
     try:
         conn = db.connect(db_path(home)) if home.is_dir() else None
         if conn:
@@ -591,7 +607,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_sync_apply)
     s = sub.add_parser("dashboard", help="write one offline HTML page of every job and what needs you (out/dashboard.html)")
     s.add_argument("--app", action="store_true", help="print the page for the desktop app as JSON instead")
-    s.add_argument("--view", choices=dashboard.APP_VIEWS, default="jobs", help="with --app: which tab to print")
+    s.add_argument("--view", choices=(*dashboard.APP_VIEWS, "setup"), default="jobs", help="with --app: which tab to print")
     s.set_defaults(func=cmd_dashboard)
     g = sub.add_parser("profile", help="read or change your search preferences, as the desktop app does")
     psub = g.add_subparsers(dest="profile_command", required=True)
@@ -602,6 +618,18 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--file")
     s.set_defaults(func=cmd_profile_set)
     psub.add_parser("undo", help="put back the profile as it was before the last save").set_defaults(func=cmd_profile_undo)
+    g = sub.add_parser("setup", help="the first-time setup steps, as the desktop app does them")
+    ssub = g.add_subparsers(dest="setup_command", required=True)
+    ssub.add_parser("show", help="print which steps are done as JSON").set_defaults(func=cmd_setup_show)
+    for name, func, about in (
+            ("docx", cmd_setup_docx, 'print the text of a Word file: {"docx": "<base64>"}'),
+            ("draft", cmd_setup_draft, 'check what Claude read against the resume: {"text": "...", "answer": {...}}'),
+            ("set", cmd_setup_set, 'finish one step: {"base": "", "changes": {"create": {...}}}, or "resume" or "sources"')):
+        s = ssub.add_parser(name, help=about)
+        x = s.add_mutually_exclusive_group(required=True)
+        x.add_argument("--json")
+        x.add_argument("--file", help="a file, or - for standard input")
+        s.set_defaults(func=func)
     g = sub.add_parser("bullets", help="read or change your bullet bank, as the desktop app does")
     bsub = g.add_subparsers(dest="bullets_command", required=True)
     bsub.add_parser("show", help="print the bullets as JSON").set_defaults(func=cmd_bullets_show)

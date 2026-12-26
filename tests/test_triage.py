@@ -84,6 +84,25 @@ class RulesTests(unittest.TestCase):
     def test_contract_kept(self):
         self.assertEqual(self.rules(job(role="Contract Senior C# Developer"))[0], "queued")
 
+    def test_contract_dropped_when_not_wanted(self):
+        self.p.search.contracts_ok = False
+        for j in (job(role="Contract Senior C# Developer"), job(role="Senior .NET Developer (Contract)"),
+                  job(role="C# Developer - 12 month FTC"), job(role="Fixed-term .NET Engineer"),
+                  job(role=".NET Contractor"), job(role="Lead Engineer, outside IR35"),
+                  job(salary_text="£600/day"), job(salary_min=550.0, salary_period="day")):
+            with self.subTest(role=j.role, pay=j.salary_text):
+                status, reason = self.rules(j)
+                self.assertEqual((status, reason), ("dropped", "contract roles not wanted"))
+                self.assertTrue(triage.is_rule_drop(status, reason))
+
+    def test_permanent_kept_when_contracts_are_not_wanted(self):
+        self.p.search.contracts_ok = False
+        for j in (job(), job(role="Smart Contract .NET Developer"), job(role="Contract Testing Lead, C#"),
+                  job(role="Contracts Platform .NET Engineer"), job(salary_text="£80K/yr - £95K/yr"),
+                  job(salary_text="£45/hour")):
+            with self.subTest(role=j.role, pay=j.salary_text):
+                self.assertNotEqual(self.rules(j)[1], "contract roles not wanted")
+
     def test_location(self):
         self.assertEqual(self.rules(job(location="Berlin, Germany"))[0], "dropped")
         self.assertEqual(self.rules(job(location="Manchester, UK"))[0], "queued")
@@ -119,9 +138,11 @@ class RulesTests(unittest.TestCase):
         """A job a rule dropped must not hide a later posting, so each reason has to be in RULE_REASONS."""
         self.p.search.remote_ok = False
         self.p.search.blocked_companies = ["Blockedco"]
+        self.p.search.contracts_ok = False
         drops = [self.rules(j) for j in (
             job(company="Blockedco"), job(flags=["applied"]), job(location="Remote - France"),
             job(location="Paris, France"), job(salary_text="£20,000 per year"),
+            job(role=".NET Contractor"),
             job(role="Graduate Software Engineer"), job(role="Senior Java Developer"))]
         self.assertEqual(len({triage.reason_category(reason) for _, reason in drops}), len(triage.RULE_REASONS))
         for status, reason in drops:

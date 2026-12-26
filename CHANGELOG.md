@@ -22,6 +22,8 @@ The first public version.
 - **Facts in the app:** a Facts tab adds, edits or deletes a skill or a never-claim entry, and changes your allowed numbers. A skill your bullets use cannot be deleted, and a change that a bullet or resume track no longer fits says so. The commands behind it are `facts show`, `facts set` and `facts undo`.
 - **Gaps in the app:** a Gaps tab asks about one topic at a time. Yes saves the skill and, if you like, a bullet; no and skip take one click; and the last answer can be taken back. The commands behind it are `gaps show`, `gaps set` and `gaps undo`.
 - **Long lists in the app:** in the Bullets, Facts and Gaps tabs, a list of more than 10 items scrolls in its own box and keeps its place.
+- **Setup in the app:** a new user can create a profile, add a resume (PDF, Word or pasted text) and choose job sources without leaving the dashboard app. Claude sorts the resume, the engine marks every bullet that is not in it word for word, and nothing is saved before the user confirms it. A checklist on the Jobs tab shows what is left, and **Run scout** copies the command. The commands behind it are `setup show`, `setup docx`, `setup draft` and `setup set`.
+- **Permanent roles only:** `contracts_ok = false` now drops contract, fixed-term and day-rate roles.
 - **Job folders:** each job's folder keeps a copy of its job description beside the resume, for interview prep.
 - **Outcomes:** application tracking, status sync from email, and response statistics with threshold suggestions.
 - **Costs:** an estimate for each run and an optional budget per run.

@@ -11,6 +11,7 @@
   This page holds no personal data. Once installed, it runs the engine on this computer
   (`jobinthebag dashboard --app`) and shows the page it prints in a sandboxed frame. Buttons in
   that frame only ask; this page checks each request and runs a fixed list of engine commands.
+  Only the first-time setup asks Claude for anything: to sort the resume the person gives it.
 -->
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0e1020);--card:light-dark(#fff,#181a2f);--ink:light-dark(#14162b,#eceefb);--mute:light-dark(#585d76,#a3a7c2);--line:light-dark(#e3e5f0,#2a2d4a);--acc:light-dark(#4f46e5,#9b95ff);--bad:light-dark(#b42318,#f87171);--ok:light-dark(#157f3c,#4ade80)}
@@ -38,15 +39,23 @@ label{display:block;font-weight:600;margin:10px 0 4px}
 input{width:100%;max-width:720px;font:16px/1.4 ui-monospace,Consolas,monospace;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
 #frame{flex:1;width:100%;border:0;background:var(--bg)}
-#gate{padding:40px 20px;max-width:640px}
-#gate h1{font-size:32px;line-height:1.1;margin:0 0 10px}
-#gate p{color:var(--mute)}
+#gate,#welcome{padding:40px 20px;max-width:640px}
+#gate h1,#welcome h1{font-size:32px;line-height:1.1;margin:0 0 10px}
+#gate p,#welcome p{color:var(--mute)}
+#welcome .row{margin:22px 0 14px}
 </style>
 </head>
 <body>
 <div id="gate">
   <h1>JobInTheBag</h1>
   <p id="gatemsg">Checking where this page is open...</p>
+</div>
+<div id="welcome" hidden>
+  <h1>Welcome to JobInTheBag</h1>
+  <p>It finds jobs that suit you, writes an honest resume for the best ones and keeps track of where you applied. Everything stays in a folder on this computer.</p>
+  <p>Setting up takes about ten minutes: what you are looking for, your resume, and where your jobs come from.</p>
+  <div class="row"><button type="button" class="primary" id="begin">Start setup</button><button type="button" id="have">I already have a profile</button></div>
+  <p id="welcomemsg" role="status" aria-live="polite"></p>
 </div>
 <div id="bar" hidden>
   <strong>JobInTheBag</strong>
@@ -56,12 +65,12 @@ pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px
   <div id="msg" role="status" aria-live="polite"></div>
 </div>
 <form class="panel" id="settings" hidden>
-  <p>Tell the app how to run JobInTheBag on this computer. It remembers this.</p>
+  <p id="setnote">Tell the app how to run JobInTheBag on this computer. It remembers this.</p>
   <label for="py">Python command</label>
   <input id="py" autocomplete="off" spellcheck="false">
   <label for="dir">JobInTheBag folder (the one that holds scripts/jobinthebag.py)</label>
   <input id="dir" autocomplete="off" spellcheck="false">
-  <div class="row" style="margin-top:12px"><button type="submit" class="primary">Save and load</button><button type="button" id="setcancel">Cancel</button></div>
+  <div class="row" style="margin-top:12px"><button type="submit" class="primary">Save and load</button><button type="button" id="find">Find them for me</button><button type="button" id="setcancel">Cancel</button></div>
 </form>
 <div class="panel" id="confirm" hidden>
   <p id="confirmtext"></p>
@@ -79,11 +88,14 @@ const KEY = /^[A-Za-z0-9][A-Za-z0-9:._@+=-]*$/;   // as the engine: never a lead
 const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"];
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
 const VIEWS = ["jobs", "preferences", "bullets", "facts", "gaps"];
-const SAVES = { preferences: "profile", bullets: "bullets", facts: "facts", gaps: "gaps" };   // what a tab may save or undo, and the command for it
+const SAVES = { preferences: "profile", bullets: "bullets", facts: "facts", gaps: "gaps", setup: "setup" };   // what a tab may save or undo, and the command for it
 const HASH = /^[A-Za-z0-9=&%._+-]{0,300}$/;
 const STORE = "jobinthebag-app";
+const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";   // fetched only when a PDF is chosen; the PDF itself is never sent there
+const MAX_PICTURES = 5;
 
 let desktop = null, plat = "", outDir = "", busy = false, pending = null, view = "jobs", shown = "", dirty = false;
+let hasProfile = true, prompt = "", pictures = [], asking = null, looked = false;   // first-time setup
 const places = {};   // tab -> { y, hash }: where the user was in it. Only the Jobs filters are kept after closing
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch {}
@@ -110,7 +122,7 @@ function drawIcon() {
 }
 
 // Run the engine with fixed arguments: no shell, so nothing in an argument is read as a command.
-function engine(args) {
+function engine(args, input) {
   const py = (saved.py || "").trim();
   const quoted = py.match(/^"([^"]+)"\s*(.*)$/);   // "C:\Program Files\Python\python.exe" -X ...
   const words = quoted ? [quoted[1], ...quoted[2].split(/\s+/).filter(Boolean)] : py.split(/\s+/).filter(Boolean);
@@ -123,6 +135,7 @@ function engine(args) {
     p.stderr.on("data", d => { err += d; });
     p.on("error", e => resolve({ code: -1, out, err: err || e.message }));
     p.on("close", code => resolve({ code, out, err }));
+    if (input !== undefined) p.stdin.write(input).then(() => p.stdin.end()).catch(() => {});   // a refusal arrives as an error or exit code
   });
 }
 const lines = text => (text || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
@@ -151,12 +164,15 @@ async function step(act) {
 // Load the open tab. False when it could not; `done` is what had just finished, so the message can say so.
 async function load(note, done) {
   closeAsk();
-  if (!saved.py || !saved.dir) { showSettings(); return false; }
+  if (!saved.py || !saved.dir) { showWelcome(); return false; }
   say(note || "Loading your dashboard...");
   const r = await engine(["dashboard", "--app", ...(view === "jobs" ? [] : ["--view", view])]);
   let payload = null;
   try { payload = JSON.parse(r.out); } catch {}
+  if (payload?.view === "setup") { view = "setup"; hasProfile = payload.profile === true; prompt = String(payload.prompt || ""); }
+  else if (payload) hasProfile = true;
   if (r.code !== 0 || !payload || payload.version !== 1 || (payload.view || "jobs") !== view || typeof payload.html !== "string") {
+    if (!looked && r.code !== 0 && !done && !(await desktop.fs.exists(script()).catch(() => true)) && await findEngine()) return load(note);   // a plugin update moved it
     const what = done ? done + ", but the page could not reload. " : "Could not load this page. ";
     say(what + reason(r).replace(/\.?$/, ".") + " Choose Refresh to try again, check Settings, or see the details below.", "bad");
     showDetails(r);
@@ -167,10 +183,10 @@ async function load(note, done) {
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
   const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.hash) || "";
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
-  const scroll = at.y > 0 ? ` data-scroll="${at.y}"` : "";
+  const scroll = at.y > 0 && view !== "setup" ? ` data-scroll="${at.y}"` : "";
   $("frame").srcdoc = payload.html.replace('<html lang="en">', `<html lang="en"${theme}${hash}${scroll}>`);
   $("frame").hidden = false;
-  shown = view; dirty = false;
+  shown = view; dirty = false; showTab();
   if (!note) say("");
   return true;
 }
@@ -178,6 +194,7 @@ async function load(note, done) {
 function showTab() {
   for (const b of document.querySelectorAll("#tabs button")) {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    b.disabled = !hasProfile;   // nothing to show in a tab yet
   }
 }
 
@@ -188,22 +205,24 @@ function ask(text, yes, no, act, focusYes) {
   $("confirm").hidden = false; $(focusYes ? "confirmyes" : "confirmno").focus();
 }
 function closeAsk() { pending = null; $("confirm").hidden = true; }   // an old question must not act on a newer page
-function leaving(act) {   // unsaved edits live only in the framed page, so loading anything else loses them
+function stopAsking() { if (asking) { asking.abort(); asking = null; busy = false; } }
+function leaving(go) {   // unsaved edits live only in the framed page, so loading anything else loses them
+  const act = () => { stopAsking(); go(); };
   if (dirty) ask("You have unsaved changes on this tab. Discard them?", "Discard changes", "Keep editing", act); else act();
 }
 const reload = () => step(() => load());
 function openTab(name) {
-  if (!VIEWS.includes(name) || name === shown) return;
+  if (!(VIEWS.includes(name) || name === "setup") || name === shown) return;
   if (busy) { say("Wait for the current step to finish."); return; }
   $("output").hidden = true;
   view = name; showTab(); reload();
 }
 
 // Save or undo what a tab edits. A refusal goes back to the framed page, which still holds what was typed.
-const saveIt = (args, isSave) => step(async () => {
+const saveIt = (args, isSave, input) => step(async () => {
   closeAsk();
   say(isSave ? "Saving..." : "Undoing...");
-  const r = await engine(args);
+  const r = await engine(args, input);
   if (r.code !== 0) {
     if (isSave) { answer(reason(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
     return;
@@ -221,13 +240,158 @@ function save(m) {
     answer("The app could not read the changes."); return;
   }
   const text = JSON.stringify({ base: d.base, changes: d.changes });
-  if (text.length > 20000) { answer("That is too much to save at once. Edit the file by hand."); return; }   // Windows limits a command line
   if (busy) { answer("Wait for the current step to finish, then save again."); return; }
+  if (view === "setup") { saveIt(["setup", "set", "--file", "-"], true, text); return; }   // a whole resume is too long for a command line
+  if (text.length > 20000) { answer("That is too much to save at once. Edit the file by hand."); return; }   // Windows limits a command line
   saveIt([SAVES[view], "set", "--json", text], true);
+}
+
+// ---- first-time setup
+
+function showWelcome() {
+  say(""); $("frame").hidden = true; $("bar").hidden = true; $("welcome").hidden = false; $("begin").focus();
+}
+const script = () => { const sep = plat === "win32" ? "\\" : "/"; return saved.dir.replace(/[\\/]+$/, "") + sep + "scripts" + sep + "jobinthebag.py"; };
+
+function runs(cmd, args) {   // true when the program starts and ends without an error
+  return new Promise(resolve => {
+    const p = desktop.childProcess.spawn(cmd, args);
+    p.on("error", () => resolve(false)); p.on("close", code => resolve(code === 0));
+  });
+}
+// Find Python and the plugin's folder. Claude Code lists its plugins, and where each one is, in one file.
+async function findEngine() {
+  looked = true;
+  const old = saved.dir;
+  if (!saved.py) for (const py of plat === "win32" ? ["py -3", "python", "python3"] : ["python3", "python"]) {
+    const [cmd, ...rest] = py.split(" ");
+    if (await runs(cmd, [...rest, "-c", "import sys; sys.exit(sys.version_info < (3, 11))"])) { saved.py = py; break; }
+  }
+  let places = [];
+  try {
+    const list = JSON.parse(await desktop.fs.readFile("~/.claude/plugins/installed_plugins.json", "utf8")).plugins || {};
+    places = Object.entries(list).filter(([k]) => k.startsWith("jobinthebag@")).flatMap(([, v]) => v).map(x => x?.installPath)
+      .filter(x => typeof x === "string" && x);
+  } catch {}
+  saved.dir = "";
+  for (const dir of places) { saved.dir = dir; if (await desktop.fs.exists(script()).catch(() => false)) break; saved.dir = ""; }
+  if (saved.py && saved.dir) { keep(); return true; }
+  saved.dir = saved.dir || old;
+  return false;
+}
+async function allowed() {   // full access: asks the person the first time
+  if (await desktop.permissions.state("full-access").catch(() => "") === "denied") await desktop.permissions.manage().catch(() => {});
+  const st = await desktop.permissions.request(["full-access"]).catch(() => ({}));
+  return st["full-access"] === "granted";
+}
+async function begin(have) {
+  if (busy) return;
+  if (!(await allowed())) { $("welcomemsg").textContent = "The app needs full access to run JobInTheBag on this computer. Choose Start setup to be asked again."; return; }
+  $("welcomemsg").textContent = "Looking for JobInTheBag on this computer...";
+  let ok = false;
+  await step(async () => { ok = await findEngine(); });
+  $("welcome").hidden = true; $("bar").hidden = false; $("welcomemsg").textContent = "";
+  if (!ok) {
+    showSettings();
+    $("setnote").textContent = saved.py ? "The app could not find the JobInTheBag folder. If you have not added the plugin in Claude yet, do that first. Otherwise enter its folder here."
+      : "The app could not find Python 3.11 or newer. Install it from python.org, then choose Find them for me.";
+    return;
+  }
+  await reload();
+  if (have && view === "setup" && !hasProfile) say("There is no profile on this computer yet, so here is the setup.");
+}
+
+const tell = m => $("frame").contentWindow?.postMessage({ jitb: 1, ...m }, "*");
+const base64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
+
+// The text of a PDF, line by line. A page of pictures has none, so its picture is kept for Claude to read.
+async function readPdf(data) {
+  const lib = await import(PDFJS + "pdf.min.mjs").catch(() => { throw new Error("The PDF reader could not be downloaded. Check your internet connection, or paste the text instead."); });
+  lib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+  const doc = await lib.getDocument({ data, isEvalSupported: false }).promise.catch(e => {
+    throw new Error(e?.name === "PasswordException" ? "That PDF has a password. Save a copy without one, or paste the text." : "That PDF could not be read. Paste the text instead."); });
+  let text = "";
+  for (let n = 1; n <= Math.min(doc.numPages, 20); n++) {
+    let y = null;
+    for (const i of (await (await doc.getPage(n)).getTextContent()).items) {
+      if (i.str === undefined) continue;
+      if (i.str && y !== null && Math.abs(i.transform[5] - y) > 2 && !text.endsWith("\n")) text += "\n";
+      if (i.str) y = i.transform[5];
+      text += i.str + (i.hasEOL ? "\n" : "");
+    }
+    text += "\n";
+  }
+  text = text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (text.length >= 100) return { text, pictures: [] };
+  const shots = [];
+  for (let n = 1; n <= Math.min(doc.numPages, MAX_PICTURES); n++) {
+    const page = await doc.getPage(n), size = page.getViewport({ scale: 1 }), c = document.createElement("canvas");
+    const at = page.getViewport({ scale: Math.min(2, 2000 / Math.max(size.width, size.height)) });
+    c.width = at.width; c.height = at.height;
+    await page.render({ canvasContext: c.getContext("2d"), viewport: at }).promise;
+    shots.push(await new Promise(r => c.toBlob(r, "image/png")));
+  }
+  return { text: "", pictures: shots };
+}
+
+async function readFile(m) {
+  const name = String(m.name || "").toLowerCase();
+  if (!(m.data instanceof ArrayBuffer) || m.data.byteLength > 10e6) throw new Error("That file could not be read.");
+  if (name.endsWith(".pdf")) return readPdf(new Uint8Array(m.data));
+  if (name.endsWith(".docx")) {
+    const r = await engine(["setup", "docx", "--file", "-"], JSON.stringify({ docx: base64(new Uint8Array(m.data)) }));
+    if (r.code !== 0) throw new Error(reason(r));
+    return { text: JSON.parse(r.out).text, pictures: [] };
+  }
+  return { text: new TextDecoder().decode(m.data), pictures: [] };
+}
+
+const ASK = {   // what to say for each way asking Claude can fail
+  not_granted: "Claude was not allowed for this app.", sampling_disabled: "Claude is not available to apps on your account.",
+  rate_limited: "Claude is busy, or you have reached your usage limit. Try again later.",
+  session_expired: "Sign in to Claude again, then try once more.", refused: "Claude would not read this text.",
+  invalid_json: "Claude's answer could not be read. Try again.", prompt_too_large: "That is too long for Claude to read at once.",
+};
+const STUCK = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed"];
+async function askClaude(text, signal) {
+  const stop = (error, stuck) => { throw { say: error, stuck }; };
+  const sample = await claude.use("sample").catch(() => null);
+  if (!sample) stop("Asking Claude does not work in this window.", true);
+  const options = { signal };
+  if (!text.trim()) {
+    if (!pictures.length) stop("There is nothing to read yet.");
+    const most = (await sample.limits().catch(() => null))?.images?.maxCount || 0;
+    if (!most) stop("Claude cannot read pictures here. Paste the text of your resume instead.");
+    options.images = pictures.slice(0, most);
+  }
+  let found;
+  try { found = await sample.json(prompt + (text.trim() ? text : "It is in the attached pictures, one for each page."), options); }
+  catch (e) { if (e?.code === "cancelled") return null; stop(ASK[e?.code] || "Claude could not be reached. Try again.", STUCK.includes(e?.code)); }
+  const r = await engine(["setup", "draft", "--file", "-"], JSON.stringify({ text, answer: found }));
+  if (r.code !== 0) stop(reason(r));
+  return JSON.parse(r.out);
+}
+
+// Reading a file and asking Claude can take minutes, so the page stays usable: its Stop button ends the wait.
+async function reading(act) {
+  if (busy) { tell({ type: "failed", error: "Wait for the current step to finish, then try again." }); return; }
+  const mine = asking = new AbortController(); busy = true;
+  try { const m = await act(mine.signal); if (m && !mine.signal.aborted) tell(m); }
+  catch (e) { if (!mine.signal.aborted) tell({ type: "failed", error: e?.say || e?.message || "Something went wrong.", stuck: e?.stuck === true }); }
+  finally { if (asking === mine) { asking = null; busy = false; } }
+}
+function setupMessage(m) {
+  if (m.type === "stop") { stopAsking(); return; }
+  if (m.type === "read") {
+    reading(async () => { const got = await readFile(m); pictures = got.pictures; return { type: "text", text: got.text, pictures: pictures.length }; }); return;
+  }
+  const text = typeof m.text === "string" ? m.text.slice(0, 60000) : "";
+  reading(async signal => { const draft = await askClaude(text, signal); return draft && { type: "draft", draft }; });
 }
 
 function showSettings() {
   say("");
+  $("setnote").textContent = "Tell the app how to run JobInTheBag on this computer. It remembers this.";
   $("py").value = saved.py || (plat === "win32" ? "py -3" : "python3");
   $("dir").value = saved.dir || "";
   $("settings").hidden = false;
@@ -320,6 +484,8 @@ window.addEventListener("message", e => {
       "Undo", "Keep it", () => saveIt([SAVES[view], "undo"], false));
     return;
   }
+  if (m.type === "tab") { if (VIEWS.includes(m.view) || m.view === "setup") leaving(() => openTab(m.view)); return; }
+  if (["read", "ask", "stop"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
   if (m.type === "open") { openPath(m.path); return; }
   if (m.type === "url") { openUrl(m.url); return; }
   if (m.type !== "run") return;
@@ -346,7 +512,21 @@ $("tabs").onclick = e => {
   if (name && name !== shown) leaving(() => openTab(name));
 };
 $("setbtn").onclick = () => leaving(showSettings);
-$("setcancel").onclick = () => { $("settings").hidden = true; };
+$("setcancel").onclick = () => { $("settings").hidden = true; if (!saved.dir) showWelcome(); };
+$("begin").onclick = () => begin(false);
+$("have").onclick = () => begin(true);
+$("find").onclick = async () => {
+  if (busy) return;
+  say("Looking...");
+  const was = { py: saved.py, dir: saved.dir };
+  saved.py = "";
+  let ok = false;
+  await step(async () => { ok = await findEngine(); });
+  $("py").value = saved.py || was.py || ""; $("dir").value = saved.dir || was.dir || "";
+  if (ok) { say("Found. Choose Save and load.", "ok"); return; }
+  say(saved.py ? "Found Python, but not the JobInTheBag folder." : "Could not find Python 3.11 or newer.", "bad");
+  saved.py = was.py; saved.dir = was.dir;
+};
 $("settings").addEventListener("submit", async ev => {
   ev.preventDefault();
   const py = $("py").value.trim(), dir = $("dir").value.trim().replace(/[\\/]+$/, "");
@@ -388,15 +568,14 @@ async function start() {
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});
   plat = await desktop.os.platform();
   $("gate").hidden = true; $("bar").hidden = false;
+  if (!saved.py || !saved.dir) { showWelcome(); return; }
   const perm = await desktop.permissions.state("full-access").catch(() => "unavailable");
   if (perm !== "granted") {
     say(perm === "denied" ? "Full access is off, so the app cannot read your data." : "Click Load to allow the app to run JobInTheBag on this computer.");
     const b = document.createElement("button");
     b.className = "primary"; b.textContent = perm === "denied" ? "Permissions" : "Load";
     b.onclick = async () => {
-      if (perm === "denied") { await desktop.permissions.manage().catch(() => {}); }
-      const st = await desktop.permissions.request(["full-access"]).catch(() => ({}));
-      if (st["full-access"] === "granted") { b.remove(); reload(); } else say("Full access was not allowed.", "bad");
+      if (await allowed()) { b.remove(); reload(); } else say("Full access was not allowed.", "bad");
     };
     $("refresh").before(b);
     return;

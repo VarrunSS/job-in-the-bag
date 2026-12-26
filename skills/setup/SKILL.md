@@ -10,8 +10,8 @@ description: Set up JobInTheBag for a new user. Creates the private profile fold
 1. **Create the folder.** Run `ENGINE init`.
    - It creates the profile folder: `$JOBINTHEBAG_HOME`, or `~/.jobinthebag` when that is unset.
    - It writes `profile.toml` from the example.
-   - If a profile already exists, ask before changing anything in it.
-2. **Fill in `profile.toml`.** Ask these one at a time, and offer the example's value as the default:
+   - If a profile already exists, ask before changing anything in it. The dashboard app may have made it: run `ENGINE setup show`, whose `done` lists the steps that are finished. Keep those as they are and do only the rest.
+2. **Fill in `profile.toml`.** Skip this if `preferences` was already done. Ask these one at a time, and offer the example's value as the default:
    - where you will work (cities or countries, and whether remote is fine);
    - the minimum annual salary and its currency (a day rate is never compared with it);
    - whether contract roles are fine;
@@ -52,8 +52,8 @@ description: Set up JobInTheBag for a new user. Creates the private profile fold
    - If they change the DOCX later, run `template import` again with `--yes`; exports of jobs approved before the change are refused until those jobs are tailored again.
 6. **Optional: the dashboard app.** Offer this only if the user uses the Claude desktop app and you have the claude-artifacts tools.
    - Explain: the dashboard opens as an app of its own, reads their data on this computer each time, and its buttons run simple actions. The artifact holds only the page, never their data, and starts private to them.
-   - If they want it, create a new artifact from `${CLAUDE_PLUGIN_ROOT}/app/dashboard-app.html` exactly as it is, titled "JobInTheBag". Never add anything from the profile folder to it. Then declare its `desktop` capability.
-   - Tell them to open it in the Claude desktop app, click the ⋯ menu and choose Install as app (beta), and in the app enter the Python command you found and this plugin folder (`${CLAUDE_PLUGIN_ROOT}`). It asks once for full access, which it needs to run the engine.
+   - If they want it, create a new artifact from `${CLAUDE_PLUGIN_ROOT}/app/dashboard-app.html` exactly as it is, titled "JobInTheBag". Never add anything from the profile folder to it. Then declare its capabilities: `{"desktop": {}, "sample": {"images": true}}`. The second lets its setup ask Claude to sort a resume.
+   - Tell them to open it in the Claude desktop app, click the ⋯ menu and choose Install as app (beta), then choose Start setup. It asks for full access, which it needs to run the engine, and finds Python and the plugin folder itself. If it cannot, they enter the Python command you found and this plugin folder (`${CLAUDE_PLUGIN_ROOT}`).
 7. **Check.** Run `ENGINE doctor` and fix anything it reports.
 8. **Tell the user:**
    - The profile folder is stored only on their machine and is never uploaded as a whole. During a run Claude reads what a step needs from it (their resume, facts and bullets, and the job descriptions) and, unless they use IMAP mode, their alert emails, under their own Claude account's data settings. `docs/privacy.md` has the details.

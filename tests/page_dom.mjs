@@ -21,6 +21,7 @@ export class Node {
   addEventListener(k, f) { this.on[k] = f; }
   /* layout: each row is 50 high, below the rows before it */
   getBoundingClientRect() { const p = this.parent; return { top: p ? p.kids.indexOf(this) * 50 : 0 }; }
+  querySelector(s) { return this.all().slice(1).find(n => n.tag === s) ?? null; }
   querySelectorAll(s) { return this.all().filter(n => (n.attrs.class ?? "").split(" ").includes(s.slice(1))); }
   get children() { return this.kids; }
   focus() {} scrollIntoView() {} closest() { return this; }
@@ -32,11 +33,12 @@ export function openPage(hash = "") {
   const list = new Node("div"), root = new Node("html"), sent = [], on = {};
   root.attrs["data-hash"] = hash;
   const fixed = { state: { textContent: state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button") };
+  const parent = { postMessage: m => sent.push(m) };
   const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
   const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };
-  new Function("document", "parent", "window", "CSS", script)(document, { postMessage: m => sent.push(m) },
+  new Function("document", "parent", "window", "CSS", script)(document, parent,
     { addEventListener(k, f) { on[k] = f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x });
-  return { id, list, sent, on };
+  return { id, list, sent, on, parent };
 }
 
 export async function runTests(tests) {

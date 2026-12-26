@@ -15,7 +15,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 
 ## Non-goals (this phase)
 
-- Profile setup and editing the user's own files. [Preferences](#preferences), [Bullets](#bullets), [Facts](#facts) and [Gaps](#gaps) came next; first-time setup follows.
+- Profile setup and editing the user's own files. [Preferences](#preferences), [Bullets](#bullets), [Facts](#facts) and [Gaps](#gaps) came next; then the [first-time setup](#first-time-setup).
 - Running Claude's agents (scout, tailor, gaps) from the app. Those buttons keep copying a command.
 - Any copy of the user's data in the artifact, its storage or Claude's servers.
 
@@ -90,3 +90,13 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 - **Going through every topic counts as an interview**, so the "due" notice stops for a week.
 
 **Setup.** The page lives in the repo. The setup skill offers to create the user's private copy with the claude-artifacts tools when they are available, and explains the install. [The dashboard app](../dashboard-app.md) documents it.
+
+## First-time setup
+
+- **Setup is a view, not a tab.** With no profile, every view returns it. `setupedit.done` works out the steps from the files each one writes, so a profile made by hand or by the setup skill counts too. Only the sources step needs a marker, `setup.json`, because its defaults look the same as a choice.
+- **Claude sorts, the engine decides.** The app window asks Claude for JSON; the framed page never can. `setupedit.draft` treats the answer as untrusted: it cleans it, and marks as sure only text that is in the resume. That check ignores line breaks, spaces, letter case and quote styles, but not digits.
+- **The save checks again.** It takes the user's word only for text they ticked or typed, and runs `validate_profile_data` on the new files in a temporary folder before writing the real ones.
+- **Nothing is replaced.** Each step refuses when its files exist. After setup, the tabs are the way to change things.
+- **PDFs are read in the app window** with pdf.js, because the engine has no dependencies. The version is fixed.
+- **Long data goes through standard input** (`--file -`), since a resume does not fit on a Windows command line.
+- **The app finds the engine** in Claude Code's list of installed plugins, and looks again when a plugin update has moved it.

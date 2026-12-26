@@ -193,8 +193,9 @@ class ProfileEditTest(unittest.TestCase):
             with self.subTest(changes=list(changes)):
                 self.refused(changes, "too large")
 
-    def test_a_setting_nothing_reads_is_not_offered(self):
-        self.assertNotIn("contracts_ok", profileedit.FIELDS)
+    def test_contract_roles_can_be_turned_off(self):
+        self.save({"contracts_ok": False})
+        self.assertFalse(load_profile(self.home).search.contracts_ok)
 
 
 if __name__ == "__main__":

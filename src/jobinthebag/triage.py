@@ -161,8 +161,18 @@ def _location_drop(job: Any, profile: Profile) -> str:
     return f"location outside search area ({loc})"
 
 
+# "Smart contract" is a technology, and "contract testing" or "contract manager" is the work, not the terms.
+_CONTRACT = re.compile(r"\b(?:day[ -]rate|fixed[ -]term|ftc|ir35|contractors?|freelance)\b"
+                       r"|(?<!smart )\bcontract\b(?![ -](?:test|manage|admin|law|negotiat|analy|driven|first))", re.I)
+
+
+def _is_contract(job: Any, profile: Profile) -> bool:
+    """The title says so, or the pay is stated by the day. A permanent job can pay by the hour."""
+    return bool(_CONTRACT.search(str(_field(job, "role", "")))) or _stated_pay(job, profile)[0] == "day"
+
+
 def apply_rules(job: Any, profile: Profile) -> tuple[str, str]:
-    """Return (status, reason): `dropped`, `judge` or `queued`. Contracts are never dropped."""
+    """Return (status, reason): `dropped`, `judge` or `queued`."""
     s = profile.search
     title = str(_field(job, "role", ""))
     company = normalize_company(str(_field(job, "company", "")))
@@ -176,6 +186,8 @@ def apply_rules(job: Any, profile: Profile) -> tuple[str, str]:
     why = _salary_drop(job, profile)
     if why:
         return DROPPED, why
+    if not s.contracts_ok and _is_contract(job, profile):
+        return DROPPED, "contract roles not wanted"
     word = first_term(title, s.exclude_titles)
     if word:
         return DROPPED, f"excluded title word ({word})"
@@ -193,7 +205,8 @@ def apply_rules(job: Any, profile: Profile) -> tuple[str, str]:
 # The reasons `apply_rules` gives a drop. A job dropped for one of these says nothing about a later,
 # similar posting, so it is never a duplicate twin.
 RULE_REASONS = ("blocked company", "already applied", "location outside search area",
-                "remote roles not wanted", "salary below floor", "excluded title word", "excluded language")
+                "remote roles not wanted", "salary below floor", "contract roles not wanted",
+                "excluded title word", "excluded language")
 
 
 def is_rule_drop(status: str, reason: str) -> bool:

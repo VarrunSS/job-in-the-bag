@@ -136,7 +136,7 @@ Run `/jobinthebag:scout` once a day, by hand or [on a schedule](docs/scheduling.
 4. **Now and then, run `/jobinthebag:gaps`**, or open the Gaps tab in the dashboard app. It asks about skills that jobs wanted and your resume did not show, so future resumes can include them if they are true.
 
 > [!TIP]
-> **Prefer an app?** The dashboard can also run in its own window from the Claude desktop app, with buttons that do the work. See [The dashboard app](docs/dashboard-app.md).
+> **Prefer an app?** The dashboard can also run in its own window from the Claude desktop app, with buttons that do the work, and it can set up your profile and resume there too. See [The dashboard app](docs/dashboard-app.md).
 
 ### In Claude Code
 
@@ -158,6 +158,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 |---|---|
 | `status` | Lists your jobs and their state |
 | `dashboard` | Writes the dashboard, a single offline HTML page, and prints its path (`--app` prints it for the dashboard app instead) |
+| `setup show`, `docx`, `draft`, `set` | The steps of the first-time setup, as the dashboard app does them |
 | `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
 | `bullets show`, `set`, `undo` | Reads your bullet bank, adds, edits or deletes one bullet, and restores it |
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |

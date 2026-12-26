@@ -21,7 +21,17 @@ from typing import Any
 from urllib.parse import quote
 
 from jobinthebag import db, gaps, stats
-from jobinthebag.config import Profile, db_path, ensure_dirs, job_out_dir, job_work_dir, load_profile, out_dir
+from jobinthebag.config import (
+    Profile,
+    bullets_path,
+    db_path,
+    ensure_dirs,
+    facts_path,
+    job_out_dir,
+    job_work_dir,
+    load_profile,
+    out_dir,
+)
 from jobinthebag.models import DROPPED, EXPORTED, NEEDS_JD, NEEDS_REVIEW, READY, USER_STATUSES
 
 # Plain-language status names shown on the page. Statuses the user never sees named (queued, fetched,
@@ -552,13 +562,14 @@ var root=document.documentElement;
 function send(m){m.jitb=1;try{parent.postMessage(m,'*');}catch(e){}}
 function company(el){var tr=el.closest('tr.job'),c=tr&&tr.querySelector('.company');return c?c.textContent:'';}
 document.addEventListener('click',function(e){
-  var b=e.target.closest&&e.target.closest('[data-run],[data-open],[data-url],[data-cmd]');
+  var b=e.target.closest&&e.target.closest('[data-run],[data-open],[data-url],[data-cmd],[data-tab]');
   if(!b)return;
   e.preventDefault();e.stopPropagation();
   if(b.hasAttribute('data-run')){var a;try{a=JSON.parse(b.getAttribute('data-run'));}catch(x){return;}
     send({type:'run',args:a,label:company(b)});}
   else if(b.hasAttribute('data-open'))send({type:'open',path:b.getAttribute('data-open')});
   else if(b.hasAttribute('data-url'))send({type:'url',url:b.getAttribute('data-url')});
+  else if(b.hasAttribute('data-tab'))send({type:'tab',view:b.getAttribute('data-tab')});
   else send({type:'copy',text:b.getAttribute('data-cmd')});
 },true);
 document.addEventListener('change',function(e){
@@ -798,11 +809,12 @@ def _status_menu(jobs: list[dict[str, Any]]) -> str:
     return f'<select id="status" aria-label="Filter by status"><option value="">Any status</option>{opts}</select>'
 
 
-def render(data: dict[str, Any], app: bool = False) -> str:
+def render(data: dict[str, Any], app: bool = False, setup: str = "") -> str:
+    """The page. `setup` is the checklist the app shows at the top until the first-time setup is finished."""
     t, th = data["tiles"], data["thresholds"]
     gaps_state = data.get("gaps") or {"open": 0, "due": False}
     need = sum(g["count"] for g in data["todo"]) + (1 if gaps_state["due"] else 0)
-    heading = (esc("Nothing needs you right now.") if not need else
+    heading = (esc("You are almost ready.") if setup and not need else esc("Nothing needs you right now.") if not need else
                esc(f"{need} {'thing needs' if need == 1 else 'things need'} you ") + '<span class="accent">today.</span>')
     sub = [f"Updated {_updated(data['updated'])}" + (f" after run {data['run_id']}" if data["run_id"] else "")]
     if data["synced_at"]:
@@ -839,6 +851,7 @@ def render(data: dict[str, Any], app: bool = False) -> str:
               if app else
               f'Read-only page. Changes happen in the terminal; run <code>{esc(data["command_prefix"])} dashboard</code>'
               " to refresh it.")
+    scout = '<button type="button" data-cmd="/jobinthebag:scout">Run scout</button>' if app and not setup else ""
     app_script = f"<script>{_APP_SCRIPT}</script>\n" if app else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -856,8 +869,9 @@ def render(data: dict[str, Any], app: bool = False) -> str:
 <header>
 <div><h1>{heading}</h1>
 <div class="muted small">{esc(f" {DOT} ".join(sub))}</div></div>
-<button type="button" id="theme" class="needs-js" aria-label="Colour theme">Theme: Auto</button>
+<div class="acts">{scout}<button type="button" id="theme" class="needs-js" aria-label="Colour theme">Theme: Auto</button></div>
 </header>
+{setup}
 <section class="tiles" aria-label="Summary">{tile_html}</section>
 {top_html}
 <section id="jobs" aria-label="Jobs">
@@ -887,16 +901,23 @@ def build(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime)
     return render(collect(conn, home, profile, now))
 
 
-APP_VIEWS = ("jobs", "preferences", "bullets", "facts", "gaps")
+APP_VIEWS = ("jobs", "preferences", "bullets", "facts", "gaps")   # the tabs; the first-time setup is a view of its own
 
 
 def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> dict[str, Any]:
     """What `jobinthebag dashboard --app` prints for the desktop app: one tab's page in app mode and where the
-    output folder is (Open PDF paths are relative to it). Writes no file."""
+    output folder is (Open PDF paths are relative to it). Writes no file. Without a profile every view is "setup"."""
+    from jobinthebag import setupedit, setuppage  # they build on this module
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
-    if view == "preferences":
-        from jobinthebag import prefspage, profileedit  # they build on this module
+    done, more = setupedit.done(home), {}
+    if view == "setup" or not done["preferences"]:
+        view, page = "setup", setuppage.render(setupedit.current(home))
+        more = {"profile": done["preferences"], "prompt": setupedit.PROMPT}
+    elif view in ("bullets", "facts", "gaps") and not done["resume"] and not (bullets_path(home).is_file() and facts_path(home).is_file()):
+        page = setuppage.first(view)
+    elif view == "preferences":
+        from jobinthebag import prefspage, profileedit
         page = prefspage.render(profileedit.current(home))
     elif view == "bullets":
         from jobinthebag import bulletedit, bulletspage
@@ -911,10 +932,10 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
         profile = load_profile(home)
         conn = db.connect(db_path(home))
         try:
-            page = render(collect(conn, home, profile, now), app=True)
+            page = render(collect(conn, home, profile, now), app=True, setup=setuppage.checklist(done))
         finally:
             conn.close()
-    return {"version": 1, "view": view, "html": page, "out_dir": str(out_dir(home))}
+    return {"version": 1, "view": view, "html": page, "out_dir": str(out_dir(home)), **more}
 
 
 def write(home: Path, now: datetime | None = None, conn: sqlite3.Connection | None = None) -> Path:

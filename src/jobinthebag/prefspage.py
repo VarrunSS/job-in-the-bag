@@ -24,7 +24,7 @@ _HINTS = {
     "max_age_hours": "Older jobs that are still waiting are dropped.",
 }
 _CARDS = (
-    ("Where and what", ("locations", "remote_ok", "salary_floor", "currency")),
+    ("Where and what", ("locations", "remote_ok", "contracts_ok", "salary_floor", "currency")),
     ("Titles and companies", ("include_titles", "exclude_titles", "blocked_companies", "shortlist", "tailor")),
 )
 _MORE = ("stack_words", "exclude_languages", "remote_countries", "max_age_hours", "tailor_per_run")

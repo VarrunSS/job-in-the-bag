@@ -18,8 +18,8 @@ function element(id) {
 }
 
 // Opens the app. `hold` keeps engine calls waiting until `finish()`.
-async function open({ hold = false, replies = {} } = {}) {
-  const els = {}, calls = [], waiting = [], sent = [], opened = [];
+async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D:\\app" }, sample = null, plugins = null, exists = async () => true, access = "granted" } = {}) {
+  const els = {}, calls = [], waiting = [], sent = [], opened = [], input = [], kept = [];
   const $ = id => {
     if (!els[id]) { const e = els[id] = element(id); e.classList.of = () => e.className; }
     return els[id];
@@ -39,23 +39,24 @@ async function open({ hold = false, replies = {} } = {}) {
       on.out.forEach(f => f(reply.out ?? "")); on.err.forEach(f => f(reply.err ?? "")); on.close.forEach(f => f(reply.code ?? 0));
     };
     if (state.hold) waiting.push(go); else setImmediate(go);
-    return { stdout: { on: (_, f) => on.out.push(f) }, stderr: { on: (_, f) => on.err.push(f) }, on: (k, f) => on[k]?.push(f) };
+    return { stdin: { write: async t => { input.push(t); }, end: async () => {} }, stdout: { on: (_, f) => on.out.push(f) }, stderr: { on: (_, f) => on.err.push(f) }, on: (k, f) => on[k]?.push(f) };
   };
   const state = { hold };
   const desktop = {
     install: { state: async () => "installed" }, app: { dock: { setIcon: async () => {} } }, os: { platform: async () => "win32" },
-    permissions: { state: async () => "granted" }, fs: { exists: async () => true },
+    permissions: { state: async () => access, request: async () => ({ "full-access": access }), manage: async () => {} },
+    fs: { exists, readFile: async () => JSON.stringify({ plugins }) },
     shell: { openPath: async p => { opened.push(p); } }, childProcess: { spawn },
   };
   const document = {
     getElementById: $, createElement: () => element("new"), documentElement: element("root"),
     querySelectorAll: s => (assert.equal(s, "#tabs button"), tabs),
   };
-  const storage = { getItem: () => JSON.stringify({ py: "py -3", dir: "D:\\app" }), setItem() {} };
+  const storage = { getItem: () => saved && JSON.stringify(saved), setItem: (_, v) => kept.push(JSON.parse(v)) };
   new Function("document", "localStorage", "window", "claude", "navigator", script)(
-    document, storage, { addEventListener: (_, f) => listeners.push(f) }, { use: async () => desktop }, {});
+    document, storage, { addEventListener: (_, f) => listeners.push(f) }, { use: async n => n === "desktop" ? desktop : sample }, {});
   const app = {
-    $, calls, sent, opened, state,
+    $, tabs, calls, sent, opened, state, input, kept,
     settle: async () => { for (let i = 0; i < 12; i++) await tick(); },
     finish: async () => { while (waiting.length) { waiting.shift()(); await app.settle(); } },
     say: (data, source = $("frame").contentWindow) => listeners.forEach(f => f({ source, data: { jitb: 1, ...data } })),
@@ -78,7 +79,94 @@ async function preferences(options) {
   return app;
 }
 
+const PLUGINS = { "other@x": [{ installPath: "D:\\other" }], "jobinthebag@jobinthebag": [{ installPath: "D:\\new" }] };
+const setupPage = (profile, html = "setup") => ({ out: JSON.stringify({ version: 1, view: "setup", html: `<html lang="en">${html}`, out_dir: "D:\\out", profile, prompt: "SORT:" }) });
+function asks(answer, opts = {}) {   // a stand-in for asking Claude
+  const s = async () => {}; s.asked = [];
+  s.limits = async () => ({ images: opts.images === undefined ? { maxCount: 5 } : opts.images });
+  s.json = async (text, o) => { s.asked.push({ text, o }); if (opts.wait) await opts.wait; if (o.signal.aborted) throw { code: "cancelled" }; if (opts.error) throw { code: opts.error }; return answer; };
+  return s;
+}
+async function setup(options = {}) {
+  const app = await open({ ...options, replies: { "dashboard --app": [setupPage(true)], ...options.replies } });
+  assert.equal(app.shown(), "setup"); app.calls.length = app.input.length = 0;
+  return app;
+}
+
 const tests = {
+  async "a new user sees the welcome page and nothing runs yet"() {
+    const app = await open({ saved: null });
+    assert.equal(app.$("welcome").hidden, false); assert.deepEqual(app.calls, []);
+  },
+  async "start setup finds python and the plugin, then opens the setup"() {
+    const app = await open({ saved: null, plugins: PLUGINS, replies: { "dashboard --app": [setupPage(false)] } });
+    app.$("begin").onclick(); await app.settle(); await app.settle();
+    assert.deepEqual(app.kept.at(-1).dir, "D:\\new"); assert.equal(app.kept.at(-1).py, "py -3");
+    assert.equal(app.shown(), "setup"); assert.equal(app.$("welcome").hidden, true);
+    assert.equal(app.tabs.every(t => t.disabled), true);   // no profile, so the tabs have nothing to show
+  },
+  async "when the plugin is not found the settings say so"() {
+    const app = await open({ saved: null, plugins: {} });
+    app.$("begin").onclick(); await app.settle();
+    assert.equal(app.$("settings").hidden, false); assert.match(app.$("setnote").textContent, /could not find the JobInTheBag folder/);
+    assert.equal(app.$("py").value, "py -3");
+  },
+  async "nothing is looked for without access"() {
+    const app = await open({ saved: null, plugins: PLUGINS, access: "denied" });
+    app.$("begin").onclick(); await app.settle();
+    assert.deepEqual(app.calls, []); assert.match(app.$("welcomemsg").textContent, /needs full access/); assert.equal(app.$("welcome").hidden, false);
+  },
+  async "a plugin that moved after an update is found again"() {
+    const app = await open({ plugins: PLUGINS, exists: async p => p.startsWith("D:\\new"), replies: { "dashboard --app": [{ code: 2, err: "can't open file" }] } });
+    await app.settle();
+    assert.equal(app.kept.at(-1).dir, "D:\\new"); assert.equal(app.shown(), "jobs");
+  },
+  async "asking Claude sends the prompt and the engine checks the answer"() {
+    const sample = asks({ name: "A" });
+    const app = await setup({ sample, replies: { "setup draft": [{ out: '{"checked":true}' }] } });
+    app.say({ type: "ask", text: "my resume" }); await app.settle();
+    assert.equal(sample.asked[0].text, "SORT:my resume"); assert.equal(sample.asked[0].o.images, undefined);
+    assert.deepEqual(app.calls, [["setup", "draft", "--file", "-"]]);
+    assert.deepEqual(JSON.parse(app.input[0]), { text: "my resume", answer: { name: "A" } });
+    assert.deepEqual(app.sent, [{ jitb: 1, type: "draft", draft: { checked: true } }]);
+  },
+  async "when Claude is not there or not allowed the page can say what to do"() {
+    for (const [sample, error] of [[null, /does not work/], [asks({}, { error: "not_granted" }), /not allowed/]]) {
+      const app = await setup({ sample }); app.say({ type: "ask", text: "x" }); await app.settle();
+      assert.equal(app.sent[0].stuck, true); assert.match(app.sent[0].error, error); assert.deepEqual(app.calls, []);
+    }
+    const app = await setup({ sample: asks({}, { error: "rate_limited" }) }); app.say({ type: "ask", text: "x" }); await app.settle();
+    assert.equal(app.sent[0].stuck, false); assert.equal(app.sent[0].type, "failed");
+  },
+  async "stop drops the answer and the app can go on"() {
+    let go; const app = await setup({ sample: asks({}, { wait: new Promise(r => { go = r; }) }) });
+    app.say({ type: "ask", text: "x" }); await app.settle(); app.say({ type: "stop" }); go(); await app.settle();
+    assert.deepEqual(app.sent, []); assert.deepEqual(app.calls, []);
+    app.$("refresh").onclick(); await app.settle(); assert.equal(app.calls.length, 1);
+  },
+  async "leaving the setup while Claude reads drops the answer"() {
+    let go; const app = await setup({ sample: asks({}, { wait: new Promise(r => { go = r; }) }) });
+    app.say({ type: "ask", text: "x" }); await app.settle();
+    app.say({ type: "tab", view: "jobs" }); await app.settle(); go(); await app.settle();
+    assert.equal(app.shown(), "jobs"); assert.deepEqual(app.sent, []);
+  },
+  async "a word file goes to the engine and a text file does not"() {
+    const app = await setup({ replies: { "setup docx": [{ out: '{"text":"from word"}' }] } });
+    app.say({ type: "read", name: "CV.docx", data: new TextEncoder().encode("PK").buffer }); await app.settle();
+    assert.deepEqual(JSON.parse(app.input[0]), { docx: "UEs=" });
+    app.say({ type: "read", name: "cv.txt", data: new TextEncoder().encode("plain").buffer }); await app.settle();
+    assert.deepEqual(app.sent.map(m => [m.text, m.pictures]), [["from word", 0], ["plain", 0]]); assert.equal(app.calls.length, 1);
+  },
+  async "a setup step is saved through standard input"() {
+    const app = await setup(), big = "x".repeat(50000);
+    app.say({ type: "save", what: "setup", data: { base: "", changes: { resume: { text: big } } } }); await app.settle();
+    assert.deepEqual(app.calls[0], ["setup", "set", "--file", "-"]); assert.equal(JSON.parse(app.input[0]).changes.resume.text, big);
+  },
+  async "only the setup page can read files or ask Claude"() {
+    const sample = asks({}); const app = await open({ sample }); app.calls.length = 0;
+    app.say({ type: "ask", text: "x" }); app.say({ type: "read", name: "a.docx", data: new ArrayBuffer(2) }); app.say({ type: "tab", view: "nope" }); await app.settle();
+    assert.deepEqual([sample.asked, app.calls, app.sent], [[], [], []]);
+  },
   async "only the framed page is listened to"() {
     const app = await open(); app.calls.length = 0;
     app.say({ type: "run", args: ["export", "li:1"] }, {}); await app.settle();

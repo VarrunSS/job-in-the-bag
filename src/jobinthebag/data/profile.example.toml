@@ -14,7 +14,7 @@ remote_countries = []                # empty means any country; for example ["Ge
 salary_floor = 0                     # annual, in `currency`; 0 turns the rule off. For example: salary_floor = 80000
                                      # It is compared with the top of a stated annual range only.
 currency = "USD"                     # a salary in another currency is never compared with the floor
-contracts_ok = true                  # day-rate, fixed-term and contract roles are kept
+contracts_ok = true                  # false drops day-rate, fixed-term and contract roles
 max_age_hours = 96                   # unprocessed jobs older than this are dropped as "aged out"
 
 # Ranking: a title that has one of these words AND one of stack_words ranks first.
