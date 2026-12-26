@@ -112,7 +112,7 @@ const $ = id => document.getElementById(id);
 const KEY = /^[A-Za-z0-9][A-Za-z0-9:._@+=-]*$/;   // as the engine: never a leading dash
 const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"];
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
-const WHOLE = [["mark-stale", "--days", "14"], ["gaps", "later"]].map(a => a.join(" "));   // run only as they are
+const WHOLE = [["mark-stale", "--days", "14"], ["gaps", "later"]].map(a => JSON.stringify(a));   // run only as they are
 const VIEWS = ["jobs", "bullets", "facts", "gaps", "preferences"];
 const RESUME = ["bullets", "facts"];   // one tab with two halves
 const SAVES = { preferences: "profile", bullets: "bullets", facts: "facts", gaps: "gaps", setup: "setup" };   // what a tab may save or undo, and the command for it
@@ -202,7 +202,7 @@ async function step(act) {
 }
 
 // Load the open tab. False when it could not; `done` is what had just finished, so the message can say so.
-async function load(note, done) {
+async function load(note, done, undo) {   // `undo` takes back what was done, and is offered even when the page cannot reload
   closeAsk();
   if (!saved.py || !saved.dir) { showWelcome(); return false; }
   say(note || "Loading...", "busy");
@@ -215,7 +215,7 @@ async function load(note, done) {
   if (r.code !== 0 || !payload || payload.version !== 1 || (payload.view || "jobs") !== view || typeof payload.html !== "string") {
     if (!looked && r.code !== 0 && !done && !(await desktop.fs.exists(script()).catch(() => true)) && await findEngine()) return load(note);   // a plugin update moved it
     const what = done ? done + ", but the page could not reload. " : "Could not load this page. ";
-    say(what + reason(r).replace(/\.?$/, ".") + " Choose Refresh to try again, check Settings, or see the details above.", "bad");
+    say(what + reason(r).replace(/\.?$/, ".") + " Choose Refresh to try again, check Settings, or see the details above.", "bad", undo);
     showDetails(r); $("loading").hidden = true;
     if (done || shown !== view) { $("frame").hidden = true; shown = ""; dirty = false; }   // out of date, or another tab's
     return false;
@@ -478,7 +478,8 @@ function showSettings() {
 // What the page may ask for: what to say before, after and when it fails, and the command that takes it back.
 const ACTS = {
   mark: { verb: "mark", doing: "Marking", done: (who, a) => `Marked ${who} as ${a[2].replace("-", " ")}.`, undo: a => ["unmark", a[1]] },
-  "mark-stale": { verb: "mark", doing: "Marking", who: "these applications", undo: (a, out) => stale(out).length ? ["unmark", ...stale(out)] : null,
+  "mark-stale": { verb: "mark", doing: "Marking", who: "these applications", undo: (a, out) => stale(out).length && stale(out).every(k => KEY.test(k)) ? ["unmark", ...stale(out)] : null,   // all of them or no undo
+   
     done: (who, a, out) => { const n = stale(out).length; return n ? `Marked ${n} ${n === 1 ? "application" : "applications"} as no reply.` : "No application has waited that long."; } },
   remove: { verb: "remove", doing: "Removing", done: who => `Removed ${who}.`, undo: a => ["unremove", a[1]] },
   unremove: { verb: "bring back", doing: "Bringing back", done: who => `Brought back ${who}.` },
@@ -487,7 +488,7 @@ const ACTS = {
   check: { verb: "check", doing: "Checking", done: who => `Checked ${who}.` },
   gaps: { verb: "hide", doing: "Hiding", who: "this", done: () => "Hidden until a new gap turns up. The Gaps tab still has them." },
 };
-const stale = out => lines(out).filter(s => s.includes(" | ")).map(s => s.split(" | ")[0]).filter(k => KEY.test(k));   // the jobs mark-stale lists
+const stale = out => lines(out).filter(s => s.includes(" | ")).map(s => s.split(" | ")[0]);   // the jobs mark-stale lists
 const runCommand = (args, label) => step(() => runIt(args, label));
 
 async function runIt(args, label) {
@@ -502,7 +503,8 @@ async function runIt(args, label) {
   }
   const line = act.done(who, args, r.out), warning = lines(r.out).find(s => s.startsWith("warning:"));
   if (args[0] === "check") showDetails(r);
-  if (await load(line, line.slice(0, -1))) say(line + (warning ? ` (${warning})` : ""), warning ? "stay" : "ok", act.undo?.(args, r.out));
+  const undo = act.undo?.(args, r.out);
+  if (await load(line, line.slice(0, -1), undo)) say(line + (warning ? ` (${warning})` : ""), warning ? "stay" : "ok", undo);
 }
 const undoRun = args => step(async () => {
   closeAsk(); say("Undoing...", "busy");
@@ -526,7 +528,7 @@ const applyTo = m => step(async () => {
 
 function validRun(a) {
   if (!Array.isArray(a) || !a.every(x => typeof x === "string")) return false;
-  if (WHOLE.includes(a.join(" "))) return true;
+  if (WHOLE.includes(JSON.stringify(a))) return true;
   if (!KEY.test(a[1] || "")) return false;
   if (a[0] === "mark") return a.length === 3 && STATUSES.includes(a[2]);
   return a.length === 2 && ONE_ARG.includes(a[0]);

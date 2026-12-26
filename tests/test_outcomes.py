@@ -131,6 +131,10 @@ class StaleTests(OutcomeCase):
         self.mark(fresh, "applied", "2026-12-10")
         self.mark(replied, "applied", "2026-11-01")
         self.mark(replied, "replied", "2026-11-05")
+        conn = db.connect(db_path(self.home))
+        db.update_job(conn, old, role="Dev\nmn:fresh | x")   # a title from a job board: it must not look like a line of its own
+        conn.commit()
+        conn.close()
         lines = outcomes.mark_stale(self.home, 21, NOW)
         self.assertIn("1 job(s)", lines[0])
         self.assertEqual(len(lines), 2)
@@ -140,6 +144,7 @@ class StaleTests(OutcomeCase):
         for k, want in ((edge, "applied"), (fresh, "applied"), (replied, "replied")):
             self.assertEqual(self.app(k)["outcome"], want)
         self.assertEqual(self.query("SELECT status FROM jobs WHERE key = ?", old)[0][0], "no-reply")
+        self.assertTrue(all(len(line.splitlines()) == 1 for line in lines))
         again = outcomes.mark_stale(self.home, 21, NOW)
         self.assertEqual(len(again), 1)
         self.assertIn("no applied jobs", again[0])

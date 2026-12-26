@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import cli, db, gaps, outcomes, stats
+from jobinthebag import cli, db, gaps, outcomes, stats, workflow
 from jobinthebag.config import db_path
 from jobinthebag.errors import WorkflowError
 from tests.resume_fixtures import copy_home
@@ -145,17 +145,36 @@ class LaterTests(Case):
         return gaps.prompt(self.conn())
 
     def test_counts_open_topics_and_the_jobs_that_ask(self):
-        self.assertEqual(self.prompt(), {"topics": 0, "jobs": 0, "show": False})
+        self.assertEqual(self.prompt(), {"open": 0, "topics": 0, "jobs": 0, "show": False})
         self.gap("mn:1", "Go", "Kubernetes")
         self.gap("mn:2", "Go", "Rust")
-        self.assertEqual(self.prompt(), {"topics": 3, "jobs": 2, "show": True})
+        self.assertEqual(self.prompt(), {"open": 3, "topics": 3, "jobs": 2, "show": True})
         gaps.set_status(self.conn(), "Rust", "skipped", NOW)
         self.assertEqual(self.prompt()["topics"], 2)
+
+    def test_only_jobs_that_are_still_in_the_list_count(self):
+        self.gap("mn:1", "Kafka")
+        self.gap("mn:2", "Kafka")
+        workflow.remove(self.home, "mn:1", now=NOW)
+        self.assertEqual(gaps.prompt(self.conn()), {"open": 1, "topics": 1, "jobs": 1, "show": True})
+        conn = self.conn()
+        db.set_status(conn, "mn:2", "dropped", "", None, NOW)
+        conn.commit()
+        self.assertEqual(gaps.prompt(conn), {"open": 1, "topics": 0, "jobs": 0, "show": False})
+
+    def test_a_topic_that_was_forgotten_and_comes_back_is_new(self):
+        self.gap("mn:1", "Kafka")
+        gaps.later(self.home)
+        conn = self.conn()
+        gaps.forget_job(conn, "mn:1")
+        conn.commit()
+        self.gap("mn:2", "Kafka")
+        self.assertTrue(gaps.prompt(self.conn())["show"])
 
     def test_later_hides_it_until_a_new_topic_turns_up(self):
         self.gap("mn:1", "Go")
         gaps.later(self.home)
-        self.assertEqual(self.prompt(), {"topics": 1, "jobs": 1, "show": False})
+        self.assertEqual(self.prompt(), {"open": 1, "topics": 1, "jobs": 1, "show": False})
         self.gap("mn:2", "Go")
         self.assertFalse(self.prompt()["show"])   # another job, but nothing new to ask
         self.gap("mn:2", "Rust")

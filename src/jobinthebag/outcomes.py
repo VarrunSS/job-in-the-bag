@@ -93,6 +93,7 @@ def mark(home: Path, key: str, status: str, date_text: str | None = None, note: 
 
 def unmark(home: Path, keys: list[str], now: datetime | None = None) -> list[str]:
     """Take back the last mark on each job, or on none of them when one cannot be taken back. What an email said stays."""
+    from jobinthebag.workflow import settled  # late import: workflow reaches this module through the dashboard
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
     ensure_dirs(home)
@@ -118,12 +119,15 @@ def unmark(home: Path, keys: list[str], now: datetime | None = None) -> list[str
                 db.set_application(conn, key, *before["application"], now)
             else:
                 conn.execute("DELETE FROM applications WHERE key = ?", (key,))
-            db.set_status(conn, key, before["status"], before["reason"], None, now)
+            status, again = settled(conn, key, before["status"])
             flags = db.job_flags(job)
-            if before["requested"] and REQUEST_FLAG not in flags:
-                db.update_job(conn, key, now=now, flags=[*flags, REQUEST_FLAG])
+            if (before["requested"] or again) and REQUEST_FLAG not in flags:
+                flags = [*flags, REQUEST_FLAG]
+            db.update_job(conn, key, now=now, flags=flags, reason=before["reason"] if status == before["status"] else "mark taken back")
+            conn.execute("UPDATE jobs SET status = ? WHERE key = ?", (status, key))
+            db.add_event(conn, key, "unmarked", {"from": job["status"], "to": status}, now)   # not a `status` event: those say how a job got on
             conn.execute("UPDATE events SET kind = 'outcome-undone' WHERE id = ?", (event["id"],))   # stats read `outcome` only
-            lines.append(f"{key}: back to {before['status']}")
+            lines.append(f"{key}: back to {status}")
         conn.commit()
         return lines
     finally:
@@ -150,7 +154,9 @@ def opened(home: Path, key: str, now: datetime | None = None) -> str:
 
 
 def mark_stale(home: Path, days: int = 21, now: datetime | None = None) -> list[str]:
-    """Set `no-reply` on applied jobs older than `days` days with no later outcome."""
+    """Set `no-reply` on applied jobs older than `days` days with no later outcome. Returns a heading and one line
+    per job, its key first: the desktop app reads the keys, so text from a posting never starts a line."""
+    from jobinthebag.workflow import _clean_text  # late import, as in `unmark`
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
     if days < 1:
@@ -174,7 +180,7 @@ def mark_stale(home: Path, days: int = 21, now: datetime | None = None) -> list[
                 continue
             _record(conn, r["key"], "no-reply", today, f"no reply after {age} days", now,
                     {"auto": "mark-stale", "days": age})
-            lines.append(f"{r['key']} | {r['company']} | {r['role']} | applied {r['applied_at'][:10]} "
+            lines.append(f"{r['key']} | {_clean_text(r['company'])} | {_clean_text(r['role'])} | applied {r['applied_at'][:10]} "
                          f"({age} days ago)")
         conn.commit()
         head = f"marked {len(lines)} job(s) no-reply (applied more than {days} days ago, no later outcome)"

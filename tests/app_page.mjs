@@ -216,7 +216,7 @@ const tests = {
   },
   async "only known commands with safe keys run"() {
     const app = await open(); app.calls.length = 0;
-    for (const args of [["forget", "li:1"], ["export", "--force"], ["export", "li:1", "x"], ["mark", "li:1", "nope"], ["export", "a b"], ["unmark", "li:1"], ["mark-stale", "--days", "1"], ["gaps", "undo"], "export"]) {
+    for (const args of [["forget", "li:1"], ["export", "--force"], ["export", "li:1", "x"], ["mark", "li:1", "nope"], ["export", "a b"], ["unmark", "li:1"], ["mark-stale", "--days", "1"], ["mark-stale --days 14"], ["gaps later"], ["gaps", "undo"], "export"]) {
       app.say({ type: "run", args }); await app.settle();
     }
     assert.deepEqual(app.calls, []);
@@ -362,6 +362,19 @@ const tests = {
     assert.equal(app.$("msg").textContent, "Marked 2 applications as no reply.");
     app.$("msgundo").onclick(); await app.settle();
     assert.ok(app.calls.some(c => c.join(" ") === "unmark li:1 li:2"));
+  },
+  async "a mark that is saved can be undone even when the page does not reload"() {
+    const app = await open({ replies: { "dashboard --app": [undefined, { code: 1, err: "error: busy\n" }] } });
+    app.say({ type: "run", args: ["mark", "li:1", "applied"], label: "Examplecorp" }); await app.settle();
+    assert.match(app.$("msg").textContent, /Marked Examplecorp as applied, but the page could not reload/);
+    assert.equal(app.$("msgundo").hidden, false);
+    app.$("msgundo").onclick(); await app.settle();
+    assert.ok(app.calls.some(c => c.join(" ") === "unmark li:1"));
+  },
+  async "an undo that would leave some jobs out is not offered"() {
+    const app = await open({ replies: { "mark-stale --days": [{ out: "marked 2 job(s)\nli:1 | A | Dev | applied\n--odd key | B | Dev | applied\n" }] } });
+    app.say({ type: "run", args: ["mark-stale", "--days", "14"] }); app.$("confirmyes").onclick(); await app.settle();
+    assert.equal(app.$("msg").textContent, "Marked 2 applications as no reply."); assert.equal(app.$("msgundo").hidden, true);
   },
   async "open to apply opens the folder and the posting, then remembers it"() {
     const app = await open(); app.calls.length = 0;

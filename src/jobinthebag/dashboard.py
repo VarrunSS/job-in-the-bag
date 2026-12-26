@@ -372,6 +372,8 @@ button:disabled{opacity:.45;cursor:default;border-color:var(--line);color:var(--
 .job .acts{justify-content:flex-start;flex-wrap:wrap}
 .job .where{display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap}
 .where .muted{margin:0}
+.job .acts:has(>.more:only-child){grid-area:1/2;justify-self:end;margin:0}   /* only the menu: beside the title, not on a line of its own */
+.job:has(>.acts>.more:only-child) .what{grid-area:1/2;padding-right:44px}
 }
 @media (max-width:600px){
 main{padding:22px 14px 48px}
@@ -833,7 +835,7 @@ def _resume_counts(home: Path) -> dict[str, int]:
 def _open_gaps(home: Path) -> int:
     conn = db.connect(db_path(home))
     try:
-        return gaps.prompt(conn)["topics"]
+        return gaps.prompt(conn)["open"]
     finally:
         conn.close()
 

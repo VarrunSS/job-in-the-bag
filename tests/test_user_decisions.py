@@ -1,5 +1,6 @@
 """What the user decides (applied, removed) wins over a step that was already open for the job."""
 import unittest
+from datetime import timedelta
 from unittest import mock
 
 from jobinthebag import db, outcomes, workflow
@@ -164,6 +165,71 @@ class RemovedTests(UserDecisionCase):
         self.applied(kept)
         workflow.remove(self.home, gone, now=NOW)
         self.assertEqual([j["key"] for j in outcomes.sync_plan(self.home)["jobs"]], [kept])
+
+
+class TakenBackTests(UserDecisionCase):
+    """A mark on a job a run was working on, taken back before or after the run moved on."""
+
+    def unmark(self, key):
+        return outcomes.unmark(self.home, [key], NOW)
+
+    def test_after_the_run_moved_on_the_job_goes_back_to_before_the_tailoring(self):
+        key = self.add_job()
+        self.nxt()
+        self.applied(key)
+        self.nxt()
+        self.assertEqual(self.unmark(key), [f"{key}: back to shortlisted"])
+        self.assertIn(key, workflow.request_tailor(self.home, key, NOW))
+
+    def test_a_critique_that_was_set_aside_too(self):
+        key = self.add_job()
+        c = self.tailor_pass()
+        self.applied(key)
+        self.submit(c, SEND)
+        self.unmark(key)
+        self.assertEqual(self.job(key)["status"], "shortlisted")
+
+    def test_a_tailoring_the_user_asked_for_is_asked_for_again(self):
+        key = self.add_job(40)
+        workflow.request_tailor(self.home, key, NOW)
+        self.nxt()
+        self.applied(key)
+        self.nxt()
+        self.unmark(key)
+        self.assertIn("tailor-requested", self.job(key)["flags"])
+        self.submit(self.nxt(), {})   # the report of the run it was marked in
+        self.assertEqual(self.nxt()["key"], key)
+
+    def test_while_the_step_is_open_the_job_goes_back_to_it(self):
+        key = self.add_job()
+        a = self.nxt()
+        self.applied(key)
+        self.assertEqual(self.unmark(key), [f"{key}: back to tailoring"])
+        self.submit(a, self.plan_result(a, GOOD))
+        self.assertEqual(self.job(key)["status"], "tailored")
+
+    def test_a_stale_run_or_a_remove_after_it_does_not_leave_the_job_applied(self):
+        stale, removed = self.add_job(95), self.add_job(90)
+        self.nxt()
+        self.applied(stale)
+        self.unmark(stale)
+        workflow.next_action(self.home, sources=[], now=NOW + timedelta(days=3))
+        self.assertNotEqual(self.job(stale)["status"], "applied")
+        for key in (stale, removed):
+            if self.job(key)["status"] == "tailoring":
+                self.applied(key)
+                self.unmark(key)
+                workflow.remove(self.home, key, now=NOW)
+                workflow.next_action(self.home, sources=[], now=NOW + timedelta(days=3))
+                workflow.unremove(self.home, key, now=NOW)
+                self.assertEqual(self.job(key)["status"], "shortlisted")
+
+    def test_a_new_resume_is_opened_to_apply_again(self):
+        key = self.add_job(status="ready")
+        outcomes.opened(self.home, key, NOW)
+        workflow.request_tailor(self.home, key, NOW)
+        self.nxt()
+        self.assertNotIn(db.OPENED_FLAG, self.job(key)["flags"])
 
 
 if __name__ == "__main__":

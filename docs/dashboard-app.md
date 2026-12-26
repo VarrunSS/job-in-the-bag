@@ -1,6 +1,6 @@
 # The dashboard app
 
-If you use the Claude desktop app, the dashboard can run in a window of its own. It shows fresh data each time it opens, and its buttons do the work: open a posting and its resume to apply, mark an outcome, remove a job, export, and open the PDF. Each change can be undone. Steps that need Claude, such as tailoring, still copy a command for you.
+If you use the Claude desktop app, the dashboard can run in a window of its own. It shows fresh data each time it opens, and its buttons do the work: open a posting and its resume to apply, mark an outcome, remove a job, export, and open the PDF. Marks and removals can be undone. Steps that need Claude, such as tailoring, still copy a command for you.
 
 It is optional. `jobinthebag dashboard` writes the same page as a file you can open in any browser.
 

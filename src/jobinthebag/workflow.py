@@ -676,6 +676,17 @@ def _cycle_start(conn: sqlite3.Connection, key: str) -> tuple[str, bool]:
     return SHORTLISTED, False
 
 
+def settled(conn: sqlite3.Connection, key: str, status: str) -> tuple[str, bool]:
+    """Where a job that was in `status` can go back to, and whether to queue its tailor request again. A job cannot
+    go back to a tailoring step that was closed in the meantime: it goes to where that cycle began."""
+    if status not in (TAILORING, TAILORED):
+        return status, False
+    payloads = conn.execute(f"SELECT payload FROM actions WHERE submitted_at IS NULL AND kind IN ({','.join('?' * len(TAILOR_KINDS))})", TAILOR_KINDS)
+    if any(json.loads(a["payload"]).get("key") == key for a in payloads):
+        return status, False
+    return _cycle_start(conn, key)
+
+
 def _user_decision(job: sqlite3.Row | None) -> str:
     """What the user decided about a job that ends the run's work on it, or ""."""
     if job is None:
@@ -1385,7 +1396,7 @@ def _start_tailoring(conn: sqlite3.Connection, home: Path, profile: Profile, rid
                "plan_out": str(wd / "plan.json"), "attempt": 1, "max_attempts": MAX_TRIES,
                "check_fails": [], "_hashes": _data_hashes(home, profile, data.track_name)}
     db.set_status(conn, key, TAILORING, "manual tailor" if manual else "tailor action issued", rid, now,
-                  flags=_flags(job, drop=REQUEST_FLAG))
+                  flags=json.dumps([f for f in db.job_flags(job) if f not in (REQUEST_FLAG, db.OPENED_FLAG)]))   # a new resume: apply with it afresh
     _new_action(conn, rid, "tailor", payload, now)
     db.bump(conn, rid, "tailor_started")
     if not manual:

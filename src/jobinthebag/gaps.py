@@ -14,6 +14,7 @@ from typing import Any
 from jobinthebag import db
 from jobinthebag.config import job_work_dir
 from jobinthebag.errors import JobInTheBagError
+from jobinthebag.models import DROPPED
 from jobinthebag.resume.tracer import fold
 
 TEXT_LIMIT = 300
@@ -123,11 +124,15 @@ def forget_job(conn: sqlite3.Connection, key: str) -> None:
     """Delete a job's gaps and the open topics only it asked for. Topics the user answered stay."""
     gone = [t["key"] for t in topics_only_from(conn, key)]
     conn.execute("DELETE FROM gaps WHERE key = ?", (key,))
+    hidden = json.loads(_meta(conn, _LATER) or "[]")
     while gone:
         topic = gone.pop()
+        hidden = [k for k in hidden if k != topic]   # new again if another job asks for it
         gone += [r["key"] for r in conn.execute("SELECT key FROM gap_topics WHERE status = ? AND note = ?",
                                                 (MERGED, topic))]
         conn.execute("DELETE FROM gap_topics WHERE key = ?", (topic,))
+    if _meta(conn, _LATER):
+        _set_meta(conn, _LATER, json.dumps(hidden))
 
 
 def _gap_items(path: Path) -> list:
@@ -269,11 +274,13 @@ def _open(conn: sqlite3.Connection) -> list[dict]:
 
 
 def prompt(conn: sqlite3.Connection) -> dict[str, Any]:
-    """The dashboard's gap prompt: open topics, the jobs that ask for them, and whether to show it. After Later it
-    stays hidden until a topic turns up that was not open then."""
-    topics = _open(conn)
+    """The dashboard's gap prompt: the open topics that jobs in the list ask for, those jobs, and whether to show it.
+    After Later it stays hidden until a topic turns up that was not open then. `open` counts every open topic."""
+    live = {r["key"] for r in conn.execute(f"SELECT key FROM jobs WHERE status != ? AND {db.NOT_REMOVED}", (DROPPED,))}
+    every = _open(conn)
+    topics = [t for t in every if any(j["key"] in live for j in t["jobs"])]
     hidden = json.loads(_meta(conn, _LATER) or "[]")
-    return {"topics": len(topics), "jobs": len({j["key"] for t in topics for j in t["jobs"]}),
+    return {"open": len(every), "topics": len(topics), "jobs": len({j["key"] for t in topics for j in t["jobs"]} & live),
             "show": any(t["key"] not in hidden for t in topics)}
 
 
