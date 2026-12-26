@@ -75,13 +75,20 @@ function note(){var b=boxes();if(b.length)places=b.map(function(x){return Math.r
 function clear(){note();list.textContent='';}   /* the first thing draw() does; fit() is the last */
 function fit(){
   boxes().forEach(function(b,i){
-    var all=b.children,long=all.length>SHOWN;
+    var all=b.children,long=all.length>SHOWN,high=long&&all[SHOWN].getBoundingClientRect().top-all[0].getBoundingClientRect().top;
     b.style.maxHeight='';b.setAttribute('class',long?'rows long':'rows');
-    if(long)b.style.maxHeight=Math.round(all[SHOWN].getBoundingClientRect().top-all[0].getBoundingClientRect().top)+28+'px';   /* and a glimpse of the next row */
+    if(high)b.style.maxHeight=Math.round(high)+28+'px';   /* and a glimpse of the next row */
     b.scrollTop=places[i]||0;});
 }
 function toTop(){boxes().forEach(function(b){b.scrollTop=0;});}   /* before draw(), when the search changes */
-window.addEventListener('resize',function(){note();fit();});
+/* Measure again when the width changes, and when a page the app made ready out of sight is first laid out: until then all
+   measures 0. */
+var wide=0;
+new ResizeObserver(function(){
+  var w=list.clientWidth;if(!w||w===wide)return;
+  if(wide)note();
+  wide=w;fit();
+}).observe(list);
 function field(label,id,kids,hint){
   return h('div',{class:'field'},[h('label',{for:id,text:label})].concat(kids,[hint?h('p',{class:'hint',text:hint}):null]));}
 

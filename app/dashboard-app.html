@@ -233,8 +233,8 @@ async function load(note, done, undo) {
   if (done && view === "jobs" && shown === "jobs") {
     front.contentWindow.postMessage({ jitb: 1, type: "page", html: payload.html }, "*"); return true;
   }
+  front.hidden = false;   // first, so that the page has a size to lay itself out in
   front.srcdoc = pageOf(payload.html, view);
-  front.hidden = false;
   shown = view; dirty = false; showTab();
   if (!note) say("");
   makeOther();
@@ -262,7 +262,7 @@ async function makeOther() {
     making = ""; asked(name);   // the ordinary way says what is wrong
     return;
   }
-  due = name; back.srcdoc = pageOf(payload.html, name); back.hidden = false;
+  due = name; back.hidden = false; back.srcdoc = pageOf(payload.html, name);
 }
 function asked(name) { if (wanted === name) { wanted = ""; leaving(() => openTab(name)); } }
 function turnOver() {   // show what is ready in back; what was shown stays ready there, unless its edits were discarded

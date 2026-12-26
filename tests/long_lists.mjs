@@ -1,6 +1,6 @@
 // Long lists scroll in a box of their own. test_long_lists.py sends each page on stdin, with 14 rows in its first list.
 import assert from "node:assert/strict";
-import { openPage, runTests } from "./page_dom.mjs";
+import { Node, openPage, runTests } from "./page_dom.mjs";
 
 const boxes = p => p.list.querySelectorAll(".rows"), long = b => (b.attrs.class ?? "").includes("long");
 const kept = p => p.sent.filter(m => m.type === "state").at(-1)?.hash;
@@ -11,6 +11,19 @@ runTests({
     const box = boxes(openPage())[0];
     assert.equal(box.children.length, 14); assert.ok(long(box));
     const high = parseInt(box.style.maxHeight, 10); assert.ok(high > 500 && high < 550, box.style.maxHeight);
+  },
+  "a page made ready out of sight gets its height when it is laid out"() {
+    Node.unseen = true; let p;
+    try { p = openPage("at=120.0"); assert.ok(!boxes(p)[0].style.maxHeight); p.resized(); } finally { Node.unseen = false; }
+    p.resized();
+    const high = parseInt(boxes(p)[0].style.maxHeight, 10); assert.ok(high > 500 && high < 550, boxes(p)[0].style.maxHeight);
+    assert.equal(boxes(p)[0].scrollTop, 120);
+  },
+  "a new width measures again and keeps the place"() {
+    const p = openPage(); p.resized(); boxes(p)[0].scrollTop = 120; boxes(p)[0].style.maxHeight = "1px";
+    p.resized(); assert.equal(boxes(p)[0].style.maxHeight, "1px");   // the same width: nothing to do
+    Node.wide = 400; try { p.resized(); } finally { Node.wide = 800; }
+    assert.ok(parseInt(boxes(p)[0].style.maxHeight, 10) > 500); assert.equal(boxes(p)[0].scrollTop, 120);
   },
   "a short list does not scroll"() {
     const short = boxes(openPage()).filter(b => b.children.length <= 10);

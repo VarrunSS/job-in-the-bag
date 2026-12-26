@@ -20,7 +20,8 @@ export class Node {
   set value(v) { this.val = String(v); }
   addEventListener(k, f) { this.on[k] = f; }
   /* layout: each row is 50 high, below the rows before it */
-  getBoundingClientRect() { const p = this.parent; return { top: p ? p.kids.indexOf(this) * 50 : 0 }; }
+  getBoundingClientRect() { const p = this.parent; return { top: p && !Node.unseen ? p.kids.indexOf(this) * 50 : 0 }; }
+  get clientWidth() { return Node.unseen ? 0 : Node.wide; }
   querySelector(s) { return this.all().slice(1).find(n => n.tag === s) ?? null; }
   querySelectorAll(s) { return this.all().filter(n => (n.attrs.class ?? "").split(" ").includes(s.slice(1))); }
   get children() { return this.kids; }
@@ -28,17 +29,20 @@ export class Node {
   all() { return [this, ...this.kids.flatMap(k => k.all())]; }
 }
 
+Node.wide = 800; Node.unseen = false;   // unseen: a frame that is not laid out yet, where everything measures 0
+
 /** Opens the page; `hash` is what the app kept from the last time. */
 export function openPage(hash = "") {
-  const list = new Node("div"), root = new Node("html"), sent = [], on = {};
+  const list = new Node("div"), root = new Node("html"), sent = [], on = {}, observers = [];
+  class ResizeObserver { constructor(f) { observers.push(f); } observe() {} }
   root.attrs["data-hash"] = hash;
   const fixed = { state: { textContent: state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button") };
   const parent = { postMessage: m => sent.push(m) };
   const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
   const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };
-  new Function("document", "parent", "window", "CSS", script)(document, parent,
-    { addEventListener(k, f) { on[k] = f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x });
-  return { id, list, sent, on, parent };
+  new Function("document", "parent", "window", "CSS", "ResizeObserver", script)(document, parent,
+    { addEventListener(k, f) { on[k] = f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x }, ResizeObserver);
+  return { id, list, sent, on, parent, resized: () => observers.forEach(f => f()) };
 }
 
 export async function runTests(tests) {
