@@ -129,7 +129,7 @@ class CLITests(unittest.TestCase):
         self.assertEqual(code, 0)
         text = page.read_text(encoding="utf-8")
         self.assertIn("Examplecorp", text)
-        self.assertRegex(text, r'<span class="tag accent">Applied</span>')
+        self.assertRegex(text, r'<span class="tag plain">Applied</span>')
 
     def test_mark_stale_and_sync_apply_refresh_dashboard(self):
         key = self.add_job()

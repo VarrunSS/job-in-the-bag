@@ -8,9 +8,9 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 
 ## Goals
 
-- The same dashboard (tiles, to-do, pipeline, job list, themes) in an installed app window.
+- The same dashboard (headline, filters, job list, themes) in an installed app window.
 - Fresh data on open and on Refresh.
-- Buttons that run engine actions: mark an outcome, remove and undo, restore a filtered-out job, export, check, open the PDF, its folder and the posting.
+- Buttons that run engine actions: open to apply, mark an outcome, remove, undo, restore a filtered-out job, export, check, open the PDF, its folder and the posting.
 - One generic page in the repo that any user can turn into their own private app.
 
 ## Non-goals (this phase)
@@ -33,24 +33,26 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 ## How it works
 
 **Engine.** `jobinthebag dashboard --app` prints `{"version": 1, "html": ..., "out_dir": ...}` and writes no file. In app mode, `render()`:
-- turns runnable commands (mark, remove, unremove, restore, export, check) into buttons that carry their arguments as JSON (`data-run`);
+- turns runnable commands (mark, mark-stale, remove, unremove, restore, export, check) into buttons that carry their arguments as JSON (`data-run`);
 - keeps commands that need Claude or a file (tailor, paste a JD, the gap interview) as copy buttons;
 - turns Open posting, Open PDF and Open folder into buttons that ask the app to open them;
-- adds a "Mark as" menu of outcomes (applied, replied, interview, offer, rejected, no reply, withdrawn) to ready and applied jobs, leaving out the job's own status, and "applied" once it has an applied date, since marking it again would reset that date;
+- turns the status label into a menu of outcomes (applied, replied, interview, offer, rejected, no reply, withdrawn) to ready and applied jobs, leaving out the job's own status, and "applied" once it has an applied date, since marking it again would reset that date;
 - sends every request to the parent window with `postMessage`, never acting on its own.
 
 **App page** (`app/dashboard-app.html`):
 - Asks once for the Python command and the plugin folder, and remembers them in the window's local storage.
 - Runs the engine with `childProcess.spawn` (no shell), so nothing in an argument is ever read as a command.
 - Shows the dashboard HTML in an `<iframe sandbox="allow-scripts">`. It accepts messages only from that frame and only in the allowed shapes: a known command, a key that matches the engine's safe-key pattern, a known status, a relative output path with no `..`, an http(s) URL.
-- Asks in the page before Remove ("It stays in your data; Undo brings it back").
-- Runs one command or reload at a time, shows its result in one line (Check shows its full output), then reloads the dashboard.
+- Asks in the page before Mark all as no reply. Remove does not ask, since Undo brings the job back.
+- Offers Undo after a mark, a remove or Mark all as no reply. The undo commands are built by the app page from what it ran, never taken from the frame.
+- Open to apply (`{type: "apply", key, url, path}`) opens the folder and the posting, then runs `opened KEY`.
+- Runs one command or reload at a time, shows its result in a short message over the page (Check shows its full output), then reloads the dashboard.
 - Opens only PDFs and folders under the output folder, with the app's `shell.openPath`, and http(s) URLs with the system's default browser.
 - Outside the installed app it shows an Install button.
 
 ### Preferences
 
-The app page has a tab for each view the engine can print (`dashboard --app --view NAME`). A tab that edits something sends its parent `{type: "save", what, data}` or `{type: "undo", what}`.
+The app page has four tabs: Jobs, Resume, Gaps and Preferences. The engine prints each view (`dashboard --app --view NAME`); Resume holds two of them, `bullets` and `facts`, with a switch in the framed page that sends `{type: "tab", view}`. Every view's JSON carries `gaps`, the number on the Gaps tab. A tab that edits something sends its parent `{type: "save", what, data}` or `{type: "undo", what}`.
 
 - **The app page** accepts only the values of `what` it knows, only from the tab that is open, and passes the data to the engine as one JSON argument. On a refusal it sends the reason back, and the framed page keeps what was typed. It asks before a tab switch or refresh would lose unsaved edits.
 - **The engine** (`profileedit.py`) changes only the fields in its `FIELDS` list. `tomledit.py` edits the lines of those values, then reads the result back and refuses it unless it is the old data plus exactly those changes. The profile is checked in memory before the file is replaced.

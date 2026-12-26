@@ -43,6 +43,7 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .editor .fields{margin:0 0 14px}
 .checks{display:flex;gap:16px;flex-wrap:wrap}
 .field .checks label{display:flex;gap:6px;align-items:center;margin:0;font-weight:400}
+@media (max-width:600px){.row{flex-wrap:wrap;gap:8px 16px}.row .body,.sure{flex:1 1 100%}}
 """
 
 _SCRIPT = """

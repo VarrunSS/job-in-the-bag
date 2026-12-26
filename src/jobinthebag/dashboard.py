@@ -648,7 +648,7 @@ def _marks(j: dict[str, Any]) -> list[str]:
 
 def _status(j: dict[str, Any], app: bool) -> str:
     """The status as a coloured label. In the app it is also the menu that changes it."""
-    tag, label = _TAG.get(j["status"], ""), esc(j["label"])
+    tag, label = _TAG.get(j["status"], "plain"), esc(j["label"])
     choices = _marks(j) if app and not j["removed"] and _SAFE_KEY.fullmatch(j["key"]) else []
     if not choices:
         return f'<span class="tag {tag}">{label}</span>'

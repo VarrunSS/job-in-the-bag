@@ -82,20 +82,22 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `export KEY [--force]` | Renders a ready job and sets it to `exported`. |
 | `template import FILE --track T [--yes]` | Keeps your own DOCX resume as the look of a track's resumes. |
 | `mark KEY STATUS [--date D] [--note T]` | Records an outcome you report. |
+| `unmark KEY...` | Takes back the last outcome you marked on each job, all or none. |
+| `opened KEY` | Remembers that you opened a posting to apply, so the dashboard offers Mark applied next. |
 | `mark-stale [--days N]` | Sets `no-reply` on `applied` jobs older than N days with no outcome. |
 | `sync-plan [--days N]` | Prints JSON for Claude: a mail query and the open applications. |
 | `sync-apply --file F [--force]` | Applies the status updates and receipts Claude found in mail. |
 | `restore KEY` | Brings back a filtered-out job. |
 | `remove KEY` and `unremove KEY` | Soft delete a job, and undo that. |
 | `forget KEY [--yes]` | Deletes a job and the data and files kept for it. |
-| `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default), `preferences` or `bullets`. |
+| `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default), `bullets`, `facts`, `gaps`, `preferences` or `setup`. |
 | `profile show`, `set`, `undo` | Reads, changes and restores the search preferences, as the desktop app does. |
 | `bullets show`, `set`, `undo` | Reads the bullet bank, adds, edits or deletes one bullet or merges several wordings into one, and restores them, as the desktop app does. |
 | `facts show`, `set`, `undo` | Reads the facts, changes one skill, never-claim entry or list of numbers, and restores them, as the desktop app does. |
 | `stats [--since D] [--json]` | Response and interview rates, funnel counts and threshold suggestions. |
 | `gaps list`, `tag`, `retopic`, `answer`, `done`, `due` | The gap interview (see "Gap interview"). |
 | `data show`, `clear`, `restore`, `delete` | Moves the profile (`clear profile`) or everything (`clear all`) into a backup, puts one back, and deletes one for good. `clear` and `delete` change nothing without `--yes`. |
-| `gaps show`, `set`, `undo` | Reads the waiting topics, stores one answer, and takes back the last one, as the desktop app does. |
+| `gaps show`, `set`, `undo`, `later` | Reads the waiting topics, stores one answer, and takes back the last one, as the desktop app does. `later` hides the dashboard's gap prompt until a new topic turns up. |
 
 ## State (SQLite)
 
@@ -211,6 +213,8 @@ With `max_per_run` above 0, the engine checks the cap before it starts new model
 
 The user owns the outcome statuses. `jobinthebag mark KEY STATUS [--date YYYY-MM-DD] [--note TEXT]` sets one of `applied`, `replied`, `interview`, `offer`, `rejected`, `no-reply` or `withdrawn`. It sets `applications.applied_at` when the status is `applied` (otherwise the earlier date is kept), sets `outcome` to the latest status, changes the job status, and writes a `status` event and an `outcome` event. Marking `applied` on a job that is not `ready` or `exported` works and prints a warning line. A status the user sets is never overwritten by a run (see below). `jobinthebag mark-stale [--days 21]` sets `no-reply` on `applied` jobs older than N days that have no later outcome, and lists them.
 
+`jobinthebag unmark KEY...` takes back the last outcome the user marked. Each `outcome` event keeps what the job was before (`before`: status, reason, requested flag and application row), and `unmark` puts that back and turns the event into `outcome-undone`, which `stats` does not count. It changes all the named jobs or none, and refuses a mark that came from email, was made by an older version, or was followed by another change.
+
 `jobinthebag restore KEY` brings back a filtered-out job (not a duplicate). With its JD saved it goes to `fetched` and is scored in the next run; without one it goes to `needs_jd`. It sets the `restored` flag, which keeps `needs_jd` aging from dropping it again, and writes a `restored` event.
 
 `jobinthebag remove KEY` is a soft delete for any job that is not already filtered out. It keeps the job and its status, adds the `removed` flag and writes a `removed` event; `jobinthebag unremove KEY` takes the flag off and writes `unremoved`. `db.jobs_by_status` leaves removed jobs out, so no run step scores, fetches, tailors or exports them, and `_requested_jobs` skips them too. `stats` leaves them out of the funnel and the application totals (`db.NOT_REMOVED` is the SQL condition), and `mark-stale` and `sync-plan` do not touch them.
@@ -243,20 +247,24 @@ The critic writes gaps as `{"topic", "text"}` objects (plain strings are still a
 
 ### Layout
 
-`collect(conn, home, profile, now)` reads the database into a plain dict: tiles, to-do groups, the funnel from `stats.compute_from`, and every job with its status label, note, PDF path, location, salary, posting age and the commands its buttons copy. `render(data)` turns the dict into one HTML string with inline CSS and script. `write(home)` saves it to `out/dashboard.html` through a temp file and `os.replace`.
+`collect(conn, home, profile, now)` reads the database into a plain dict: the headline counts, the filter counts, the gap prompt, and every job with its status label, note, PDF path, location, salary, posting age, the day it was found and the commands its buttons copy. `render(data)` turns the dict into one HTML string with inline CSS and script. `write(home)` saves it to `out/dashboard.html` through a temp file and `os.replace`.
 
-- **A job row keeps its actions on one line.** The step that moves the job on (the first command) is the main button. Next to it is PDF for a ready job, or Posting otherwise. A More actions menu holds the rest: Open posting, Open folder, any further commands and Remove. The menu is a `details` element, placed by the script so the table's scroll box cannot clip it.
+- **The headline is the next thing to do:** how many resumes are ready to send. Applied, replies, interviews and the last run follow in one line.
+- **The gap prompt** says how many skills jobs ask for that the resume does not show. Later hides it until a new topic turns up (`gaps.prompt`).
+- **A job row has one main button at most,** the step that moves the job on (`_main_step`), then PDF. A More actions menu holds Open folder and Remove. The menu is a `details` element, placed by the script so that no box can clip it.
+- **The status label is a menu** in the app: choosing another outcome marks the job.
 - **Opening things.** The job title links the posting (new tab). Double-clicking a row that has a resume folder opens it.
-- **Filters.** A Status menu beside the filter chips shows every job with one status label (kept in the address as `st=`). Picking a chip clears it.
-- **The table.** The page script pages it 10, 25 or 50 rows at a time (10 by default), sorts it (next step, fit, newest, company) and searches it.
+- **Filters.** All, Send, Review, Paste description, Follow up, Applied and Filtered out, each with its count. Follow up has one button for the whole list, Mark all as no reply.
+- **The list.** The page script pages it 10, 25 or 50 rows at a time (10 by default), sorts it (next step, fit, newest, company) and searches it by job, company and status label.
+- **Narrow windows.** Rows stack below 900px, and nothing scrolls sideways. Animations are off when the system asks for reduced motion.
 - **Themes.** A Theme button cycles Auto (follows the system), Light and Dark. A small script in the page head applies the choice before the page draws.
-- **Removed jobs** stay in their list, struck out and faded, at the bottom, with Undo as their only action. They are left out of the tiles, to-do items, filter counts and funnel.
-- **App mode.** `jobinthebag dashboard --app` prints the page for the desktop app as JSON, and `--view preferences` or `--view bullets` prints another tab. See [the desktop app design](design/desktop-app.md).
+- **Removed jobs** stay in their list, struck out and faded, at the bottom, with Undo as their only action. They are left out of the headline and the filter counts.
+- **App mode.** `jobinthebag dashboard --app` prints the page for the desktop app as JSON, and `--view` prints another page (see `APP_VIEWS`). See [the desktop app design](design/desktop-app.md).
 
 ### Buttons
 
 - **Buttons copy commands that run as they are.** `command_prefix` gives `jobinthebag` when it is installed, else this copy's `scripts/jobinthebag.py` with the Python that wrote the page.
-- **Follow-ups and restores.** Applications still `applied` after 14 days get a follow-up to-do item. Filtered-out jobs other than duplicates offer `jobinthebag restore KEY`.
+- **Follow-ups and restores.** Applications still `applied` after 14 days are listed under Follow up. Filtered-out jobs other than duplicates offer `jobinthebag restore KEY`.
 - **Remove and Undo.** Every other row offers `jobinthebag remove KEY`. Undo is `jobinthebag unremove KEY`.
 - **Refresh.** `refresh` is the best-effort wrapper that `mark`, `mark-stale`, `restore`, `remove`, `unremove`, `sync-apply` and the run report call. A failure prints one warning and never fails the command.
 - **Odd keys.** A job key with characters outside a plain safe set gets no copy buttons, so an odd key is never put in a command.

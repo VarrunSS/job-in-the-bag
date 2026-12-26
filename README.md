@@ -31,7 +31,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
-    <img src="docs/images/dashboard-light.png" alt="The JobInTheBag dashboard with fictional data: tiles, a to-do list, the pipeline and a scored job list" width="900">
+    <img src="docs/images/dashboard-light.png" alt="The JobInTheBag dashboard with fictional data: how many resumes are ready to send, filters and a scored job list" width="900">
   </picture>
 </p>
 
@@ -163,10 +163,11 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | `bullets show`, `set`, `undo` | Reads your bullet bank, adds, edits or deletes one bullet, and restores it |
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |
 | `data show`, `clear`, `restore`, `delete` | Clears your profile or everything into a backup, and restores or deletes a backup |
-| `gaps show`, `set`, `undo` | Reads the gap topics that wait for you, stores one answer, and takes back the last one |
+| `gaps show`, `set`, `undo`, `later` | Reads the gap topics that wait for you, stores one answer, takes back the last one, and hides the gap prompt on the dashboard until a new gap turns up |
 | `export KEY` | Makes the PDF for a job that is ready |
 | `tailor KEY` | Tailors a job in the next run, outside the per-run limit and even below the threshold |
 | `mark KEY applied` | Records that you applied, or an outcome such as `interview` or `rejected` |
+| `unmark KEY` | Takes back your last `mark` |
 | `add --url URL --jd-file FILE` | Adds a job you found yourself |
 | `remove KEY` / `restore KEY` | Hides a job / brings back one the filters dropped |
 | `report` | Shows the last run's report again |

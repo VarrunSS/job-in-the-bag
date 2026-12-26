@@ -1,6 +1,6 @@
 # The dashboard app
 
-If you use the Claude desktop app, the dashboard can run in a window of its own. It shows fresh data each time it opens, and its buttons do the work: mark an outcome, remove a job (after you confirm), export, and open the PDF, its folder or the posting. Steps that need Claude, such as tailoring, still copy a command for you.
+If you use the Claude desktop app, the dashboard can run in a window of its own. It shows fresh data each time it opens, and its buttons do the work: open a posting and its resume to apply, mark an outcome, remove a job, export, and open the PDF. Each change can be undone. Steps that need Claude, such as tailoring, still copy a command for you.
 
 It is optional. `jobinthebag dashboard` writes the same page as a file you can open in any browser.
 
@@ -28,6 +28,21 @@ The first time, the app takes you through three steps. **Finish later** keeps wh
 
 **Run scout** then copies the command that finds jobs. It runs in a Claude chat, not in the app.
 
+## Work through your jobs
+
+The **Jobs** tab opens with how many resumes are ready to send. Each job shows its next step as one button:
+
+- **Open to apply** opens the posting and the resume folder. The button then turns into **Mark applied**, and stays that way if you close the app.
+- **Export** makes the PDF first. **Tailor it**, **See issues** and **Paste description** are there when a job needs them.
+- **The status label is a menu.** Use it to record a reply, an interview, an offer or a rejection.
+- **...** has **Open folder** and **Remove**. Double-clicking a row opens its folder too.
+- **Follow up** lists applications with no reply after 14 days. **Mark all as no reply** asks first.
+- **Undo** is in the message after each change to a job, for about 12 seconds. Removed jobs also keep an Undo in their row.
+
+To find jobs by outcome, such as rejected or withdrawn, type the word in the search box.
+
+When jobs ask for skills your resume does not show, one line above the list says so. **Answer now** opens the Gaps tab, and **Later** hides the line until a new gap turns up.
+
 ## Change your preferences
 
 The **Preferences** tab holds the search settings from `profile.toml`: locations, remote work, minimum salary, title words, blocked companies, score thresholds and, under **More**, the rest. You can add to or remove from every list.
@@ -39,11 +54,11 @@ The **Preferences** tab holds the search settings from `profile.toml`: locations
 
 After the first-time setup, email alerts, job boards and resume tracks are changed in the file, or with `/jobinthebag:setup`.
 
-In the Bullets, Facts and Gaps tabs, a list of more than 10 items scrolls in its own box, so the sections below it stay in reach. The app keeps your place in each list after a save or refresh.
+In Bullets, Facts and Gaps, a list of more than 10 items scrolls in its own box, so the sections below it stay in reach. The app keeps your place in each list after a save or refresh.
 
 ## Edit your bullets
 
-The **Bullets** tab lists your approved bullets by role, with search. You can add, edit or delete one at a time.
+**Bullets**, in the **Resume** tab, lists your approved bullets by role, with search. You can add, edit or delete one at a time.
 
 - **Similar bullets are shown as one.** Several wordings of the same achievement in a role become one entry that says how many there are. **Show all** lists them, to edit or delete each. **Merge** turns them into one bullet: it starts from the fullest wording, marks what only the others say, and adds a detail with one click. Nothing is merged until you save, and you can keep the wordings apart.
 - **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, new text is checked in full; an old problem in a part you did not change gives a warning instead.
@@ -54,7 +69,7 @@ The **Bullets** tab lists your approved bullets by role, with search. You can ad
 
 ## Edit your facts
 
-The **Facts** tab holds what every resume is checked against: your skills, your never-claim list and your allowed numbers. You can search all three, and change one thing at a time.
+**Facts**, in the **Resume** tab, holds what every resume is checked against: your skills, your never-claim list and your allowed numbers. You can search all three, and change one thing at a time.
 
 - **A skill** has how well you know it, the roles where you used it, the most years you can claim, and other names for it. A role can differ from the rest, for example strong in one job and working knowledge in another.
 - **A skill that bullets use cannot be deleted.** The page names those bullets, so you can change them first. If `bullets.toml` cannot be read, no skill can be deleted until it is fixed.
@@ -67,12 +82,12 @@ Banned wording, and the rule that keeps a skill to tech stack or skills lines, a
 
 ## Answer your gaps
 
-The **Gaps** tab lists what jobs asked for and your resume did not show, the most asked first. It asks about one topic at a time, with the rest beside it.
+The **Gaps** tab shows how many topics wait for you. It lists what jobs asked for and your resume did not show, the most asked first. It asks about one topic at a time, with the rest beside it.
 
-- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can put it in a bullet too: update one you have, or add a new one in your own words. If you add one and ticked more than one role, choose which one it is for. The text gets the same checks as in the Bullets tab, and a new bullet joins every resume track that has that role.
+- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can put it in a bullet too: update one you have, or add a new one in your own words. If you add one and ticked more than one role, choose which one it is for. The text gets the same checks as in Bullets, and a new bullet joins every resume track that has that role.
 - **No** is not asked again. **Skip** moves the topic to its own list, so you can come back to it.
 - **Nothing is tailored again by itself.** To use an answer for a job you have already tailored, run `jobinthebag tailor KEY`.
-- **Undo last save** takes back your last answer, and asks first. After a yes it puts back your facts and bullets too, so it is not offered once either file has changed since. The Facts and Bullets tabs do not undo a gap answer, since that would take back only part of it.
+- **Undo last save** takes back your last answer, and asks first. After a yes it puts back your facts and bullets too, so it is not offered once either file has changed since. Facts and Bullets do not undo a gap answer, since that would take back only part of it.
 - **A yes waits for a scout run**, as in Preferences. No and skip do not touch your files, so they can be saved at any time.
 
 Gaps that have no topic yet are grouped by the gap interview in Claude. The page counts them and has a button that copies the command.
@@ -95,7 +110,7 @@ After you change profiles, the Jobs tab says when some open jobs were scored aga
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, saving or undoing preferences, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
+- **It runs only a fixed set of commands:** mark, open to apply, remove, undoing those, hiding the gap line, restore, export, check, saving or undoing preferences, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
 - **It asks Claude only to sort your resume,** during setup and when you choose **Read my resume**.
 - **It opens only** resumes, their folders and job postings.
 
