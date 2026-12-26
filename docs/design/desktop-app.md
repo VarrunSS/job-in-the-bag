@@ -52,7 +52,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 
 ### Preferences
 
-The app page has four tabs: Jobs, Resume, Gaps and Preferences. The engine prints each view (`dashboard --app --view NAME`); Resume holds two of them, `bullets` and `facts`, with a switch in the framed page that sends `{type: "tab", view}`. Every view's JSON carries `gaps`, the number on the Gaps tab. A tab that edits something sends its parent `{type: "save", what, data}` or `{type: "undo", what}`.
+The app page has four tabs: Jobs, Resume, Gaps and Preferences. The engine prints each view (`dashboard --app --view NAME`); Resume holds two of them, `bullets` and `facts`, with a switch in the framed page that sends `{type: "tab", view}`. While one half is open the app page keeps the other ready in a second, hidden frame, so the switch is instant and each half keeps its search and place. Every load, and so every save, makes the hidden half again; only the visible frame is listened to. Every view's JSON carries `gaps`, the number on the Gaps tab. A tab that edits something sends its parent `{type: "save", what, data}` or `{type: "undo", what}`.
 
 - **The app page** accepts only the values of `what` it knows, only from the tab that is open, and passes the data to the engine as one JSON argument. On a refusal it sends the reason back, and the framed page keeps what was typed. It asks before a tab switch or refresh would lose unsaved edits.
 - **The engine** (`profileedit.py`) changes only the fields in its `FIELDS` list. `tomledit.py` edits the lines of those values, then reads the result back and refuses it unless it is the old data plus exactly those changes. The profile is checked in memory before the file is replaced.

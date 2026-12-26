@@ -25,7 +25,9 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     return els[id];
   };
   const tabs = ["jobs", "bullets", "gaps", "preferences"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
-  $("frame").contentWindow = { postMessage: m => sent.push(m) };
+  for (const f of ["frame", "frame2"]) $(f).contentWindow = { postMessage: m => sent.push(m) };
+  $("frame2").className = "back";
+  const front = () => $($("frame").className ? "frame2" : "frame");
   const listeners = [];
   const spawn = (cmd, args) => {
     const engineArgs = args.slice(args.findIndex(a => a.endsWith("jobinthebag.py")) + 1);
@@ -59,10 +61,10 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     $, tabs, calls, sent, opened, state, input, kept,
     settle: async () => { for (let i = 0; i < 12; i++) await tick(); },
     finish: async () => { while (waiting.length) { waiting.shift()(); await app.settle(); } },
-    say: (data, source = $("frame").contentWindow) => listeners.forEach(f => f({ source, data: { jitb: 1, ...data } })),
+    say: (data, source = front().contentWindow) => listeners.forEach(f => f({ source, data: { jitb: 1, ...data } })),
     tab: v => $("tabs").onclick({ target: tabs.find(t => t.dataset.view === v) }),
     current: () => tabs.find(t => t.getAttribute("aria-current"))?.dataset.view,
-    shown: () => $("frame").srcdoc?.replace(/<[^>]*>/, ""),
+    front, shown: () => front().srcdoc?.replace(/<[^>]*>/, ""),
     asking: () => !$("confirm").hidden,
     edited: () => app.say({ type: "dirty", value: true }),
     save: (changes = { tailor: 80 }) => app.say({ type: "save", what: "preferences", data: { base: "b", changes } }),
@@ -254,9 +256,9 @@ const tests = {
     app.save(); await app.settle(); assert.deepEqual(app.calls, []);   // Preferences is not the open tab
     app.say({ type: "save", what: "bullets", data: { base: "b", changes: { delete: "x" } } }); await app.settle();
     app.say({ type: "undo", what: "bullets" }); app.$("confirmyes").onclick(); await app.settle();
-    const page = ["dashboard", "--app", "--view", "bullets"];
-    assert.deepEqual(app.calls, [["bullets", "set", "--json", '{"base":"b","changes":{"delete":"x"}}'], page,
-      ["bullets", "undo"], page]);
+    const page = ["dashboard", "--app", "--view", "bullets"], other = ["dashboard", "--app", "--view", "facts"];
+    assert.deepEqual(app.calls, [["bullets", "set", "--json", '{"base":"b","changes":{"delete":"x"}}'], page, other,
+      ["bullets", "undo"], page, other]);
     app.calls.length = 0;
     for (const what of ["constructor", "toString", "__proto__"]) {
       app.say({ type: "save", what, data: { base: "b", changes: {} } }); app.say({ type: "undo", what });
@@ -402,11 +404,40 @@ const tests = {
   async "resume is one tab that keeps the half that was open"() {
     const app = await open();
     app.tab("bullets"); await app.settle(); assert.equal(app.shown(), "bullets");
+    app.$("frame2").onload();
     app.say({ type: "tab", view: "facts" }); await app.settle();
     assert.equal(app.shown(), "facts"); assert.equal(app.current(), "bullets");
     app.calls.length = 0; app.tab("bullets"); await app.settle(); assert.deepEqual(app.calls, []);   // already there
     app.tab("jobs"); await app.settle(); app.tab("bullets"); await app.settle();
     assert.equal(app.shown(), "facts");
+  },
+  async "bullets and facts swap without a reload, and a save makes the other one afresh"() {
+    const app = await open();
+    app.tab("bullets"); await app.settle();
+    assert.deepEqual(app.calls.slice(-2).map(c => c.at(-1)), ["bullets", "facts"]);
+    app.$("frame").onload(); await new Promise(r => setTimeout(r, 200));
+    assert.equal(app.shown(), "bullets"); app.$("frame2").onload(); app.calls.length = 0;
+    app.say({ type: "tab", view: "facts" }); assert.equal(app.shown(), "facts"); assert.equal(app.$("loading").hidden, true);
+    app.say({ type: "tab", view: "facts" }, app.$("frame").contentWindow); assert.equal(app.shown(), "facts");   // the hidden half is not heard
+    app.say({ type: "tab", view: "bullets" }); await app.settle();
+    assert.equal(app.shown(), "bullets"); assert.deepEqual(app.calls, []);
+    app.say({ type: "save", what: "bullets", data: { base: "b", changes: {} } }); await app.settle();
+    assert.deepEqual(app.calls.map(c => c.slice(0, 4).join(" ")).slice(1), ["dashboard --app --view bullets", "dashboard --app --view facts"]);
+    app.say({ type: "tab", view: "facts" }); assert.equal(app.shown(), "bullets");   // the old facts are not shown
+    app.$("frame2").onload(); assert.equal(app.shown(), "facts");
+  },
+  async "edits discarded at the switch are gone on the way back"() {
+    const app = await open();
+    app.tab("bullets"); await app.settle(); app.$("frame2").onload();
+    app.edited(); app.say({ type: "tab", view: "facts" }); assert.equal(app.asking(), true); assert.equal(app.shown(), "bullets");
+    app.calls.length = 0; app.$("confirmyes").onclick(); assert.equal(app.shown(), "facts"); await app.settle();
+    assert.deepEqual(app.calls, [["dashboard", "--app", "--view", "bullets"]]);
+  },
+  async "a half that cannot be made ready is loaded in the ordinary way"() {
+    const app = await open({ replies: { "dashboard --app": [undefined, undefined, { code: 1, err: "error: busy\n" }] } });
+    app.tab("bullets"); app.settle(); await app.settle();
+    app.say({ type: "tab", view: "facts" }); await app.settle();
+    assert.equal(app.shown(), "facts"); assert.equal(app.$("frame").className, "");
   },
   async "the gaps tab shows how many are open"() {
     const app = await open();

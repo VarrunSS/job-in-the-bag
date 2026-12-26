@@ -47,7 +47,8 @@ label{display:block;font-weight:600;margin:10px 0 4px}
 input{width:100%;max-width:720px;font:16px/1.4 ui-monospace,Consolas,monospace;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
 #stage{flex:1;position:relative}
-#frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+#stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+#stage iframe.back{visibility:hidden}   /* laid out, so that it is ready to be shown */
 #loading{position:absolute;inset:0;overflow:hidden;background:var(--bg)}
 #loading div{max-width:1120px;margin:0 auto;padding:36px 20px;display:grid;gap:14px}
 #loading i{height:64px;border-radius:14px;background:var(--line)}
@@ -103,6 +104,7 @@ button{transition:background-color .12s,border-color .12s}
 </div>
 <div id="stage">
   <iframe id="frame" title="JobInTheBag dashboard" sandbox="allow-scripts" hidden></iframe>
+  <iframe id="frame2" class="back" title="JobInTheBag dashboard" sandbox="allow-scripts" hidden></iframe>
   <div id="loading" aria-hidden="true" hidden><div><i></i><i></i><i></i><i></i><i></i></div></div>
 </div>
 <div id="toasts" role="status" aria-live="polite"><div id="toast" hidden><span id="msg"></span><button type="button" id="msgundo" hidden>Undo</button><button type="button" id="msgclose" aria-label="Close this message">&times;</button></div></div>
@@ -123,6 +125,8 @@ const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";   // fet
 const MAX_PICTURES = 5;
 
 let desktop = null, plat = "", outDir = "", busy = false, pending = null, view = "jobs", shown = "", dirty = false, half = "bullets";
+let front = $("frame"), back = $("frame2");   // back holds the half of the Resume tab that is not shown, so that the switch is instant
+let turn = 0, making = "", due = "", ready = "", wanted = "";   // the half being made for back, the one loading there, the one that is there, and the one the user is waiting for
 let hasProfile = true, prompt = "", pictures = [], asking = null, looked = false;   // first-time setup
 const places = {};   // tab -> { y, hash }: where the user was in it. Only the Jobs filters are kept after closing
 let saved = {};
@@ -197,14 +201,15 @@ function showDetails(r) {
 // One step at a time. The framed page cannot be typed in meanwhile, since a reload would lose it.
 async function step(act) {
   if (busy) { say("Wait for the current step to finish."); return; }
-  busy = true; $("frame").inert = true;
-  try { await act(); } finally { busy = false; $("frame").inert = false; }
+  busy = true; front.inert = true;
+  try { await act(); } finally { busy = false; front.inert = false; }
 }
 
 // Load the open tab. False when it could not; `done` is what had just finished, so the message can say so.
 // `undo` takes back what was done, and is offered even when the page cannot reload. With `done` on the Jobs tab the page
 // that is there is updated in place: jobs keep their place, and nothing goes blank while another window covers the app.
 async function load(note, done, undo) {
+  turn++; making = due = ready = wanted = "";   // whatever is in back may be out of date now
   closeAsk();
   if (!saved.py || !saved.dir) { showWelcome(); return false; }
   say(note || "Loading...", "busy");
@@ -219,24 +224,54 @@ async function load(note, done, undo) {
     const what = done ? done + ", but the page could not reload. " : "Could not load this page. ";
     say(what + reason(r).replace(/\.?$/, ".") + " Choose Refresh to try again, check Settings, or see the details above.", "bad", undo);
     showDetails(r); $("loading").hidden = true;
-    if (done || shown !== view) { $("frame").hidden = true; shown = ""; dirty = false; }   // out of date, or another tab's
+    if (done || shown !== view) { front.hidden = true; shown = ""; dirty = false; }   // out of date, or another tab's
     return false;
   }
   outDir = String(payload.out_dir || "");
   const open = Number.isInteger(payload.gaps) ? payload.gaps : 0;
   $("gapcount").textContent = open || ""; $("gapcount").hidden = !open;
   if (done && view === "jobs" && shown === "jobs") {
-    $("frame").contentWindow.postMessage({ jitb: 1, type: "page", html: payload.html }, "*"); return true;
+    front.contentWindow.postMessage({ jitb: 1, type: "page", html: payload.html }, "*"); return true;
   }
+  front.srcdoc = pageOf(payload.html, view);
+  front.hidden = false;
+  shown = view; dirty = false; showTab();
+  if (!note) say("");
+  makeOther();
+  return true;
+}
+
+function pageOf(html, view) {
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
   const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.hash) || "";
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
   const scroll = at.y > 0 && view !== "setup" ? ` data-scroll="${at.y}"` : "";
-  $("frame").srcdoc = payload.html.replace('<html lang="en">', `<html lang="en"${theme}${hash}${scroll}>`);
-  $("frame").hidden = false;
-  shown = view; dirty = false; showTab();
-  if (!note) say("");
-  return true;
+  return html.replace('<html lang="en">', `<html lang="en"${theme}${hash}${scroll}>`);
+}
+
+// Get the other half of the Resume tab ready in back. It only reads, so it may run beside a step; load() makes it void.
+async function makeOther() {
+  if (!RESUME.includes(shown)) return;
+  const mine = ++turn, name = RESUME.find(v => v !== shown);
+  making = name; due = ready = "";
+  const r = await engine(["dashboard", "--app", "--view", name]);
+  if (mine !== turn) return;
+  let payload = null;
+  try { payload = JSON.parse(r.out); } catch {}
+  if (r.code !== 0 || payload?.version !== 1 || payload.view !== name || typeof payload.html !== "string") {
+    making = ""; asked(name);   // the ordinary way says what is wrong
+    return;
+  }
+  due = name; back.srcdoc = pageOf(payload.html, name); back.hidden = false;
+}
+function asked(name) { if (wanted === name) { wanted = ""; leaving(() => openTab(name)); } }
+function turnOver() {   // show what is ready in back; what was shown stays ready there, unless its edits were discarded
+  const lost = dirty;
+  [front, back] = [back, front];
+  front.className = ""; back.className = "back";
+  ready = shown; view = shown = half; dirty = false; wanted = "";
+  say(""); showTab(); front.focus();
+  if (lost) makeOther();
 }
 
 function showTab() {
@@ -265,6 +300,8 @@ function openTab(name) {
   if (busy) { say("Wait for the current step to finish."); return; }
   $("output").hidden = true;
   if (RESUME.includes(name)) half = name;
+  if (ready === name) { turnOver(); return; }
+  if (making === name) { wanted = name; return; }   // a moment more
   view = name; showTab(); reload();
 }
 
@@ -281,7 +318,7 @@ const saveIt = (args, isSave, input) => step(async () => {
   const warning = lines(r.out).find(s => s.startsWith("warning:"));
   if (await load(line, line)) say(line + (warning ? ` (${warning})` : ""), warning ? "stay" : "ok");
 });
-function answer(error) { $("frame").contentWindow?.postMessage({ jitb: 1, type: "saved", ok: false, error }, "*"); }
+function answer(error) { front.contentWindow?.postMessage({ jitb: 1, type: "saved", ok: false, error }, "*"); }
 const canSave = what => what === view && Object.hasOwn(SAVES, view);
 function save(m) {
   const d = m.data;
@@ -328,7 +365,7 @@ const changeData = (args, doing, failed) => step(async () => {
 // ---- first-time setup
 
 function showWelcome() {
-  say(""); $("frame").hidden = $("loading").hidden = true; $("bar").hidden = true; $("welcome").hidden = false; $("begin").focus();
+  say(""); front.hidden = $("loading").hidden = true; $("bar").hidden = true; $("welcome").hidden = false; $("begin").focus();
 }
 const script = () => { const sep = plat === "win32" ? "\\" : "/"; return saved.dir.replace(/[\\/]+$/, "") + sep + "scripts" + sep + "jobinthebag.py"; };
 
@@ -380,7 +417,7 @@ async function begin(have) {
   if (have && view === "setup" && !hasProfile) say("There is no profile on this computer yet, so here is the setup.");
 }
 
-const tell = m => $("frame").contentWindow?.postMessage({ jitb: 1, ...m }, "*");
+const tell = m => front.contentWindow?.postMessage({ jitb: 1, ...m }, "*");
 const base64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(s); };
 
 // The text of a PDF, line by line. A page of pictures has none, so its picture is kept for Claude to read.
@@ -568,7 +605,7 @@ function openUrl(raw) {
 }
 
 window.addEventListener("message", e => {
-  const frame = $("frame");
+  const frame = front;
   if (!frame.contentWindow || e.source !== frame.contentWindow) return;
   const m = e.data;
   if (!m || m.jitb !== 1 || typeof m.type !== "string") return;
@@ -625,7 +662,10 @@ $("confirmyes").onclick = () => {
 $("confirmno").onclick = closeAsk;
 $("msgclose").onclick = () => say("");
 $("msgundo").onclick = () => { const args = takeBack; if (args && !busy) undoRun(args); };
-$("frame").onload = () => { setTimeout(() => { if (shown === view) $("loading").hidden = true; }, 150); };   // the page needs a moment to appear
+for (const f of [front, back]) f.onload = () => {
+  if (f === front) setTimeout(() => { if (shown === view) $("loading").hidden = true; }, 150);   // the page needs a moment to appear
+  else if (due) { ready = due; making = due = ""; asked(ready); }
+};
 $("outclose").onclick = () => { $("output").hidden = true; };
 $("refresh").onclick = () => leaving(reload);
 $("tabs").onclick = e => {
