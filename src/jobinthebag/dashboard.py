@@ -907,18 +907,19 @@ APP_VIEWS = ("jobs", "preferences", "bullets", "facts", "gaps")   # the tabs; th
 def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> dict[str, Any]:
     """What `jobinthebag dashboard --app` prints for the desktop app: one tab's page in app mode and where the
     output folder is (Open PDF paths are relative to it). Writes no file. Without a profile every view is "setup"."""
-    from jobinthebag import setupedit, setuppage  # they build on this module
+    from jobinthebag import mydata, setupedit, setuppage  # they build on this module
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
     done, more = setupedit.done(home), {}
     if view == "setup" or not done["preferences"]:
-        view, page = "setup", setuppage.render(setupedit.current(home))
+        kept = [] if done["preferences"] else mydata.backups(home)
+        view, page = "setup", setuppage.render(setupedit.current(home) | {"backups": kept})
         more = {"profile": done["preferences"], "prompt": setupedit.PROMPT}
     elif view in ("bullets", "facts", "gaps") and not done["resume"] and not (bullets_path(home).is_file() and facts_path(home).is_file()):
         page = setuppage.first(view)
     elif view == "preferences":
         from jobinthebag import prefspage, profileedit
-        page = prefspage.render(profileedit.current(home))
+        page = prefspage.render(profileedit.current(home), mydata.current(home, now))
     elif view == "bullets":
         from jobinthebag import bulletedit, bulletspage
         page = bulletspage.render(bulletedit.current(home))
@@ -932,7 +933,9 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
         profile = load_profile(home)
         conn = db.connect(db_path(home))
         try:
-            page = render(collect(conn, home, profile, now), app=True, setup=setuppage.checklist(done))
+            note = mydata.other_resume(conn) and ('<p class="muted small" id="other-resume">Some jobs here were scored against another resume, '
+                                                  "not the one you have now. Their scores may be off.</p>")
+            page = render(collect(conn, home, profile, now), app=True, setup=setuppage.checklist(done) + (note or ""))
         finally:
             conn.close()
     return {"version": 1, "view": view, "html": page, "out_dir": str(out_dir(home)), **more}

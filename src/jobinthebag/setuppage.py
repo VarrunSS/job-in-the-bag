@@ -41,6 +41,11 @@ color:var(--text);resize:vertical}
 .tick{margin:8px 0}
 .tick input{flex:none}
 code{overflow-wrap:anywhere}
+.kept{max-width:760px;margin-top:20px;background:var(--accent-bg);border-color:var(--accent)}
+.kept h2{margin:0 0 4px}
+.kept p{margin:0}
+.kept .one{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.kept .one>div{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
 """
 
 _SCRIPT = """
@@ -254,8 +259,14 @@ function finish(){return [h('h2',{tabindex:'-1',text:'You are set up'}),
   p('Now find your first jobs. The scout reads your alerts, checks each job against your preferences and writes resumes for the best ones. It runs in a Claude chat: copy the command and paste it there.'),
   p(RUN),acts([button('Copy Run scout',function(){send({type:'copy',text:RUN});},'primary'),button('Go to Jobs',function(){send({type:'tab',view:'jobs'});})])];}
 
+function offer(){   /* what was cleared can come back, before a new profile is made */
+  return h('section',{class:'card kept'},[h('h2',{text:'You have a backup'}),p('Bring it back, or set up a new profile below.','muted')].concat(state.backups.map(function(b){
+    return h('div',{class:'one'},[h('div',{},[p(b.when),p(b.what+(b.holds?': '+b.holds:''),'muted small')]),
+      button('Restore it',function(){send({type:'data',act:'restore',id:b.id,label:b.when});},'','Restore the backup from '+b.when)]);})));
+}
 function draw(){
   list.textContent='';
+  if(state.backups.length)list.appendChild(offer());
   var order=Object.keys(NAMES),at=order.indexOf(step);
   if(at>=0)list.appendChild(h('ol',{class:'steps'},order.map(function(n,i){
     var done=state.done[n],a={text:(done?'\\u2713 ':(i+1)+'. ')+NAMES[n],class:done?'done':''};if(n===step)a['aria-current']='step';return h('li',a);})));

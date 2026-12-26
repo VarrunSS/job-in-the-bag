@@ -3,7 +3,6 @@
 JobInTheBag is in alpha. The whole pipeline works end to end: collecting, filtering, scoring, tailoring, review, export, the dashboard, outcome tracking and the gap interview.
 
 ## Next (0.1.0)
-- Clear your profile data from the dashboard app: see what will be deleted, confirm it, then start again from the first-time setup.
 - Wider testing, then the first tagged release.
 
 ## Later

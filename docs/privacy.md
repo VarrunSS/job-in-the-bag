@@ -13,9 +13,10 @@ Everything personal lives in your profile folder: `$JOBINTHEBAG_HOME`, or `~/.jo
 | `work/`, `out/` | Tailoring plans and critiques, finished resumes with a copy of each job description, the dashboard |
 | `backups/` | Your `profile.toml`, `bullets.toml` and `facts.toml` as they were before the last save in the dashboard app, or the last gap answer |
 | `setup.json` | The date you chose your job sources |
+| `cleared/` | Backups of what you cleared, each a full copy of that data, until you delete it in the dashboard app or with `jobinthebag data delete` |
 | `inbox/` | Alert emails saved for parsing (moved to `inbox/done/` after parsing) |
 
-Delete the folder to remove everything.
+Delete the folder to remove everything, backups included. **Clear everything** in the dashboard app only moves your data into a backup, so delete that backup too if you want the data gone.
 
 ## What leaves your machine
 - **Requests to public job board APIs** (Greenhouse, Lever, Ashby): the boards you list, and, for jobs from alert emails, boards guessed from the company's name. Each one carries only a board name.

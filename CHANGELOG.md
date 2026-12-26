@@ -23,6 +23,7 @@ The first public version.
 - **Gaps in the app:** a Gaps tab asks about one topic at a time. Yes saves the skill and, if you like, a bullet; no and skip take one click; and the last answer can be taken back. The commands behind it are `gaps show`, `gaps set` and `gaps undo`.
 - **Long lists in the app:** in the Bullets, Facts and Gaps tabs, a list of more than 10 items scrolls in its own box and keeps its place.
 - **Setup in the app:** a new user can create a profile, add a resume (PDF, Word or pasted text) and choose job sources without leaving the dashboard app. Claude sorts the resume, the engine marks every bullet, title and date that is not in it as written, and nothing is saved before the user confirms it. A checklist on the Jobs tab shows what is left, and **Run scout** copies the command. The commands behind it are `setup show`, `setup docx`, `setup draft` and `setup set`.
+- **Clear your data in the app:** clear your profile, or everything, from the Preferences tab. The data moves into a backup you can restore or delete for good. The commands behind it are `data show`, `data clear`, `data restore` and `data delete`.
 - **Permanent roles only:** `contracts_ok = false` now drops jobs whose title or pay clearly says contract, fixed term or day rate. Unclear titles are left to scoring.
 - **Job folders:** each job's folder keeps a copy of its job description beside the resume, for interview prep.
 - **Outcomes:** application tracking, status sync from email, and response statistics with threshold suggestions.

@@ -92,6 +92,9 @@ await runTests({
     p = review(d => { d.work[0].unsure = ["end"]; }); p.type("w0-start", "2019"); p.click("Save to my profile");
     assert.deepEqual(saved(p).work[0].ok, { start: true });   // that one was asked, and is still open
   },
+  "a backup is offered only when there is one"() {
+    const p = start(); assert.doesNotMatch(p.list.textContent, /You have a backup/);
+  },
   "a late message does not take the review away"() {
     const p = review(); p.tell({ type: "failed", error: "late" });   // not waiting any more
     assert.match(p.list.textContent, /Check what Claude found/);

@@ -400,6 +400,33 @@ def last_answer(conn: sqlite3.Connection) -> dict[str, Any] | None:
     return kept if row and (row["status"], row["answered_at"]) == (kept["status"], kept["answered_at"]) else None
 
 
+_ANSWER_META = (_LAST, _ALL_ASKED, _LAST_ANSWER)
+
+
+def answers(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Every answer the user gave, for `mydata` to keep in a backup."""
+    topics = conn.execute("SELECT key, name, status, answered_at, note FROM gap_topics WHERE status IN ('skipped', 'no', 'yes') ORDER BY key")
+    return {"topics": [dict(t) for t in topics], "meta": {n: v for n in _ANSWER_META if (v := _meta(conn, n))}}
+
+
+def clear_answers(conn: sqlite3.Connection) -> None:
+    """Every topic is open again: the answers rested on facts that are gone."""
+    conn.execute("UPDATE gap_topics SET status = 'open', answered_at = '', note = '' WHERE status IN ('skipped', 'no', 'yes')")
+    conn.executemany("DELETE FROM meta WHERE name = ?", [(n,) for n in _ANSWER_META])
+
+
+def put_answers(conn: sqlite3.Connection, saved: dict[str, Any]) -> None:
+    """Take the answers of a backup. A topic that was merged into another since stays merged."""
+    clear_answers(conn)
+    for t in saved["topics"]:
+        conn.execute("INSERT INTO gap_topics (key, name, status, answered_at, note) VALUES (:key, :name, :status, :answered_at, :note) "
+                     "ON CONFLICT(key) DO UPDATE SET status = excluded.status, answered_at = excluded.answered_at, note = excluded.note "
+                     f"WHERE gap_topics.status != '{MERGED}'", t)
+    for name, value in saved["meta"].items():
+        if name in _ANSWER_META:
+            _set_meta(conn, name, value)
+
+
 def take_back(conn: sqlite3.Connection, kept: dict[str, Any]) -> None:
     """The topic as it was before `kept`, so that not everything has been asked."""
     _set_answer(conn, kept["key"], *kept["was"])

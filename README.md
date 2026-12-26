@@ -162,6 +162,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
 | `bullets show`, `set`, `undo` | Reads your bullet bank, adds, edits or deletes one bullet, and restores it |
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |
+| `data show`, `clear`, `restore`, `delete` | Clears your profile or everything into a backup, and restores or deletes a backup |
 | `gaps show`, `set`, `undo` | Reads the gap topics that wait for you, stores one answer, and takes back the last one |
 | `export KEY` | Makes the PDF for a job that is ready |
 | `tailor KEY` | Tailors a job in the next run, outside the per-run limit and even below the threshold |
@@ -292,7 +293,7 @@ The honesty check failed 3 times, usually because a job asks for something your 
 Yes. Setup can import your DOCX as the template for a track, so tailored resumes keep its fonts and layout. This needs LibreOffice, or Word on Windows.
 
 **How do I update or remove it?**
-Update with `/plugin marketplace update jobinthebag`, and remove it with `/plugin uninstall jobinthebag@jobinthebag`. Removing the plugin leaves your data in `~/.jobinthebag`. Delete that folder yourself if you want it gone.
+Update with `/plugin marketplace update jobinthebag`, and remove it with `/plugin uninstall jobinthebag@jobinthebag`. Removing the plugin leaves your data in `~/.jobinthebag`. Delete that folder yourself if you want it gone, or use **Your data** in the dashboard app to clear it with a backup.
 
 ## Project status
 

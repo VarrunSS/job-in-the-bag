@@ -1,0 +1,308 @@
+"""Clearing the profile or everything, and the backups that bring it back."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+from jobinthebag import dashboard, datapage, db, gaps, mydata, setupedit
+from jobinthebag.config import db_path, load_profile
+from jobinthebag.errors import JobInTheBagError
+from tests.resume_fixtures import copy_home
+
+NOW = datetime(2026, 12, 26, 20, 50, tzinfo=UTC)
+LATER = NOW + timedelta(hours=1)
+
+
+def tree(home):
+    """Every file in the profile folder but the backups, with its content. The database is compared by its rows."""
+    return {p.relative_to(home).as_posix(): p.read_bytes() for p in sorted(home.rglob("*"))
+            if p.is_file() and "cleared" not in p.relative_to(home).parts and p.name != "jobinthebag.db"}
+
+
+def rows(home):
+    conn = db.connect(db_path(home))
+    try:
+        return {t: [tuple(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY 1") if r[0] != "other_resume"] for t in ("jobs", "gaps", "gap_topics", "meta", "events")}
+    finally:
+        conn.close()
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = copy_home(Path(tmp.name))
+        for name in ("README.md", "plan.json", "plan-bad.json", "demo", "jd"):   # not part of a real profile folder
+            p = self.home / name
+            shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
+        for name, text in (("backups/facts-aa.toml", "old"), ("cache/jd/li_1.txt", "a job"), ("inbox/x.eml", "mail"),
+                           ("out/2026-12/Examplecorp - Dev (li_1)/Sam_Resume.pdf", "pdf"), ("work/li_1/plan.json", "{}"), ("denylist.txt", "mine")):
+            p = self.home / name
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        self.sql("INSERT INTO jobs (key, source, company, role, found_at, status, score, updated_at) "
+                 "VALUES ('li:1', 'x', 'Examplecorp', 'Dev', '2026-12-01T00:00:00Z', 'shortlisted', 80, '2026-12-01T00:00:00Z')",
+                 "INSERT INTO gaps (key, text, topic_key, seen_at) VALUES ('li:1', 'No Rust', 'rust', '2026-12-01T00:00:00Z')",
+                 "INSERT INTO gaps (key, text, topic_key, seen_at) VALUES ('li:1', 'No Go', 'go', '2026-12-01T00:00:00Z')",
+                 "INSERT INTO gap_topics VALUES ('rust', 'Rust', 'no', '2026-12-02T00:00:00Z', '')",
+                 "INSERT INTO gap_topics VALUES ('go', 'Go', 'open', '', '')",
+                 "INSERT INTO gap_topics VALUES ('golang', 'Golang', 'merged', '', 'go')",
+                 "INSERT INTO meta VALUES ('last_gap_interview', '2026-12-02T00:00:00Z')")
+
+    def sql(self, *statements):
+        conn = db.connect(db_path(self.home))
+        for s in statements:
+            conn.execute(s)
+        conn.commit()
+        conn.close()
+
+    def refused(self, pattern, func, *args):
+        files, data, kept = tree(self.home), rows(self.home), mydata.backups(self.home)
+        with self.assertRaisesRegex(JobInTheBagError, pattern):
+            func(self.home, *args)
+        self.assertEqual((tree(self.home), rows(self.home), mydata.backups(self.home)), (files, data, kept))
+
+    def ids(self):
+        return [b["id"] for b in mydata.backups(self.home)]
+
+
+class ClearTest(Base):
+    def test_profile_only_keeps_the_jobs(self):
+        mydata.clear(self.home, "profile", NOW)
+        self.assertEqual(sorted(tree(self.home)), ["cache/jd/li_1.txt", "denylist.txt", "inbox/x.eml",
+                                                   "out/2026-12/Examplecorp - Dev (li_1)/Sam_Resume.pdf", "work/li_1/plan.json"])
+        now = rows(self.home)
+        self.assertEqual(len(now["jobs"]), 1)
+        self.assertEqual([t[2] for t in now["gap_topics"]], ["open", "merged", "open"])   # to ask again, against the new resume
+        self.assertFalse(setupedit.done(self.home)["preferences"])
+
+    def test_everything_leaves_only_what_is_not_ours(self):
+        mydata.clear(self.home, "all", NOW)
+        self.assertEqual((list(tree(self.home)), db_path(self.home).exists()), (["denylist.txt"], False))
+
+    def test_both_come_back_exactly(self):
+        files, data = tree(self.home), rows(self.home)
+        for kind in mydata.KINDS:
+            with self.subTest(kind=kind):
+                mydata.clear(self.home, kind, NOW)
+                mydata.restore(self.home, self.ids()[0], LATER)
+                self.assertEqual((tree(self.home), rows(self.home), self.ids()), (files, data, []))
+
+    def test_a_track_kept_elsewhere(self):
+        text = (self.home / "profile.toml").read_text(encoding="utf-8")
+        track = load_profile(self.home).tracks[0].resume
+        outside = self.home.parent / "outside.txt"
+        outside.write_text("mine", encoding="utf-8")
+        (self.home / "resumes").mkdir()
+        shutil.move(self.home / track, self.home / "resumes" / "cv.txt")
+        more = f'\n[[tracks]]\nname = "Z"\nlabel = "Other"\nresume = {json.dumps(str(outside))}\n'
+        (self.home / "profile.toml").write_text(text.replace(json.dumps(track), '"resumes/cv.txt"') + more, encoding="utf-8")
+        files = tree(self.home)
+        self.assertEqual(mydata.current(self.home, NOW)["outside"], [str(outside)])
+        mydata.clear(self.home, "profile", NOW)
+        self.assertNotIn("resumes/cv.txt", tree(self.home))
+        self.assertTrue(outside.is_file())
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertEqual(tree(self.home), files)
+
+    def test_waits_for_a_scout_run(self):
+        conn = db.connect(db_path(self.home))
+        db.start_run(conn, NOW, NOW - timedelta(hours=1))
+        conn.commit()
+        conn.close()
+        for kind in mydata.KINDS:
+            self.refused("scout run", mydata.clear, kind, NOW)
+        mydata.clear(self.home, "profile", NOW + timedelta(days=2))   # a run left open long ago does not count
+
+    def test_a_file_in_use_leaves_everything_as_it_was(self):
+        real = os.rename
+
+        def rename(a, b):
+            if Path(a).name == "tracks":
+                raise PermissionError(13, "in use")
+            real(a, b)
+        with mock.patch.object(mydata.os, "rename", rename), mock.patch.object(mydata.time, "sleep"):
+            self.refused("tracks.*nothing was changed", mydata.clear, "all", NOW)
+
+    def test_a_failed_database_change_leaves_everything_as_it_was(self):
+        with mock.patch.object(gaps, "clear_answers", side_effect=[JobInTheBagError("no"), None]):   # then the roll back works
+            self.refused("no", mydata.clear, "profile", NOW)
+
+    def test_refuses_what_it_does_not_know(self):
+        self.refused("profile or all", mydata.clear, "tracks", NOW)
+        for bad in ("", "..", "20261226-205000", "../out", "x" * 300):
+            self.refused("no backup", mydata.restore, bad, NOW)
+            self.refused("no backup", mydata.delete, bad)
+        mydata.clear(self.home, "all", NOW)
+        with self.assertRaisesRegex(JobInTheBagError, "nothing to clear"):
+            mydata.clear(self.home, "all", LATER)
+
+    def test_two_in_one_second(self):
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.create(self.home)
+        mydata.clear(self.home, "profile", NOW)
+        self.assertEqual(len(self.ids()), 2)
+
+
+class CrashTest(Base):
+    """The program is killed between two moves: no clean-up runs."""
+
+    def killed(self, func, *args, after=2):
+        real, left = os.rename, [after]
+
+        def rename(a, b):
+            if not left[0]:
+                raise KeyboardInterrupt
+            left[0] -= 1
+            real(a, b)
+        with mock.patch.object(mydata.os, "rename", rename), mock.patch.object(mydata, "_roll_back"), self.assertRaises(KeyboardInterrupt):
+            func(self.home, *args)
+
+    def test_half_a_clear_is_put_back(self):
+        files, data = tree(self.home), rows(self.home)
+        self.killed(mydata.clear, "all", NOW)
+        self.assertNotEqual(tree(self.home), files)
+        said = mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertIn("back", said)
+        self.assertEqual((tree(self.home), rows(self.home), self.ids()), (files, data, []))
+
+    def test_a_new_profile_made_since_is_not_lost(self):
+        self.killed(mydata.clear, "profile", NOW)
+        self.assertFalse((self.home / "profile.toml").exists())
+        setupedit.create(self.home)
+        new = (self.home / "profile.toml").read_bytes()
+        mydata.clear(self.home, "profile", LATER)
+        texts = {(self.home / "cleared" / i / "data" / "profile.toml").read_bytes() for i in self.ids()}
+        self.assertEqual((len(texts), new in texts), (2, True))
+
+    def test_half_a_restore_can_be_done_again(self):
+        files = tree(self.home)
+        mydata.clear(self.home, "profile", NOW)
+        self.killed(mydata.restore, self.ids()[0], LATER)
+        self.assertFalse(setupedit.done(self.home)["preferences"])   # profile.toml comes last
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertEqual(tree(self.home), files)
+
+
+class RestoreTest(Base):
+    def test_switching_back_and_forth(self):
+        first = tree(self.home)
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.create(self.home)
+        second = tree(self.home)
+        self.assertIn("new backup", mydata.restore(self.home, self.ids()[0], LATER))
+        self.assertEqual(tree(self.home), first)
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertEqual(tree(self.home), second)
+        self.assertEqual(len(self.ids()), 1)
+
+    def test_a_restore_that_fails_keeps_the_present_profile(self):
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.create(self.home)
+        real, old = os.rename, self.ids()[0]
+
+        def rename(a, b):
+            if old in Path(a).parts and Path(a).name == "profile.toml":
+                raise PermissionError(13, "in use")
+            real(a, b)
+        with mock.patch.object(mydata.os, "rename", rename), mock.patch.object(mydata.time, "sleep"):
+            self.refused("profile.toml", mydata.restore, old, LATER)
+
+    def test_the_profile_goes_back_beside_other_jobs(self):
+        mydata.clear(self.home, "profile", NOW)
+        profile = self.ids()[0]
+        mydata.clear(self.home, "all", LATER)
+        mydata.restore(self.home, profile, LATER)
+        self.assertTrue(setupedit.done(self.home)["preferences"])
+        self.assertEqual([t[:3] for t in rows(self.home)["gap_topics"]], [("rust", "Rust", "no")])   # still not asked again
+
+    def test_empty_folders_do_not_stop_it(self):
+        files = tree(self.home)
+        mydata.clear(self.home, "all", NOW)
+        (self.home / "tracks").mkdir()
+        (self.home / "cache" / "jd").mkdir(parents=True)
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertEqual(tree(self.home), files)
+
+    def test_a_changed_list_cannot_write_outside(self):
+        mydata.clear(self.home, "profile", NOW)
+        about = self.home / "cleared" / self.ids()[0] / "about.json"
+        about.write_text(about.read_text(encoding="utf-8").replace('"facts.toml"', '"../../facts.toml"'), encoding="utf-8")
+        self.assertEqual(self.ids(), [])
+
+
+class DeleteTest(Base):
+    def test_for_good(self):
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.create(self.home)
+        mydata.clear(self.home, "all", LATER)
+        new, old = self.ids()
+        os.chmod(next((self.home / "cleared" / old / "data" / "tracks").iterdir()), 0o444)
+        mydata.delete(self.home, old)
+        self.assertEqual((self.ids(), [p.name for p in (self.home / "cleared").iterdir()]), ([new], [new]))
+
+    def test_a_backup_in_use_stays_whole(self):
+        mydata.clear(self.home, "profile", NOW)
+        with mock.patch.object(mydata.os, "rename", side_effect=PermissionError(13, "in use")), mock.patch.object(mydata.time, "sleep"):
+            with self.assertRaisesRegex(JobInTheBagError, "nothing was deleted"):
+                mydata.delete(self.home, self.ids()[0])
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertTrue(setupedit.done(self.home)["resume"])
+
+
+class SaidTest(Base):
+    def test_what_the_page_gets(self):
+        now = mydata.current(self.home, NOW)
+        self.assertEqual(now["backups"], [])
+        self.assertIn("1 gap answer", now["clear"]["profile"])
+        self.assertIn("1 job, with its status and notes", now["clear"]["all"])
+        self.assertIn("1 tailored resume", now["clear"]["all"])
+        mydata.clear(self.home, "all", NOW)
+        b = mydata.backups(self.home)[0]
+        self.assertEqual((b["what"], b["size"] > 0, "1 job" in b["holds"]), ("Everything", True, True))
+        self.assertIn("Dec 2026", b["when"])
+
+    def test_the_card(self):
+        mydata.clear(self.home, "profile", NOW)
+        self.assertIn("Restore it", dashboard.app_payload(self.home, LATER)["html"])   # the setup offers it
+        setupedit.create(self.home)
+        html = dashboard.app_payload(self.home, LATER, "preferences")["html"]
+        self.assertIn(f'data-act="delete" data-id="{self.ids()[0]}"', html)
+        self.assertEqual(html.count('data-clear="'), 2)
+        bad = '</script><img src=x>"'
+        state = mydata.current(self.home, LATER) | {"outside": [bad]}
+        state["backups"][0]["holds"] = bad
+        self.assertNotIn("<img", datapage.card(state))
+
+    def test_an_empty_resume_file_is_not_a_resume(self):
+        mydata.clear(self.home, "all", NOW)
+        setupedit.create(self.home)
+        self.assertEqual(mydata.current(self.home, NOW)["clear"]["all"], ["Preferences"])
+
+    def test_jobs_scored_against_another_resume_say_so(self):
+        def note():
+            return "another resume" in dashboard.app_payload(self.home, LATER)["html"]
+        self.assertFalse(note())
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.create(self.home)
+        self.assertTrue(note())
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertFalse(note())   # the resume they were scored against is back, and nothing was scored in between
+
+    def test_jobs_scored_while_another_profile_was_there_say_so(self):
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.create(self.home)
+        self.sql("INSERT INTO jobs (key, source, company, role, found_at, status, score, updated_at) "
+                 "VALUES ('li:2', 'x', 'Testco', 'Dev', '2026-12-26T21:00:00Z', 'shortlisted', 80, '2026-12-26T21:00:00Z')")
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertIn("another resume", dashboard.app_payload(self.home, LATER)["html"])
+        self.sql("UPDATE jobs SET status = 'applied' WHERE key = 'li:2'")
+        self.assertNotIn("another resume", dashboard.app_payload(self.home, LATER)["html"])
+
+
+if __name__ == "__main__":
+    unittest.main()

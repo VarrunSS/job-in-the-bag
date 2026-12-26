@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from jobinthebag import dashboard
+from jobinthebag import dashboard, datapage
 from jobinthebag.dashboard import esc
 from jobinthebag.fileedit import MAX_ITEM_LENGTH
 from jobinthebag.profileedit import FIELDS
@@ -161,8 +161,8 @@ def _field(name: str, value: Any) -> str:
     return f'<div class="field half">{label}<input {kind} id="f-{name}"{ref}>{hint}</div>'
 
 
-def render(state: dict[str, Any]) -> str:
-    """The page for `profileedit.current(home)`. The values reach it as JSON and are set as text, never as HTML."""
+def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
+    """The page for `profileedit.current(home)` and, for the "Your data" card, `mydata.current(home)`. The values reach it as JSON and are set as text, never as HTML."""
     values = state["values"]
 
     def fields(names: tuple[str, ...]) -> str:
@@ -170,6 +170,7 @@ def render(state: dict[str, Any]) -> str:
 
     cards = "".join(f'<section class="card"><h2>{esc(title)}</h2>{fields(names)}</section>' for title, names in _CARDS)
     undo = '<button type="button" id="undo">Undo last save</button>' if state["can_undo"] else ""
+    card, script = (datapage.card(mine), datapage.SCRIPT) if mine else ("", "")
     data = dashboard._json_block({"base": state["base"], "values": values})
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -179,7 +180,7 @@ def render(state: dict[str, Any]) -> str:
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JobInTheBag preferences</title>
-<style>{dashboard._CSS}{_CSS}</style>
+<style>{dashboard._CSS}{_CSS}{datapage.CSS}</style>
 </head>
 <body>
 <main>
@@ -191,9 +192,10 @@ def render(state: dict[str, Any]) -> str:
 <div id="savebar" hidden><div><span id="savemsg" role="status" aria-live="polite"></span>
 <button type="button" id="discard">Discard</button><button type="button" class="primary" id="save">Save changes</button></div></div>
 </div>
+{card}
 </main>
 <script type="application/json" id="state">{data}</script>
-<script>{_SCRIPT}</script>
+<script>{_SCRIPT}{script}</script>
 </body>
 </html>
 """

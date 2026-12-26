@@ -89,6 +89,7 @@ const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-re
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
 const VIEWS = ["jobs", "preferences", "bullets", "facts", "gaps"];
 const SAVES = { preferences: "profile", bullets: "bullets", facts: "facts", gaps: "gaps", setup: "setup" };   // what a tab may save or undo, and the command for it
+const BACKUP = /^\d{8}-\d{6}(-\d{1,3})?$/;
 const HASH = /^[A-Za-z0-9=&%._+-]{0,300}$/;
 const STORE = "jobinthebag-app";
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";   // fetched only when a PDF is chosen; the PDF itself is never sent there
@@ -245,6 +246,30 @@ function save(m) {
   if (text.length > 20000) { answer("That is too much to save at once. Edit the file by hand."); return; }   // Windows limits a command line
   saveIt([SAVES[view], "set", "--json", text], true);
 }
+
+// Clear, restore or delete what is in the profile folder. A clear is confirmed in the page, where the word is typed, and
+// can be taken back. A restore and a delete are confirmed here.
+function dataMessage(m) {
+  if (view !== shown || !(view === "preferences" || (view === "setup" && m.act === "restore"))) return;
+  if (busy) { tell({ type: "data", error: "Wait for the current step to finish." }); say("Wait for the current step to finish."); return; }
+  if (m.act === "clear" && ["profile", "all"].includes(m.what)) { changeData(["clear", m.what, "--yes"], "Clearing...", "Could not clear it. "); return; }
+  if (!["restore", "delete"].includes(m.act) || typeof m.id !== "string" || !BACKUP.test(m.id)) { say("The app does not do that.", "bad"); return; }
+  const from = "the backup" + (typeof m.label === "string" && m.label ? " from " + m.label.slice(0, 40) : "");
+  if (m.act === "delete") ask(`Delete ${from} for good? This cannot be undone.` + lost(), "Delete for good", "Keep it",
+    () => changeData(["delete", m.id, "--yes"], "Deleting...", "Could not delete it. "));
+  else ask(`Restore ${from}? Anything you have now is backed up first, so you can switch back.` + lost(), "Restore", "Cancel",
+    () => changeData(["restore", m.id], "Restoring...", "Could not restore it. "), true);
+}
+const lost = () => dirty ? " You also have unsaved changes, and they will be lost." : "";
+const changeData = (args, doing, failed) => step(async () => {
+  closeAsk(); say(doing);
+  const r = await engine(["data", ...args]);
+  if (r.code !== 0) { tell({ type: "data", error: reason(r) }); say(failed + reason(r), "bad"); return; }
+  if (args[0] !== "delete") { for (const k of Object.keys(places)) delete places[k]; }   // another profile's filters and places
+  if (view === "setup") { view = "jobs"; showTab(); }
+  const line = (lines(r.out)[0] || "Done").replace(/^./, c => c.toUpperCase()) + ".";
+  if (await load(line, line.slice(0, -1))) say(line, "ok");
+});
 
 // ---- first-time setup
 
@@ -487,6 +512,7 @@ window.addEventListener("message", e => {
       "Undo", "Keep it", () => saveIt([SAVES[view], "undo"], false));
     return;
   }
+  if (m.type === "data") { dataMessage(m); return; }
   if (m.type === "tab") { if (VIEWS.includes(m.view) || m.view === "setup") leaving(() => openTab(m.view)); return; }
   if (["read", "ask", "stop"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
   if (m.type === "open") { openPath(m.path); return; }

@@ -94,6 +94,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `facts show`, `set`, `undo` | Reads the facts, changes one skill, never-claim entry or list of numbers, and restores them, as the desktop app does. |
 | `stats [--since D] [--json]` | Response and interview rates, funnel counts and threshold suggestions. |
 | `gaps list`, `tag`, `retopic`, `answer`, `done`, `due` | The gap interview (see "Gap interview"). |
+| `data show`, `clear`, `restore`, `delete` | Moves the profile (`clear profile`) or everything (`clear all`) into a backup, puts one back, and deletes one for good. `clear` and `delete` change nothing without `--yes`. |
 | `gaps show`, `set`, `undo` | Reads the waiting topics, stores one answer, and takes back the last one, as the desktop app does. |
 
 ## State (SQLite)
@@ -105,7 +106,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 - `mail_state`: account (`host|user|folder`), uidvalidity, last_uid, updated_at. The highest message UID the IMAP mode has read, so it never parses a message twice.
 - `gaps`: id, key (the job), text (cleaned, at most 300 characters), topic_key (empty until tagged), seen_at. Unique on (key, text). The critic's gaps, collected when a critique is submitted and backfilled from saved `critique.json` files by `jobinthebag gaps list`.
 - `gap_topics`: key (the folded topic name, or the facts skill it names), name, status (`open`, `skipped`, `no`, `yes`), answered_at, note (what was written).
-- `meta`: name, value. `last_gap_interview` is the time of the last `jobinthebag gaps done`. `gap_topics_all_asked` is when the app was last left with nothing new to ask. `last_gap_answer` is what `gaps undo` needs: the topic as it was, and the hashes of the files after the answer.
+- `meta`: name, value. `other_resume` lists the periods when another profile was in place, for the note on the Jobs tab. `last_gap_interview` is the time of the last `jobinthebag gaps done`. `gap_topics_all_asked` is when the app was last left with nothing new to ask. `last_gap_answer` is what `gaps undo` needs: the topic as it was, and the hashes of the files after the answer.
 - `applications`: key, applied_at (`YYYY-MM-DD`), outcome (the latest user-owned status), updated_at. Filled by `jobinthebag mark`, `mark-stale` and `sync-apply`. The full history of outcomes is in `events` (kind `outcome`, with date, note and any sync evidence).
 
 ## Job statuses

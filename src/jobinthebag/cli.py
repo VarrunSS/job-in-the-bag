@@ -18,6 +18,7 @@ from jobinthebag import (
     forget,
     gaps,
     gapsedit,
+    mydata,
     outcomes,
     profileedit,
     setupedit,
@@ -261,6 +262,39 @@ def cmd_setup_set(args: argparse.Namespace) -> int:
     home = get_home()
     print(setupedit.save(home, *_base_and_changes(args, "setup"), db.utcnow()))
     _refresh_dashboard(home)
+    return 0
+
+
+def cmd_data_show(args: argparse.Namespace) -> int:
+    print(json.dumps(mydata.current(get_home(), db.utcnow()), ensure_ascii=True))
+    return 0
+
+
+def cmd_data_clear(args: argparse.Namespace) -> int:
+    home = get_home()
+    if not args.yes:
+        now = mydata.current(home, db.utcnow())
+        print("would move to a backup: " + (", ".join(now["clear"][args.what]) or "nothing"))
+        for path in now["outside"]:
+            print(f"stays, as it is outside the profile folder: {path}")
+        print("nothing was changed; run again with --yes to clear it")
+        return 1
+    print(mydata.clear(home, args.what, db.utcnow()))
+    return 0
+
+
+def cmd_data_restore(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(mydata.restore(home, args.id, db.utcnow()))
+    _refresh_dashboard(home)
+    return 0
+
+
+def cmd_data_delete(args: argparse.Namespace) -> int:
+    if not args.yes:
+        print("this cannot be undone; run again with --yes to delete the backup")
+        return 1
+    print(mydata.delete(get_home(), args.id))
     return 0
 
 
@@ -630,6 +664,20 @@ def build_parser() -> argparse.ArgumentParser:
         x.add_argument("--json")
         x.add_argument("--file", help="a file, or - for standard input")
         s.set_defaults(func=func)
+    g = sub.add_parser("data", help="clear your profile or everything, and the backups that bring it back")
+    dsub = g.add_subparsers(dest="data_command", required=True)
+    dsub.add_parser("show", help="print what a clear would take, and the backups, as JSON").set_defaults(func=cmd_data_show)
+    s = dsub.add_parser("clear", help="move your profile, or everything, into a backup")
+    s.add_argument("what", choices=tuple(mydata.KINDS))
+    s.add_argument("--yes", action="store_true", help="do it; without this nothing changes")
+    s.set_defaults(func=cmd_data_clear)
+    s = dsub.add_parser("restore", help="put a backup back; what is there now goes into a new backup")
+    s.add_argument("id")
+    s.set_defaults(func=cmd_data_restore)
+    s = dsub.add_parser("delete", help="delete a backup for good")
+    s.add_argument("id")
+    s.add_argument("--yes", action="store_true", help="do it; without this nothing changes")
+    s.set_defaults(func=cmd_data_delete)
     g = sub.add_parser("bullets", help="read or change your bullet bank, as the desktop app does")
     bsub = g.add_subparsers(dest="bullets_command", required=True)
     bsub.add_parser("show", help="print the bullets as JSON").set_defaults(func=cmd_bullets_show)

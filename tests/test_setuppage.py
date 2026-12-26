@@ -8,7 +8,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from jobinthebag import dashboard, db, setupedit, setuppage
+from jobinthebag import dashboard, db, mydata, setupedit, setuppage
 from jobinthebag.config import db_path
 from tests.resume_fixtures import copy_home
 
@@ -79,9 +79,20 @@ class SetupPageTest(unittest.TestCase):
                            capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_a_backup_is_offered(self):
+        self.home = copy_home(self.home)
+        mydata.clear(self.home, "profile", NOW)
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("backup_page.mjs"))], input=self.view("setup")["html"],
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_no_function_replaces_a_shared_one(self):
         """The page's script and the shared one are one scope, and draw() is the only name a page is meant to define."""
-        names = re.findall(r"^function (\w+)", setuppage.render(setupedit.current(self.home)), re.M)
+        page = setuppage.render(setupedit.current(self.home) | {"backups": []})
+        names = re.findall(r"^function (\w+)", page, re.M)
+        for line in re.findall(r"^var (.*)", page, re.M):   # "var a=1,b=f(x);" names a and b
+            names += re.findall(r"(?:^|,)([a-zA-Z_]\w*)=(?!=)", re.sub(r"\([^()]*\)|\{[^{}]*\}", "", line))
         self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
 
     def test_state_is_json(self):

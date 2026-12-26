@@ -175,8 +175,8 @@ def _describe(conn: sqlite3.Connection, job: sqlite3.Row, actions: list[_Action]
     lines += [f"  kept, outside the profile folder: {p}" for p in files.outside]
     if files.shared_jd:
         lines.append(f"  kept: the job description file, which another job uses ({job['jd_path']})")
-    lines.append("  kept: run reports already written, saved alert emails, and notes on other jobs that are "
-                 "duplicates of it")
+    lines.append("  kept: run reports already written, saved alert emails, backups of data you cleared, and notes on "
+                 "other jobs that are duplicates of it")
     return lines
 
 

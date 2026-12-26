@@ -94,6 +94,43 @@ async function setup(options = {}) {
 }
 
 const tests = {
+  async "clearing runs one fixed command and opens the setup"() {
+    const app = await preferences({ replies: { "data clear": [{ out: "cleared your profile" }] } });
+    app.edited(); app.say({ type: "data", act: "clear", what: "profile" }); await app.settle();
+    assert.deepEqual(app.calls[0], ["data", "clear", "profile", "--yes"]);
+    assert.equal(app.$("msg").textContent, "Cleared your profile.");
+  },
+  async "a clear that is refused says why in the page and in the bar"() {
+    const app = await preferences({ replies: { "data clear": [{ code: 1, err: "error: a scout run is not finished" }] } });
+    app.say({ type: "data", act: "clear", what: "all" }); await app.settle();
+    assert.deepEqual(app.sent.at(-1), { jitb: 1, type: "data", error: "A scout run is not finished" });
+    assert.match(app.$("msg").textContent, /Could not clear it/); assert.equal(app.calls.length, 1);
+  },
+  async "restore and delete are asked in the app, and Keep it does nothing"() {
+    const app = await preferences();
+    app.edited(); app.say({ type: "data", act: "delete", id: "20261226-205000", label: "26 Dec 2026, 20:50" });
+    assert.match(app.$("confirmtext").textContent, /26 Dec 2026, 20:50 for good\? This cannot be undone\. You also have unsaved/);
+    assert.deepEqual(app.calls, []); app.$("confirmno").onclick(); await app.settle(); assert.deepEqual(app.calls, []);
+    app.say({ type: "data", act: "delete", id: "20261226-205000" }); app.$("confirmyes").onclick(); await app.settle();
+    assert.deepEqual(app.calls[0], ["data", "delete", "20261226-205000", "--yes"]);
+    app.say({ type: "data", act: "restore", id: "20261226-205000-2" }); app.$("confirmyes").onclick(); await app.settle();
+    assert.ok(app.calls.some(c => c.join(" ") === "data restore 20261226-205000-2"));
+    assert.equal(app.shown(), "preferences");
+  },
+  async "data requests that are not on the list are refused"() {
+    const app = await preferences();
+    for (const m of [{ act: "clear", what: "x" }, { act: "delete", id: "../x" }, { act: "delete", id: "--yes" }, { act: "show" }, { act: "restore" }]) app.say({ type: "data", ...m });
+    await app.settle(); assert.deepEqual(app.calls, []); assert.equal(app.asking(), false);
+    app.tab("bullets"); await app.settle(); app.calls.length = 0;
+    app.say({ type: "data", act: "clear", what: "all" }); await app.settle(); assert.deepEqual(app.calls, []);   // only from its own page
+  },
+  async "the setup can restore, then shows the jobs, but not clear"() {
+    const app = await setup();
+    app.say({ type: "data", act: "clear", what: "all" }); app.say({ type: "data", act: "delete", id: "20261226-205000" });
+    await app.settle(); assert.deepEqual(app.calls, []); assert.equal(app.asking(), false);
+    app.say({ type: "data", act: "restore", id: "20261226-205000" }); app.$("confirmyes").onclick(); await app.settle();
+    assert.deepEqual(app.calls, [["data", "restore", "20261226-205000"], ["dashboard", "--app"]]); assert.equal(app.shown(), "jobs");
+  },
   async "a new user sees the welcome page and nothing runs yet"() {
     const app = await open({ saved: null });
     assert.equal(app.$("welcome").hidden, false); assert.deepEqual(app.calls, []);

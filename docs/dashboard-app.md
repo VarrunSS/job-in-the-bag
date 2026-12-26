@@ -77,10 +77,25 @@ The **Gaps** tab lists what jobs asked for and your resume did not show, the mos
 
 Gaps that have no topic yet are grouped by the gap interview in Claude. The page counts them and has a button that copies the command.
 
+## Clear your data, and bring it back
+
+**Your data**, at the end of the **Preferences** tab, has two choices:
+
+- **Clear my profile** takes your preferences, resume, bullets, facts and gap answers. Your jobs stay.
+- **Clear everything** takes your jobs, their notes and the resumes made for them too.
+
+Each one first lists what it will take, then asks you to type CLEAR. Nothing is deleted: the files move into a backup on this computer, and the first-time setup opens. If a file cannot be moved, because another program has it open, everything goes back and the app says so. Clearing and restoring wait for a scout run to finish.
+
+- **To restore,** choose **Restore it** at the top of the first-time setup, or **Restore** beside a backup under **Your data**. What you have at that moment goes into a new backup first.
+- **Backups stay until you delete them.** **Delete for good** cannot be undone.
+- **A resume kept outside your profile folder stays where it is.** The question names it.
+
+After you change profiles, the Jobs tab says when some open jobs were scored against another resume.
+
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, saving or undoing preferences, bullets, facts and gap answers, and the first-time setup.
+- **It runs only a fixed set of commands:** mark, remove and undo, restore, export, check, saving or undoing preferences, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
 - **It asks Claude only to sort your resume,** during setup and when you choose **Read my resume**.
 - **It opens only** resumes, their folders and job postings.
 
