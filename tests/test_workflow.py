@@ -266,7 +266,7 @@ class EndToEnd(WorkflowCase):
         self.assertTrue(page.is_file())
         self.assertIn("Qualityco", page.read_text(encoding="utf-8"))
         self.assertIn(f"dashboard: {page}", msg)
-        self.assertIn("after run 1", page.read_text(encoding="utf-8"))
+        self.assertIn("Last run ", page.read_text(encoding="utf-8"))
 
     def test_skip_actions(self):
         src = FakeEmail([raw("li:2", "QA Engineer", "Qualityco")])

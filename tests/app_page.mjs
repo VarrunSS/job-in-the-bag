@@ -24,7 +24,7 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     if (!els[id]) { const e = els[id] = element(id); e.classList.of = () => e.className; }
     return els[id];
   };
-  const tabs = ["jobs", "preferences", "bullets", "facts", "gaps"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
+  const tabs = ["jobs", "bullets", "gaps", "preferences"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
   $("frame").contentWindow = { postMessage: m => sent.push(m) };
   const listeners = [];
   const spawn = (cmd, args) => {
@@ -34,7 +34,7 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     const view = engineArgs.includes("--view") ? engineArgs.at(-1) : "jobs";
     const reply = replies[engineArgs.slice(0, 2).join(" ")]?.shift()
       ?? (engineArgs[0] === "dashboard"
-        ? { out: JSON.stringify({ version: 1, view, html: `<html lang="en">${view}`, out_dir: "D:\\out" }) } : { out: "done" });
+        ? { out: JSON.stringify({ version: 1, view, html: `<html lang="en">${view}`, out_dir: "D:\\out", gaps: 3 }) } : { out: "done" });
     const go = () => {
       on.out.forEach(f => f(reply.out ?? "")); on.err.forEach(f => f(reply.err ?? "")); on.close.forEach(f => f(reply.code ?? 0));
     };
@@ -216,7 +216,7 @@ const tests = {
   },
   async "only known commands with safe keys run"() {
     const app = await open(); app.calls.length = 0;
-    for (const args of [["forget", "li:1"], ["export", "--force"], ["export", "li:1", "x"], ["mark", "li:1", "nope"], ["export", "a b"], "export"]) {
+    for (const args of [["forget", "li:1"], ["export", "--force"], ["export", "li:1", "x"], ["mark", "li:1", "nope"], ["export", "a b"], ["unmark", "li:1"], ["mark-stale", "--days", "1"], ["gaps", "undo"], "export"]) {
       app.say({ type: "run", args }); await app.settle();
     }
     assert.deepEqual(app.calls, []);
@@ -319,7 +319,7 @@ const tests = {
   },
   async "an old question is dropped when things move on"() {
     let app = await open();
-    app.say({ type: "run", args: ["remove", "li:1"] }); assert.equal(app.asking(), true);
+    app.say({ type: "run", args: ["mark-stale", "--days", "14"] }); assert.equal(app.asking(), true);
     app.tab("preferences"); await app.settle(); assert.equal(app.asking(), false);
     app = await preferences();
     app.edited(); app.say({ type: "undo", what: "preferences" }); assert.equal(app.asking(), true);
@@ -327,12 +327,74 @@ const tests = {
     app.$("confirmyes").onclick(); await app.settle();
     assert.equal(app.calls.some(c => c[1] === "undo"), false);
   },
-  async "remove still asks, then runs"() {
-    const app = await open(); app.calls.length = 0;
-    app.say({ type: "run", args: ["remove", "li:1"], label: "Examplecorp" });
-    assert.match(app.$("confirmtext").textContent, /Remove Examplecorp/); assert.deepEqual(app.calls, []);
+  async "every change can be undone from its message"() {
+    for (const [args, text, back] of [[["remove", "li:1"], "Removed Examplecorp.", ["unremove", "li:1"]],
+      [["mark", "li:1", "no-reply"], "Marked Examplecorp as no reply.", ["unmark", "li:1"]]]) {
+      const app = await open(); app.calls.length = 0;
+      app.say({ type: "run", args, label: "Examplecorp" }); await app.settle();
+      assert.deepEqual(app.calls, [args, ["dashboard", "--app"]]);
+      assert.equal(app.$("msg").textContent, text); assert.equal(app.$("msgundo").hidden, false);
+      app.calls.length = 0; app.$("msgundo").onclick(); await app.settle();
+      assert.deepEqual(app.calls, [back, ["dashboard", "--app"]]);
+      assert.equal(app.$("msg").textContent, "Undone."); assert.equal(app.$("msgundo").hidden, true);
+    }
+  },
+  async "an undo that is refused says why, and a step with nothing to take back has no undo"() {
+    const app = await open({ replies: { "unmark li:1": [{ code: 1, err: "error: li:1 has changed since\n" }] } });
+    app.say({ type: "run", args: ["mark", "li:1", "applied"] }); await app.settle();
+    app.$("msgundo").onclick(); await app.settle();
+    assert.equal(app.$("msg").textContent, "Could not undo. Li:1 has changed since"); assert.equal(app.$("toast").className, "bad");
+    app.say({ type: "run", args: ["export", "li:1"] }); await app.settle();
+    assert.equal(app.$("msgundo").hidden, true);
+  },
+  async "an old undo does not outlive the page it was about"() {
+    const app = await open();
+    app.say({ type: "run", args: ["mark", "li:1", "applied"] }); await app.settle();
+    app.tab("bullets"); await app.settle();
+    assert.equal(app.$("msgundo").hidden, true); assert.equal(app.$("toast").hidden, true);
+  },
+  async "mark all as no reply asks, and its undo names the jobs"() {
+    const app = await open({ replies: { "mark-stale --days": [{ out: "marked 2 job(s)\nli:1 | A | Dev | applied\nli:2 | B | Dev | applied\n" }] } });
+    app.calls.length = 0;
+    app.say({ type: "run", args: ["mark-stale", "--days", "14"] }); await app.settle();
+    assert.equal(app.asking(), true); assert.deepEqual(app.calls, []);
     app.$("confirmyes").onclick(); await app.settle();
-    assert.deepEqual(app.calls[0], ["remove", "li:1"]);
+    assert.equal(app.$("msg").textContent, "Marked 2 applications as no reply.");
+    app.$("msgundo").onclick(); await app.settle();
+    assert.ok(app.calls.some(c => c.join(" ") === "unmark li:1 li:2"));
+  },
+  async "open to apply opens the folder and the posting, then remembers it"() {
+    const app = await open(); app.calls.length = 0;
+    app.say({ type: "apply", key: "li:1", url: "https://example.com/j/1?a=1&b=2", path: "2026-12/A/" }); await app.settle();
+    assert.deepEqual(app.opened, ["D:\\out\\2026-12\\A"]);
+    assert.deepEqual(app.calls, [["url.dll,FileProtocolHandler", "https://example.com/j/1?a=1&b=2"], ["opened", "li:1"], ["dashboard", "--app"]]);
+    assert.match(app.$("msg").textContent, /Choose Mark applied/);
+  },
+  async "open to apply refuses what is not a web address or a job"() {
+    const app = await open(); app.calls.length = 0;
+    app.say({ type: "apply", key: "li:1", url: "file:///c:/x", path: "" }); await app.settle();
+    app.say({ type: "apply", key: "--force", url: "https://example.com/", path: "" }); await app.settle();
+    assert.deepEqual(app.calls, []); assert.equal(app.$("toast").className, "bad");
+  },
+  async "resume is one tab that keeps the half that was open"() {
+    const app = await open();
+    app.tab("bullets"); await app.settle(); assert.equal(app.shown(), "bullets");
+    app.say({ type: "tab", view: "facts" }); await app.settle();
+    assert.equal(app.shown(), "facts"); assert.equal(app.current(), "bullets");
+    app.calls.length = 0; app.tab("bullets"); await app.settle(); assert.deepEqual(app.calls, []);   // already there
+    app.tab("jobs"); await app.settle(); app.tab("bullets"); await app.settle();
+    assert.equal(app.shown(), "facts");
+  },
+  async "the gaps tab shows how many are open"() {
+    const app = await open();
+    assert.equal(String(app.$("gapcount").textContent), "3"); assert.equal(app.$("gapcount").hidden, false);
+  },
+  async "another tab shows that it is loading, a refresh keeps the page"() {
+    const app = await open({ hold: true });
+    assert.equal(app.$("loading").hidden, false);
+    await app.finish(); app.$("frame").onload(); await new Promise(r => setTimeout(r, 200)); assert.equal(app.$("loading").hidden, true);
+    app.$("refresh").onclick(); await app.settle(); assert.equal(app.$("loading").hidden, true);
+    await app.finish(); app.tab("gaps"); await app.settle(); assert.equal(app.$("loading").hidden, false);
   },
   async "a save whose reload fails says it was saved and can be refreshed"() {
     const bad = { code: 1, err: "error: database is locked\n" };

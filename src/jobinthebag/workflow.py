@@ -571,7 +571,7 @@ def _gaps_report(conn: sqlite3.Connection, run: sqlite3.Row, c: dict[str, Any]) 
     d = gaps.due(conn, when)
     if d["due"]:
         out.append(f"Gap interview due: {d['topics']} topic(s) from {d['jobs']} job(s). "
-                   f"Run /jobinthebag:gaps or use Fill gaps on the dashboard.")
+                   f"Run /jobinthebag:gaps or open the Gaps tab in the dashboard app.")
     for note in c.get("_gap_after_yes", []):
         out.append(f"The critic still sees a gap in {note}; the answer you gave was not used there.")
     return [""] + out if out else []

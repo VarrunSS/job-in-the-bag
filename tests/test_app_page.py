@@ -16,7 +16,12 @@ class AppPageTest(unittest.TestCase):
 
     def test_tabs_match_the_engine(self):
         self.assertEqual(tuple(self.listed("VIEWS")), dashboard.APP_VIEWS)
-        self.assertEqual(tuple(re.findall(r'data-view="([a-z]+)"', PAGE)), dashboard.APP_VIEWS)
+        shown = dict(re.findall(r'data-view="([a-z]+)"[^>]*>(\w+)', PAGE))
+        self.assertEqual(shown, {"jobs": "Jobs", "bullets": "Resume", "gaps": "Gaps", "preferences": "Preferences"})
+
+    def test_the_follow_up_days_match_the_engine(self):
+        self.assertIn(f'["mark-stale", "--days", "{dashboard.FOLLOW_UP_DAYS}"]', PAGE)
+        self.assertIn(f"more than {dashboard.FOLLOW_UP_DAYS} days", PAGE)
 
     def test_what_can_be_saved(self):
         table = re.search(r"const SAVES = \{([^}]*)\};", PAGE).group(1)

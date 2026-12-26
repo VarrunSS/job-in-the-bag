@@ -281,7 +281,7 @@ display:flex;align-items:center;justify-content:center}
 .bar select,.bar input[type=search]{font:inherit;font-size:14px;padding:7px 12px;border:1px solid var(--line);
 border-radius:10px;background:var(--card);color:var(--text)}
 .bar select{border-radius:999px;font-weight:550;padding:6px 14px}
-.bar input[type=search]{margin-left:auto;width:230px;border-radius:999px}
+.bar input[type=search]{width:190px;border-radius:999px}
 .bar label{display:flex;align-items:center;gap:6px}
 button,.btn{font:inherit;font-size:13.5px;font-weight:550;color:var(--text);background:var(--card);
 border:1px solid var(--line);border-radius:10px;padding:6px 14px;cursor:pointer;text-decoration:none;
@@ -294,7 +294,8 @@ button.primary:hover{color:#fff;filter:brightness(1.1)}
 button[aria-pressed=true]{background:var(--accent);border-color:transparent;color:#fff}
 :root[data-theme=dark] button[aria-pressed=true]{color:#0e1020}
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]) button[aria-pressed=true]{color:#0e1020}}
-.chip{border-radius:999px;padding:5px 14px}
+.chip{border-radius:999px;padding:5px 12px}
+.find{display:flex;gap:8px;margin-left:auto}
 .chip .n{opacity:.75;font-weight:500}
 .chip[hidden],#bulk[hidden]{display:none}
 .prompt{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:22px 0 0;padding:14px 18px;background:var(--accent-bg);
@@ -304,7 +305,7 @@ border-radius:14px}
 .prompt .later{background:none;border-color:transparent;color:var(--accent)}
 .prompt .later:hover{border-color:var(--accent)}
 #bulk{margin:0 0 12px}
-#rows{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:14px}
+#rows{list-style:none;margin:0;padding:0;overflow:clip;background:var(--card);border:1px solid var(--line);border-radius:14px}
 #rows:not(:has(>.job:not([hidden]))){display:none}
 .job{display:grid;grid-template-columns:30px minmax(0,1fr) 184px 262px;gap:4px 16px;padding:16px 18px;align-items:start;
 border-top:1px solid var(--line);overflow-wrap:anywhere}
@@ -325,7 +326,7 @@ border-top:1px solid var(--line);overflow-wrap:anywhere}
 transform:rotate(45deg);pointer-events:none}
 .pick.ok::after{color:var(--ok)}.pick.warn::after{color:var(--warn)}.pick.accent::after{color:var(--accent)}.pick.bad::after{color:var(--bad)}
 .pick::after{color:var(--muted)}
-.markas{appearance:none;font:inherit;font-size:13px;line-height:inherit;border:1px solid transparent;padding-right:28px;max-width:100%;
+.tag.markas{appearance:none;font:inherit;font-size:13px;line-height:inherit;border:1px solid transparent;padding-right:28px;max-width:100%;
 cursor:pointer;field-sizing:content}
 .markas:hover{border-color:currentColor}
 .markas option{background:var(--card);color:var(--text)}
@@ -376,7 +377,8 @@ button:disabled{opacity:.45;cursor:default;border-color:var(--line);color:var(--
 main{padding:22px 14px 48px}
 h1{font-size:25px}
 .job{padding:14px 12px;column-gap:10px}
-.bar input[type=search]{margin:0;width:100%;flex:1 1 100%}
+.find{flex:1 1 100%}
+.find input[type=search]{flex:1;width:0}
 #pager{flex-wrap:wrap}
 }
 @media (prefers-reduced-motion:no-preference){
@@ -600,7 +602,7 @@ _FILTERS = (("all", "All"), ("ready", "Send"), ("review", "Review"), ("jd", "Pas
 _SORTS = (("next", "Next step first"), ("fit", "Fit, high to low"), ("new", "Newest first"),
           ("company", "Company A to Z"))
 _TAG = {"ready": "ok", "exported": "ok", "offer": "ok", "interview": "ok", "replied": "ok",
-        "needs_review": "warn", "needs_jd": "warn", "applied": "accent", "rejected": "bad"}
+        "needs_review": "warn", "needs_jd": "warn", "rejected": "bad"}
 
 
 def _in_filter(j: dict[str, Any], f: str) -> bool:
@@ -792,7 +794,7 @@ def render(data: dict[str, Any], app: bool = False, setup: str = "") -> str:
 {setup}
 {_gap_prompt(data["gaps"], app)}
 <section id="jobs" aria-label="Jobs">
-<div class="bar needs-js">{chips}<select id="sort" aria-label="Sort jobs">{sorts}</select><input type="search" id="q" placeholder="Search job, company or status" aria-label="Search job, company or status"></div>
+<div class="bar needs-js">{chips}<div class="find"><select id="sort" aria-label="Sort jobs">{sorts}</select><input type="search" id="q" placeholder="Search" aria-label="Search job, company or status"></div></div>
 {bulk}
 <ul id="rows">{rows}</ul>
 <p id="empty" class="muted" hidden>No jobs match.</p>
@@ -814,12 +816,31 @@ def build(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime)
     return render(collect(conn, home, profile, now))
 
 
-APP_VIEWS = ("jobs", "preferences", "bullets", "facts", "gaps")   # the tabs; the first-time setup is a view of its own
+APP_VIEWS = ("jobs", "bullets", "facts", "gaps", "preferences")   # bullets and facts share the Resume tab; the first-time setup is a view of its own
+
+
+def _resume_counts(home: Path) -> dict[str, int]:
+    """How many bullets and facts there are. A file that cannot be read has no count: its own page says why."""
+    from jobinthebag.resume import model
+    out = {}
+    with contextlib.suppress(JobInTheBagError, OSError):
+        out["bullets"] = len(model.load_bullets(bullets_path(home)))
+    with contextlib.suppress(JobInTheBagError, OSError):
+        out["facts"] = len(model.load_facts(facts_path(home)).skills)
+    return out
+
+
+def _open_gaps(home: Path) -> int:
+    conn = db.connect(db_path(home))
+    try:
+        return gaps.prompt(conn)["topics"]
+    finally:
+        conn.close()
 
 
 def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> dict[str, Any]:
     """What `jobinthebag dashboard --app` prints for the desktop app: one tab's page in app mode and where the
-    output folder is (Open PDF paths are relative to it). Without a profile every view is "setup"."""
+    output folder is (Open PDF paths are relative to it), with the number of open gaps for its tab. Without a profile every view is "setup"."""
     from jobinthebag import mydata, setupedit, setuppage  # they build on this module
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
@@ -837,10 +858,10 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
         page = prefspage.render(profileedit.current(home), mydata.current(home, now))
     elif view == "bullets":
         from jobinthebag import bulletedit, bulletspage
-        page = bulletspage.render(bulletedit.current(home))
+        page = bulletspage.render(bulletedit.current(home), _resume_counts(home))
     elif view == "facts":
         from jobinthebag import factsedit, factspage
-        page = factspage.render(factsedit.current(home))
+        page = factspage.render(factsedit.current(home), _resume_counts(home))
     elif view == "gaps":
         from jobinthebag import gapsedit, gapspage
         page = gapspage.render(gapsedit.current(home, now))
@@ -853,6 +874,8 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
             page = render(collect(conn, home, profile, now), app=True, setup=setuppage.checklist(done) + (note or ""))
         finally:
             conn.close()
+    if view != "setup":
+        more["gaps"] = _open_gaps(home)
     return {"version": 1, "view": view, "html": page, "out_dir": str(out_dir(home)), **more}
 
 

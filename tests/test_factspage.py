@@ -52,7 +52,9 @@ class FactsPageTest(unittest.TestCase):
 
     def test_payload(self):
         payload = dashboard.app_payload(self.home, NOW, view="facts")
-        self.assertEqual((payload["version"], payload["view"]), (1, "facts"))
+        self.assertEqual((payload["version"], payload["view"], payload["gaps"]), (1, "facts", 0))
+        self.assertRegex(payload["html"], r'aria-current=page data-view="facts">Facts <span class="n">\d+<')
+        self.assertRegex(payload["html"], r'id=other data-view="bullets">Bullets <span class="n">\d+<')
         self.assertIn('id="search"', payload["html"])
 
 

@@ -13,7 +13,11 @@ from jobinthebag.prefspage import _CSS as _FORM_CSS
 
 _CSS = """
 .top{display:flex;gap:8px;flex-wrap:wrap}
-.bar{margin:22px 0 14px}
+.sections{display:inline-flex;gap:2px;margin:18px 0 0;padding:3px;border-radius:12px;background:var(--mute-bg)}
+.sections button{border:0;background:none;color:var(--muted);padding:6px 16px;border-radius:9px}
+.sections button[aria-current]{background:var(--card);color:var(--text);cursor:default}
+.sections .n{font-weight:400;color:var(--muted)}
+.bar{margin:18px 0 14px}
 .bar input[type=search]{margin:0;flex:1 1 220px}
 .row{padding:14px 0;border-top:1px solid var(--line);display:flex;gap:16px;align-items:flex-start}
 .rows>.row:first-child{border-top:0;padding-top:0}
@@ -148,6 +152,8 @@ window.addEventListener('message',function(e){
   var refused=saving;saving=null;document.body.inert=false;
   if(e.data.ok===false)refused(String(e.data.error||'something went wrong.'));
 });
+var other=document.getElementById('other');   /* the other half of the Resume tab */
+if(other)other.onclick=function(){send({type:'tab',view:other.getAttribute('data-view')});};
 if(undo)undo.onclick=function(){send({type:'undo',what:WHAT,label:state.last_save});};
 
 /* The app keeps each tab's place: a few filters, and how far down the page and its lists were. */
@@ -175,8 +181,20 @@ function matches(terms,parts){var hay=parts.join(' ').toLowerCase();return terms
 """.replace("@ITEM@", str(MAX_ITEM_LENGTH))
 
 
-def page(what: str, title: str, about: str, state: dict[str, Any], buttons: str, bar: str, css: str, script: str) -> str:
-    """The whole page. `state` reaches it as JSON and is set as text, never as HTML."""
+def _sections(what: str, counts: dict[str, int]) -> str:
+    """Bullets and facts are the two halves of the Resume tab. The switch goes through the parent window, which asks
+    first when there are unsaved edits."""
+    out = []
+    for name in ("bullets", "facts"):
+        label = name.capitalize() + (f' <span class="n">{counts[name]}</span>' if name in counts else "")
+        out.append(f'<button type="button" {"aria-current=page" if name == what else "id=other"} data-view="{name}">{label}</button>')
+    return f'<nav class="sections" aria-label="Resume">{"".join(out)}</nav>'
+
+
+def page(what: str, title: str, about: str, state: dict[str, Any], buttons: str, bar: str, css: str, script: str,
+         counts: dict[str, int] | None = None) -> str:
+    """The whole page. `state` reaches it as JSON and is set as text, never as HTML. `counts` is how many bullets and
+    facts there are, for the switch between the two."""
     undo = '<button type="button" id="undo">Undo last save</button>' if state["can_undo"] else ""
     data = dashboard._json_block({k: v for k, v in state.items() if k != "can_undo"})
     return f"""<!DOCTYPE html>
@@ -194,6 +212,7 @@ def page(what: str, title: str, about: str, state: dict[str, Any], buttons: str,
 <header><div><h1>{esc(title)}</h1>
 <div class="muted small">{esc(about)}</div></div>
 <div class="top">{undo}{buttons}</div></header>
+{_sections(what, counts or {}) if what in ("bullets", "facts") else ""}
 {bar and f'<div class="bar">{bar}</div>'}
 <div id="list"></div>
 </main>

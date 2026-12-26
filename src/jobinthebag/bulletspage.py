@@ -177,12 +177,12 @@ add.onclick=function(){open(null);};
 """.replace("@TEXT@", str(MAX_TEXT))
 
 
-def render(state: dict[str, Any]) -> str:
+def render(state: dict[str, Any], counts: dict[str, int] | None = None) -> str:
     """The page for `bulletedit.current(home)`."""
     count = dashboard._plural(len(state["bullets"]), "approved bullet", "approved bullets")
     if len(state["groups"]) < len(state["bullets"]):
         count += f", for {dashboard._plural(len(state['groups']), 'achievement', 'achievements')}"
-    return editkit.page("bullets", "Bullets", f"{count}. Your resumes are built only from these.", state,
+    return editkit.page("bullets", "Resume", f"{count}. Your resumes are built only from these.", state,
                         '<button type="button" class="primary" id="add">+ Add bullet</button>',
                         '<input type="search" id="search" maxlength="100" placeholder="Search text, skills and tags" '
-                        'aria-label="Search bullets"><select id="role" aria-label="Role"></select>', _CSS, _SCRIPT)
+                        'aria-label="Search bullets"><select id="role" aria-label="Role"></select>', _CSS, _SCRIPT, counts)

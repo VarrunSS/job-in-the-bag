@@ -175,8 +175,8 @@ search.addEventListener('input',function(){asking=null;toTop();draw();note();rem
 """
 
 
-def render(state: dict[str, Any]) -> str:
+def render(state: dict[str, Any], counts: dict[str, int] | None = None) -> str:
     """The page for `factsedit.current(home)`."""
-    return editkit.page("facts", "Facts", "What is true about you. Every resume is checked against this.", state, "",
+    return editkit.page("facts", "Resume", "What is true about you. Every resume is checked against this.", state, "",
                         '<input type="search" id="search" maxlength="100" placeholder="Search skills, never-claim and numbers" '
-                        'aria-label="Search facts">', _CSS, _SCRIPT)
+                        'aria-label="Search facts">', _CSS, _SCRIPT, counts)

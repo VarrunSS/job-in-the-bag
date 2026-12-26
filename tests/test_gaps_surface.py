@@ -30,8 +30,8 @@ class GapsSurface(DashboardCase):
 
     def test_report_says_interview_due(self):
         conn = self.topics("RxJS")
-        self.assertIn("Gap interview due: 1 topic(s) from 1 job(s). Run /jobinthebag:gaps or use Fill gaps on the "
-                      "dashboard.", self.report(conn))
+        self.assertIn("Gap interview due: 1 topic(s) from 1 job(s). Run /jobinthebag:gaps or open the Gaps tab in "
+                      "the dashboard app.", self.report(conn))
 
     def test_report_silent_when_not_due(self):
         conn = self.topics("RxJS")
@@ -43,20 +43,17 @@ class GapsSurface(DashboardCase):
         text = self.report(conn, _gap_after_yes=["RxJS for Acme"])
         self.assertIn("The critic still sees a gap in RxJS for Acme", text)
 
-    def test_dashboard_fill_gaps_row(self):
+    def test_dashboard_gap_prompt(self):
         conn = self.topics("RxJS", "Go")
-        gaps.set_last_interview(conn, NOW - timedelta(days=2))
+        conn.commit()
         html = dashboard.render(self.collect())
-        self.assertIn("Fill gaps (2)", html)
+        self.assertIn("2 skills are missing from your resume", html)
         self.assertIn('data-cmd="/jobinthebag:gaps"', html)
-        self.assertNotIn("Interview due", html)
-        gaps.set_last_interview(conn, NOW - timedelta(days=8))
-        self.assertIn("Interview due", dashboard.render(self.collect()))
 
     def test_dashboard_no_row_without_topics(self):
         self.add("ready", company="Alpha")
         html = dashboard.render(self.collect())
-        self.assertNotIn("Fill gaps", html)
+        self.assertNotIn("missing from your resume", html)
 
 
 if __name__ == "__main__":

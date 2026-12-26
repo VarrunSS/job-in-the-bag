@@ -296,7 +296,7 @@ def first(what: str) -> str:
 function draw(){list.textContent='';list.appendChild(h('section',{class:'card step'},[h('h2',{text:'Add your resume first'}),
   h('p',{text:'This tab fills itself from your resume.'}),button('Add my resume',function(){send({type:'tab',view:'setup'});},'primary')]));}
 """
-    return editkit.page(what, what.capitalize(), "", state, "", "", _CSS, script)
+    return editkit.page(what, "Gaps" if what == "gaps" else "Resume", "", state, "", "", _CSS, script)
 
 
 _CHECKS = (("preferences", "Your preferences", "Where you will work, your lowest salary and the titles you want."),

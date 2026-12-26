@@ -14,7 +14,7 @@
   Only the first-time setup asks Claude for anything: to sort the resume the person gives it.
 -->
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0e1020);--card:light-dark(#fff,#181a2f);--ink:light-dark(#14162b,#eceefb);--mute:light-dark(#585d76,#a3a7c2);--line:light-dark(#e3e5f0,#2a2d4a);--acc:light-dark(#4f46e5,#9b95ff);--bad:light-dark(#b42318,#f87171);--ok:light-dark(#157f3c,#4ade80)}
+:root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0e1020);--card:light-dark(#fff,#181a2f);--ink:light-dark(#14162b,#eceefb);--mute:light-dark(#585d76,#a3a7c2);--line:light-dark(#e3e5f0,#2a2d4a);--acc:light-dark(#4f46e5,#9b95ff);--bad:light-dark(#b42318,#f87171);--ok:light-dark(#116932,#4ade80);--btn:light-dark(#4f46e5,#5b52ee)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -24,11 +24,19 @@ body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-app
 #bar strong{font-size:15px}
 #tabs{display:flex;gap:4px;margin:0 auto 0 10px}
 #tabs button{border-color:transparent;background:none;border-radius:999px;color:var(--mute)}
-#tabs button[aria-current=page]{background:var(--acc);color:light-dark(#fff,#0e1020)}
-#msg{flex:1 1 100%;user-select:text;font-size:13.5px;color:var(--mute);min-height:1.4em}
-#msg.bad{color:var(--bad)}#msg.ok{color:var(--ok)}
+#tabs button[aria-current=page]{background:light-dark(#eef0ff,#26285a);color:var(--acc)}
+#gapcount{display:inline-block;min-width:20px;margin-left:4px;padding:0 6px;border-radius:999px;background:var(--btn);color:#fff;font-size:12px;line-height:20px;text-align:center}
+#toasts{position:fixed;left:0;right:0;bottom:20px;z-index:9;display:flex;justify-content:center;padding:0 14px;pointer-events:none}
+#toast{pointer-events:auto;display:flex;align-items:center;gap:4px 12px;max-width:640px;padding:6px 6px 6px 16px;border-radius:12px;background:light-dark(#14162b,#eceefb);color:light-dark(#fff,#14162b);box-shadow:0 8px 28px rgba(0,0,0,.28)}
+#toast.bad{background:light-dark(#8f1c13,#ffd9d5);color:light-dark(#fff,#5c0f09)}
+#msg{user-select:text;font-size:14px;overflow-wrap:anywhere;padding:5px 0}
+#toast button{flex:none;border:0;background:none;color:inherit;min-height:32px}
+#toast button:hover{background:light-dark(#ffffff26,#00000014)}
+#toast button:focus-visible{outline-color:currentColor}
+#msgundo{text-decoration:underline;text-underline-offset:3px}
+#msgclose{padding:0 10px;font-size:18px;line-height:1}
 button{font:inherit;font-size:13.5px;font-weight:550;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
-button.primary{background:var(--acc);border-color:transparent;color:light-dark(#fff,#0e1020)}
+button.primary{background:var(--btn);border-color:transparent;color:#fff}
 button.danger{background:var(--bad);border-color:transparent;color:light-dark(#fff,#0e1020)}
 button:disabled{opacity:.5;cursor:default}
 button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -38,7 +46,21 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-of
 label{display:block;font-weight:600;margin:10px 0 4px}
 input{width:100%;max-width:720px;font:16px/1.4 ui-monospace,Consolas,monospace;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
-#frame{flex:1;width:100%;border:0;background:var(--bg)}
+#stage{flex:1;position:relative}
+#frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+#loading{position:absolute;inset:0;overflow:hidden;background:var(--bg)}
+#loading div{max-width:1120px;margin:0 auto;padding:36px 20px;display:grid;gap:14px}
+#loading i{height:64px;border-radius:14px;background:var(--line)}
+#loading i:first-child{width:min(340px,70%);height:32px;margin-bottom:14px}
+@media (max-width:600px){#bar{padding:10px 14px}#bar strong{margin-right:auto}#tabs{order:1;flex:1 1 100%;margin:0;overflow-x:auto}#tabs button{padding:0 12px}}
+@media (prefers-reduced-motion:no-preference){
+button{transition:background-color .12s,border-color .12s}
+#toast{animation:rise .16s ease-out both}
+#toast.busy{animation-delay:.4s}   /* most steps are over before there is anything to say */
+#loading i{animation:wait 1.2s ease-in-out infinite alternate}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@keyframes wait{to{opacity:.45}}
+}
 #gate,#welcome{padding:40px 20px;max-width:640px}
 #gate h1,#welcome h1{font-size:32px;line-height:1.1;margin:0 0 10px}
 #gate p,#welcome p{color:var(--mute)}
@@ -59,10 +81,9 @@ pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px
 </div>
 <div id="bar" hidden>
   <strong>JobInTheBag</strong>
-  <nav id="tabs" aria-label="Sections"><button type="button" data-view="jobs" aria-current="page">Jobs</button><button type="button" data-view="preferences">Preferences</button><button type="button" data-view="bullets">Bullets</button><button type="button" data-view="facts">Facts</button><button type="button" data-view="gaps">Gaps</button></nav>
+  <nav id="tabs" aria-label="Sections"><button type="button" data-view="jobs" aria-current="page">Jobs</button><button type="button" data-view="bullets">Resume</button><button type="button" data-view="gaps">Gaps<span id="gapcount" hidden></span></button><button type="button" data-view="preferences">Preferences</button></nav>
   <button type="button" id="refresh">Refresh</button>
   <button type="button" id="setbtn">Settings</button>
-  <div id="msg" role="status" aria-live="polite"></div>
 </div>
 <form class="panel" id="settings" hidden>
   <p id="setnote">Tell the app how to run JobInTheBag on this computer. It remembers this.</p>
@@ -80,14 +101,20 @@ pre{margin:0 0 10px;max-height:40vh;overflow:auto;white-space:pre-wrap;font:13px
   <pre id="outtext"></pre>
   <button type="button" id="outclose">Close</button>
 </div>
-<iframe id="frame" title="JobInTheBag dashboard" sandbox="allow-scripts" hidden></iframe>
+<div id="stage">
+  <iframe id="frame" title="JobInTheBag dashboard" sandbox="allow-scripts" hidden></iframe>
+  <div id="loading" aria-hidden="true" hidden><div><i></i><i></i><i></i><i></i><i></i></div></div>
+</div>
+<div id="toasts" role="status" aria-live="polite"><div id="toast" hidden><span id="msg"></span><button type="button" id="msgundo" hidden>Undo</button><button type="button" id="msgclose" aria-label="Close this message">&times;</button></div></div>
 <script type="module">
 {
 const $ = id => document.getElementById(id);
 const KEY = /^[A-Za-z0-9][A-Za-z0-9:._@+=-]*$/;   // as the engine: never a leading dash
 const STATUSES = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"];
 const ONE_ARG = ["remove", "unremove", "restore", "export", "check"];
-const VIEWS = ["jobs", "preferences", "bullets", "facts", "gaps"];
+const WHOLE = [["mark-stale", "--days", "14"], ["gaps", "later"]].map(a => a.join(" "));   // run only as they are
+const VIEWS = ["jobs", "bullets", "facts", "gaps", "preferences"];
+const RESUME = ["bullets", "facts"];   // one tab with two halves
 const SAVES = { preferences: "profile", bullets: "bullets", facts: "facts", gaps: "gaps", setup: "setup" };   // what a tab may save or undo, and the command for it
 const BACKUP = /^\d{8}-\d{6}(-\d{1,3})?$/;
 const HASH = /^[A-Za-z0-9=&%._+-]{0,300}$/;
@@ -95,14 +122,26 @@ const STORE = "jobinthebag-app";
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";   // fetched only when a PDF is chosen; the PDF itself is never sent there
 const MAX_PICTURES = 5;
 
-let desktop = null, plat = "", outDir = "", busy = false, pending = null, view = "jobs", shown = "", dirty = false;
+let desktop = null, plat = "", outDir = "", busy = false, pending = null, view = "jobs", shown = "", dirty = false, half = "bullets";
 let hasProfile = true, prompt = "", pictures = [], asking = null, looked = false;   // first-time setup
 const places = {};   // tab -> { y, hash }: where the user was in it. Only the Jobs filters are kept after closing
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(STORE) || "{}") || {}; } catch {}
 const keep = () => { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch {} };
 
-function say(text, kind) { $("msg").textContent = text; $("msg").className = kind || ""; }
+// A short message over the page. An error, and what has to be read, stays until it is closed; `undo` is a command that takes the step back.
+let fading = 0, takeBack = null;
+function say(text, kind, undo) {
+  $("msg").textContent = text; $("toast").className = kind || ""; $("toast").hidden = !text;
+  takeBack = undo || null; $("msgundo").hidden = !undo; $("msgclose").hidden = kind === "busy";
+  fade();
+}
+function fade() {
+  clearTimeout(fading);
+  if (!["busy", "bad", "stay"].includes($("toast").className)) fading = setTimeout(() => say(""), takeBack ? 12000 : 6000);
+}
+for (const k of ["pointerenter", "focusin"]) $("toast").addEventListener(k, () => clearTimeout(fading));   // time to read it, or to reach Undo
+for (const k of ["pointerleave", "focusout"]) $("toast").addEventListener(k, fade);
 function setTheme(t) {
   if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
   else document.documentElement.removeAttribute("data-theme");
@@ -166,7 +205,8 @@ async function step(act) {
 async function load(note, done) {
   closeAsk();
   if (!saved.py || !saved.dir) { showWelcome(); return false; }
-  say(note || "Loading your dashboard...");
+  say(note || "Loading...", "busy");
+  if (shown !== view) $("loading").hidden = false;   // not the page of the tab before
   const r = await engine(["dashboard", "--app", ...(view === "jobs" ? [] : ["--view", view])]);
   let payload = null;
   try { payload = JSON.parse(r.out); } catch {}
@@ -175,12 +215,14 @@ async function load(note, done) {
   if (r.code !== 0 || !payload || payload.version !== 1 || (payload.view || "jobs") !== view || typeof payload.html !== "string") {
     if (!looked && r.code !== 0 && !done && !(await desktop.fs.exists(script()).catch(() => true)) && await findEngine()) return load(note);   // a plugin update moved it
     const what = done ? done + ", but the page could not reload. " : "Could not load this page. ";
-    say(what + reason(r).replace(/\.?$/, ".") + " Choose Refresh to try again, check Settings, or see the details below.", "bad");
-    showDetails(r);
+    say(what + reason(r).replace(/\.?$/, ".") + " Choose Refresh to try again, check Settings, or see the details above.", "bad");
+    showDetails(r); $("loading").hidden = true;
     if (done || shown !== view) { $("frame").hidden = true; shown = ""; dirty = false; }   // out of date, or another tab's
     return false;
   }
   outDir = String(payload.out_dir || "");
+  const open = Number.isInteger(payload.gaps) ? payload.gaps : 0;
+  $("gapcount").textContent = open || ""; $("gapcount").hidden = !open;
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
   const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.hash) || "";
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
@@ -194,7 +236,7 @@ async function load(note, done) {
 
 function showTab() {
   for (const b of document.querySelectorAll("#tabs button")) {
-    if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    if (b.dataset.view === (view === "facts" ? "bullets" : view)) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     b.disabled = !hasProfile;   // nothing to show in a tab yet
   }
 }
@@ -203,6 +245,7 @@ function showTab() {
 function ask(text, yes, no, act, focusYes) {
   pending = act;
   $("confirmtext").textContent = text; $("confirmyes").textContent = yes; $("confirmno").textContent = no;
+  $("confirmyes").className = focusYes ? "primary" : "danger";
   $("confirm").hidden = false; $(focusYes ? "confirmyes" : "confirmno").focus();
 }
 function closeAsk() { pending = null; $("confirm").hidden = true; }   // an old question must not act on a newer page
@@ -216,13 +259,14 @@ function openTab(name) {
   if (!(VIEWS.includes(name) || name === "setup") || name === shown) return;
   if (busy) { say("Wait for the current step to finish."); return; }
   $("output").hidden = true;
+  if (RESUME.includes(name)) half = name;
   view = name; showTab(); reload();
 }
 
 // Save or undo what a tab edits. A refusal goes back to the framed page, which still holds what was typed.
 const saveIt = (args, isSave, input) => step(async () => {
   closeAsk();
-  say(isSave ? "Saving..." : "Undoing...");
+  say(isSave ? "Saving..." : "Undoing...", "busy");
   const r = await engine(args, input);
   if (r.code !== 0) {
     if (isSave) { answer(reason(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
@@ -230,7 +274,7 @@ const saveIt = (args, isSave, input) => step(async () => {
   }
   const line = (lines(r.out)[0] || "Done").replace(/^./, c => c.toUpperCase());
   const warning = lines(r.out).find(s => s.startsWith("warning:"));
-  if (await load(line, line)) say(line + (warning ? ` (${warning})` : ""), warning ? "" : "ok");
+  if (await load(line, line)) say(line + (warning ? ` (${warning})` : ""), warning ? "stay" : "ok");
 });
 function answer(error) { $("frame").contentWindow?.postMessage({ jitb: 1, type: "saved", ok: false, error }, "*"); }
 const canSave = what => what === view && Object.hasOwn(SAVES, view);
@@ -267,7 +311,7 @@ const madeAt = id => {
 };
 const lost = () => dirty ? " You also have unsaved changes, and they will be lost." : "";
 const changeData = (args, doing, failed) => step(async () => {
-  closeAsk(); say(doing);
+  closeAsk(); say(doing, "busy");
   const r = await engine(["data", ...args]);
   if (r.code !== 0) { tell({ type: "data", error: reason(r) }); say(failed + reason(r), "bad"); return; }
   if (args[0] !== "delete") { for (const k of Object.keys(places)) delete places[k]; delete saved.hash; }   // another profile's filters and places
@@ -279,7 +323,7 @@ const changeData = (args, doing, failed) => step(async () => {
 // ---- first-time setup
 
 function showWelcome() {
-  say(""); $("frame").hidden = true; $("bar").hidden = true; $("welcome").hidden = false; $("begin").focus();
+  say(""); $("frame").hidden = $("loading").hidden = true; $("bar").hidden = true; $("welcome").hidden = false; $("begin").focus();
 }
 const script = () => { const sep = plat === "win32" ? "\\" : "/"; return saved.dir.replace(/[\\/]+$/, "") + sep + "scripts" + sep + "jobinthebag.py"; };
 
@@ -431,44 +475,76 @@ function showSettings() {
   $("dir").focus();
 }
 
+// What the page may ask for: what to say before, after and when it fails, and the command that takes it back.
+const ACTS = {
+  mark: { verb: "mark", doing: "Marking", done: (who, a) => `Marked ${who} as ${a[2].replace("-", " ")}.`, undo: a => ["unmark", a[1]] },
+  "mark-stale": { verb: "mark", doing: "Marking", who: "these applications", undo: (a, out) => stale(out).length ? ["unmark", ...stale(out)] : null,
+    done: (who, a, out) => { const n = stale(out).length; return n ? `Marked ${n} ${n === 1 ? "application" : "applications"} as no reply.` : "No application has waited that long."; } },
+  remove: { verb: "remove", doing: "Removing", done: who => `Removed ${who}.`, undo: a => ["unremove", a[1]] },
+  unremove: { verb: "bring back", doing: "Bringing back", done: who => `Brought back ${who}.` },
+  restore: { verb: "restore", doing: "Restoring", done: who => `Restored ${who}.` },
+  export: { verb: "export", doing: "Exporting", done: who => `Exported the resume for ${who}.` },
+  check: { verb: "check", doing: "Checking", done: who => `Checked ${who}.` },
+  gaps: { verb: "hide", doing: "Hiding", who: "this", done: () => "Hidden until a new gap turns up. The Gaps tab still has them." },
+};
+const stale = out => lines(out).filter(s => s.includes(" | ")).map(s => s.split(" | ")[0]).filter(k => KEY.test(k));   // the jobs mark-stale lists
 const runCommand = (args, label) => step(() => runIt(args, label));
 
 async function runIt(args, label) {
-  const verb = { mark: "Marking", remove: "Removing", unremove: "Bringing back", restore: "Restoring", export: "Exporting", check: "Checking" }[args[0]];
-  say(`${verb} ${label || args[1]}...`);
+  const act = ACTS[args[0]], who = act.who || label || args[1];
+  say(`${act.doing} ${who}...`, "busy");
   const r = await engine(args);
-  const line = lastLine(r.out) || lastLine(r.err) || "exit code " + r.code;
-  const warning = lines(r.out).find(s => s.startsWith("warning:"));
   $("output").hidden = true;
   if (r.code !== 0) {
-    const what = { mark: "mark", remove: "remove", unremove: "bring back", restore: "restore", export: "export", check: "check" }[args[0]];
-    say(`Could not ${what} ${label || args[1]}. ${reason(r)}`, "bad");
+    say(`Could not ${act.verb} ${who}. ${reason(r)}`, "bad");
     if (!lines(r.err).concat(lines(r.out)).every(s => s.startsWith("error:"))) showDetails(r);   // more than the one line
     return;
   }
+  const line = act.done(who, args, r.out), warning = lines(r.out).find(s => s.startsWith("warning:"));
   if (args[0] === "check") showDetails(r);
-  if (!(await load(line, line))) return;
-  if (warning) say(`${line} (${warning})`); else say(line, "ok");
+  if (await load(line, line.slice(0, -1))) say(line + (warning ? ` (${warning})` : ""), warning ? "stay" : "ok", act.undo?.(args, r.out));
 }
+const undoRun = args => step(async () => {
+  closeAsk(); say("Undoing...", "busy");
+  const r = await engine(args);
+  if (r.code !== 0) { say("Could not undo. " + reason(r), "bad"); return; }
+  if (await load("Undoing...", "Undone")) say("Undone.", "ok");
+});
+
+// Open the posting and the folder with the resume, and remember it, so the job's next step is Mark applied.
+const applyTo = m => step(async () => {
+  if (typeof m.key !== "string" || !KEY.test(m.key)) { say("The app does not open that.", "bad"); return; }
+  const folder = m.path ? await openPath(m.path) : "";   // first, so that the posting ends up in front
+  const why = openUrl(m.url);
+  if (why) { say(why, "bad"); return; }
+  const r = await engine(["opened", m.key]);
+  if (r.code !== 0) { say("The posting is open, but the app could not note it. " + reason(r), "bad"); return; }
+  if (!(await load("Opening the posting...", "The posting is open"))) return;
+  if (folder) say("The posting is open, but not the resume folder. " + folder, "bad");
+  else say(m.path ? "Opened the posting and your resume folder. Choose Mark applied when you have sent it." : "Opened the posting. Choose Mark applied when you have sent it.", "ok");
+});
 
 function validRun(a) {
-  if (!Array.isArray(a) || !a.every(x => typeof x === "string") || !KEY.test(a[1] || "")) return false;
+  if (!Array.isArray(a) || !a.every(x => typeof x === "string")) return false;
+  if (WHOLE.includes(a.join(" "))) return true;
+  if (!KEY.test(a[1] || "")) return false;
   if (a[0] === "mark") return a.length === 3 && STATUSES.includes(a[2]);
   return a.length === 2 && ONE_ARG.includes(a[0]);
 }
 
+// Both give back what went wrong, or "".
 async function openPath(rel) {
   if (!outDir || typeof rel !== "string" || !rel || /^[\\/]|^[A-Za-z]:|[\0<>"|?*]/.test(rel) || rel.split(/[\\/]/).includes("..")
       || !(/\.pdf$/i.test(rel) || /\/$/.test(rel))) {
-    say("The app opens only resumes (PDF) and folders in your JobInTheBag output folder.", "bad"); return;
+    return "The app opens only resumes (PDF) and folders in your JobInTheBag output folder.";
   }
   const sep = plat === "win32" ? "\\" : "/";
   const full = outDir.replace(/[\\/]+$/, "") + sep + rel.replace(/[\\/]+$/, "").split("/").join(sep);
   try {
-    if (!(await desktop.fs.exists(full))) { say("Not found: " + full, "bad"); return; }
+    if (!(await desktop.fs.exists(full))) return "Not found: " + full;
     await desktop.shell.openPath(full);
-    say("");
-  } catch (e) { say("Could not open it: " + e.message, "bad"); }
+    return "";
+  } catch (e) { return "Could not open it: " + e.message; }
 }
 
 function openUrl(raw) {
@@ -476,11 +552,12 @@ function openUrl(raw) {
   // such as & ^ | in a query string reach the browser as they are and are never read as commands.
   let url = "";
   try { const u = new URL(raw); if (u.protocol === "https:" || u.protocol === "http:") url = u.href; } catch {}
-  if (!url || typeof raw !== "string" || !/^https?:\/\/[^\s"'<>`]+$/i.test(raw) || url.length > 2000) { say("That link is not a web address.", "bad"); return; }
+  if (!url || typeof raw !== "string" || !/^https?:\/\/[^\s"'<>`]+$/i.test(raw) || url.length > 2000) return "That link is not a web address.";
   const [cmd, args] = plat === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
     : plat === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
   const p = desktop.childProcess.spawn(cmd, args);
   p.on("error", e => say("Could not open the link: " + e.message, "bad"));
+  return "";
 }
 
 window.addEventListener("message", e => {
@@ -504,7 +581,7 @@ window.addEventListener("message", e => {
     const text = typeof m.text === "string" ? m.text.slice(0, 1000) : "";
     if (!text) return;
     const where = text.startsWith("/") ? "Paste it in Claude." : "Paste it in a terminal.";
-    say(`Copy this and run it: ${text}`);   // shown first: the clipboard can wait on the system or refuse
+    say(`Copy this and run it: ${text}`, "stay");   // shown first: the clipboard can wait on the system or refuse
     navigator.clipboard?.writeText(text).then(() => say(`Copied: ${text}. ${where}`), () => {});
     return;
   }
@@ -520,15 +597,15 @@ window.addEventListener("message", e => {
   if (m.type === "data") { dataMessage(m); return; }
   if (m.type === "tab") { if (VIEWS.includes(m.view) || m.view === "setup") leaving(() => openTab(m.view)); return; }
   if (["read", "ask", "stop"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
-  if (m.type === "open") { openPath(m.path); return; }
-  if (m.type === "url") { openUrl(m.url); return; }
-  if (m.type !== "run") return;
+  if (m.type === "open") { openPath(m.path).then(why => { if (why) say(why, "bad"); }); return; }
+  if (m.type === "url") { const why = openUrl(m.url); if (why) say(why, "bad"); return; }
+  if (!["run", "apply"].includes(m.type) || view !== "jobs") return;
   if (busy) { say("Wait for the current step to finish."); return; }
+  if (m.type === "apply") { applyTo(m); return; }
   if (!validRun(m.args)) { say("The app does not run that.", "bad"); return; }
   const label = typeof m.label === "string" ? m.label.slice(0, 120) : "";
-  if (m.args[0] === "remove") {
-    ask(`Remove ${label || m.args[1]}? It stays in your data, and Undo brings it back.`, "Remove", "Cancel",
-      () => runCommand(m.args, ""), true);
+  if (m.args[0] === "mark-stale") {
+    ask("Mark every application that has waited more than 14 days as no reply?", "Mark as no reply", "Cancel", () => runCommand(m.args, ""), true);
     return;
   }
   runCommand(m.args, label);
@@ -539,10 +616,14 @@ $("confirmyes").onclick = () => {
   if (act) act();
 };
 $("confirmno").onclick = closeAsk;
+$("msgclose").onclick = () => say("");
+$("msgundo").onclick = () => { const args = takeBack; if (args && !busy) undoRun(args); };
+$("frame").onload = () => { setTimeout(() => { if (shown === view) $("loading").hidden = true; }, 150); };   // the page needs a moment to appear
 $("outclose").onclick = () => { $("output").hidden = true; };
 $("refresh").onclick = () => leaving(reload);
 $("tabs").onclick = e => {
-  const name = e.target.closest("button")?.dataset.view;
+  let name = e.target.closest("button")?.dataset.view;
+  if (name === "bullets") name = RESUME.includes(shown) ? shown : half;
   if (name && name !== shown) leaving(() => openTab(name));
 };
 $("setbtn").onclick = () => leaving(showSettings);
@@ -551,7 +632,7 @@ $("begin").onclick = () => begin(false);
 $("have").onclick = () => begin(true);
 $("find").onclick = async () => {
   if (busy) return;
-  say("Looking...");
+  say("Looking...", "busy");
   const was = { py: saved.py, dir: saved.dir };
   saved.py = "";
   let ok = false;
@@ -601,19 +682,20 @@ async function start() {
   }
   desktop.app.dock.setIcon(drawIcon()).catch(() => {});
   plat = await desktop.os.platform();
-  $("gate").hidden = true; $("bar").hidden = false;
-  if (!saved.py || !saved.dir) { showWelcome(); return; }
+  const begun = () => { $("gate").hidden = true; $("bar").hidden = false; };
+  if (!saved.py || !saved.dir) { begun(); showWelcome(); return; }
   const perm = await desktop.permissions.state("full-access").catch(() => "unavailable");
   if (perm !== "granted") {
-    say(perm === "denied" ? "Full access is off, so the app cannot read your data." : "Click Load to allow the app to run JobInTheBag on this computer.");
+    $("gatemsg").textContent = perm === "denied" ? "Full access is off, so the app cannot read your data." : "The app needs your permission to run JobInTheBag on this computer.";
     const b = document.createElement("button");
-    b.className = "primary"; b.textContent = perm === "denied" ? "Permissions" : "Load";
+    b.className = "primary"; b.textContent = perm === "denied" ? "Change permissions" : "Load my dashboard";
     b.onclick = async () => {
-      if (await allowed()) { b.remove(); reload(); } else say("Full access was not allowed.", "bad");
+      if (await allowed()) { begun(); reload(); } else say("Full access was not allowed.", "bad");
     };
-    $("refresh").before(b);
+    $("gate").append(b);
     return;
   }
+  begun();
   reload();
 }
 start();
