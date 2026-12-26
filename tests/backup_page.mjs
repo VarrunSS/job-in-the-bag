@@ -8,6 +8,6 @@ await runTests({
     assert.match(text, /You have a backup.*Profile only: .*Your preferences/);
     p.list.all().find(n => n.tag === "button" && n.textContent === "Restore it").onclick();
     const m = p.sent.at(-1);
-    assert.deepEqual([m.type, m.act, /^\d{8}-\d{6}$/.test(m.id), /2026/.test(m.label)], ["data", "restore", true, true]);
+    assert.deepEqual([m.type, m.act, /^\d{8}-\d{6}$/.test(m.id)], ["data", "restore", true]);
   },
 });

@@ -108,8 +108,8 @@ const tests = {
   },
   async "restore and delete are asked in the app, and Keep it does nothing"() {
     const app = await preferences();
-    app.edited(); app.say({ type: "data", act: "delete", id: "20261226-205000", label: "26 Dec 2026, 20:50" });
-    assert.match(app.$("confirmtext").textContent, /26 Dec 2026, 20:50 for good\? This cannot be undone\. You also have unsaved/);
+    app.edited(); app.say({ type: "data", act: "delete", id: "20261226-205000", label: "an empty test backup" });
+    assert.match(app.$("confirmtext").textContent, /from 2\d Dec 2026, \d\d:50 for good\? This cannot be undone\. You also have unsaved/);
     assert.deepEqual(app.calls, []); app.$("confirmno").onclick(); await app.settle(); assert.deepEqual(app.calls, []);
     app.say({ type: "data", act: "delete", id: "20261226-205000" }); app.$("confirmyes").onclick(); await app.settle();
     assert.deepEqual(app.calls[0], ["data", "delete", "20261226-205000", "--yes"]);

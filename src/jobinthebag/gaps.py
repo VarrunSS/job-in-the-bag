@@ -416,12 +416,16 @@ def clear_answers(conn: sqlite3.Connection) -> None:
 
 
 def put_answers(conn: sqlite3.Connection, saved: dict[str, Any]) -> None:
-    """Take the answers of a backup. A topic that was merged into another since stays merged."""
+    """Take the answers of a backup. A topic that was merged into another since hands its answer to that one."""
     clear_answers(conn)
     for t in saved["topics"]:
+        now = _follow(conn, t["key"])
+        if now is not None and now["key"] != t["key"]:
+            conn.execute("UPDATE gap_topics SET status = ?, answered_at = ?, note = ? WHERE key = ? AND status = 'open'",
+                         (t["status"], t["answered_at"], t["note"], now["key"]))
+            continue
         conn.execute("INSERT INTO gap_topics (key, name, status, answered_at, note) VALUES (:key, :name, :status, :answered_at, :note) "
-                     "ON CONFLICT(key) DO UPDATE SET status = excluded.status, answered_at = excluded.answered_at, note = excluded.note "
-                     f"WHERE gap_topics.status != '{MERGED}'", t)
+                     "ON CONFLICT(key) DO UPDATE SET status = excluded.status, answered_at = excluded.answered_at, note = excluded.note", t)
     for name, value in saved["meta"].items():
         if name in _ANSWER_META:
             _set_meta(conn, name, value)

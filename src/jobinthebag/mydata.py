@@ -11,8 +11,9 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,7 @@ from jobinthebag.config import (
     track_json_path,
     track_path,
 )
-from jobinthebag.errors import JobInTheBagError
+from jobinthebag.errors import DBError, JobInTheBagError
 from jobinthebag.resume import docx_template, model
 
 KINDS = {"profile": "Profile only", "all": "Everything"}
@@ -57,6 +58,24 @@ def _files(path: Path) -> list[Path]:
     return [Path(d, f) for d, _, names in os.walk(path) for f in names]
 
 
+def _there(path: Path) -> bool:
+    """Is there a file here? An empty folder does not count."""
+    return path.is_symlink() or path.is_file() or any(names for _, _, names in os.walk(path))
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _within(home: Path, name: str, item: str) -> bool:
+    """Is `name` the item, or in it? The disk decides, as letter case counts on some systems and not on others."""
+    path = home / name
+    return any(_same(p, home / item) for p in (path, *path.parents) if p != home and p.is_relative_to(home))
+
+
 def _tracks(home: Path) -> tuple[list[str], list[str]]:
     """The resume files of each track: those in the profile folder, relative to it, and those kept elsewhere."""
     try:
@@ -72,7 +91,7 @@ def _tracks(home: Path) -> tuple[list[str], list[str]]:
             p = Path(os.path.abspath(p))
             if not p.is_file():
                 continue
-            if p.is_relative_to(root):
+            if p.is_relative_to(root) and not _within(root, p.relative_to(root).as_posix(), "cleared"):
                 inside[p.relative_to(root).as_posix()] = None
             else:
                 outside[str(p)] = None
@@ -83,7 +102,7 @@ def _items(home: Path, kind: str) -> list[str]:
     """What a clear moves, relative to the profile folder. profile.toml is first, so a half-done clear shows as no profile."""
     out: list[str] = []
     for name in (*_PROFILE, *(_JOBS if kind == "all" else ()), *_tracks(home)[0]):
-        if not any(name == o or name.startswith(o + "/") for o in (*out, "cleared")) and _files(home / name):
+        if _there(home / name) and not any(_within(home, name, o) for o in out):
             out.append(name)
     return out
 
@@ -104,10 +123,18 @@ def _holds(home: Path, kind: str) -> list[str]:
         if path.is_file():
             try:
                 out.append(_many(len(read(path)), one))
-            except JobInTheBagError:
+            except (JobInTheBagError, OSError, ValueError):
                 out.append(path.name)
     if not db_path(home).is_file():
         return out
+    try:
+        return out + _held_in_db(home, kind)
+    except (sqlite3.Error, DBError):
+        return [*out, "Jobs"] if kind == "all" else out
+
+
+def _held_in_db(home: Path, kind: str) -> list[str]:
+    out = []
     conn = db.connect(db_path(home))
     try:
         answers = sum(t["status"] in ("yes", "no") for t in gaps.answers(conn)["topics"])
@@ -125,6 +152,11 @@ def _holds(home: Path, kind: str) -> list[str]:
         if _files(home / "cache") or _files(home / "inbox"):
             out.append("Saved job descriptions and alert emails")
     return out
+
+
+def _about_at(folder: Path) -> str:
+    about = _about(folder)
+    return str(about["at"]) if about else ""
 
 
 def _when(at: str) -> str:
@@ -152,7 +184,7 @@ def _about(folder: Path) -> dict[str, Any] | None:
 def backups(home: Path) -> list[dict[str, Any]]:
     """Every backup, newest first."""
     vault = _vault(Path(home))
-    found = [a for f in (vault.iterdir() if vault.is_dir() else ()) if f.is_dir() and (a := _about(f))]
+    found = [a for f in (vault.iterdir() if vault.is_dir() else ()) if f.is_dir() and (a := _about(f)) and _there(f / "data")]
     found.sort(key=lambda a: (a["at"], len(a["id"]), a["id"]), reverse=True)
     return [{"id": a["id"], "when": a["when"], "what": KINDS[a["kind"]], "size": a["size"], "holds": ", ".join(a["holds"])} for a in found]
 
@@ -164,12 +196,17 @@ def _running(home: Path, now: datetime) -> bool:
         profile = load_profile(home)
     except JobInTheBagError:
         profile = Profile()
-    conn = db.connect(db_path(home))
     try:
-        run = db.open_run(conn)
-        return run is not None and not workflow._is_stale(run, profile, now)
-    finally:
-        conn.close()
+        conn = db.connect(db_path(home))
+        try:
+            run = db.open_run(conn)
+            return run is not None and not workflow._is_stale(run, profile, now)
+        finally:
+            conn.close()
+    except (sqlite3.Error, DBError) as e:
+        if isinstance(e, sqlite3.OperationalError):
+            raise JobInTheBagError(f"the jobs database is busy ({e}); try again in a moment") from e
+        return False      # a damaged database has no run that could go on
 
 
 def _check_idle(home: Path, now: datetime) -> None:
@@ -185,16 +222,44 @@ def current(home: Path, now: datetime) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- moving files, all or none
 
-def _rename(a: Path, b: Path) -> None:
-    """Move within the profile folder. Windows refuses while a virus scanner looks at a file, so try for a moment."""
-    b.parent.mkdir(parents=True, exist_ok=True)
-    if b.is_dir() and not b.is_symlink() and not _files(b):
-        shutil.rmtree(b)      # only empty folders, which the engine makes as it needs them
-    if os.path.lexists(b):    # os.rename would replace a file on some systems
-        raise FileExistsError(17, "there is already something in its place")
+class _Failed(JobInTheBagError):
+    """A move that did not work. `reason` is the first part of the message, without what to do about it."""
+    def __init__(self, reason: str, rest: str) -> None:
+        super().__init__(f"{reason}{rest}")
+        self.reason = reason
+
+
+@contextlib.contextmanager
+def _alone(home: Path) -> Iterator[None]:
+    """One clear, restore or delete at a time, also across programs. The system drops the lock when a program ends."""
+    if not home.is_dir():
+        yield
+        return
+    _vault(home).mkdir(exist_ok=True)
+    with open(_vault(home) / "lock", "a+b") as f:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            raise JobInTheBagError("another clear, restore or delete is still running; wait a moment, then try again") from e
+        try:
+            yield
+        finally:
+            if sys.platform == "win32":
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _patiently(act: Callable[[], None]) -> None:
+    """Windows refuses while a virus scanner looks at a file, so try for a moment."""
     for wait in (0.1, 0.3, 0.6, None):
         try:
-            os.rename(a, b)
+            act()
             return
         except PermissionError:
             if wait is None:
@@ -202,44 +267,98 @@ def _rename(a: Path, b: Path) -> None:
             time.sleep(wait)
 
 
-def _roll_back(home: Path) -> str:
-    """Put a half-done move back, and return the backup it was for. When something new is in a file's old place, both
-    are kept: the move then stays as far as it got."""
+def _unlink(path: Path) -> None:
+    _patiently(lambda: path.unlink(missing_ok=True))
+
+
+def _drop_empty(path: Path) -> None:
+    """Remove a folder that holds only empty folders. A file in it makes this fail, never go."""
+    for folder, _, _ in os.walk(path, topdown=False):
+        os.rmdir(folder)
+
+
+def _rename(a: Path, b: Path) -> None:
+    """Move within the profile folder."""
+    b.parent.mkdir(parents=True, exist_ok=True)
+    if b.is_dir() and not _there(b):
+        _drop_empty(b)        # the engine makes empty folders as it needs them
+    if os.path.lexists(b):    # os.rename would replace a file on some systems
+        raise FileExistsError(17, "there is already something in its place")
+    _patiently(lambda: os.rename(a, b))
+
+
+def _remove(folder: Path) -> None:
+    """Remove what is left of a backup whose data is gone from it."""
+    if not _there(folder / "data"):
+        with contextlib.suppress(OSError):
+            (folder / "answers.json").unlink(missing_ok=True)
+            (folder / "about.json").unlink(missing_ok=True)
+            _drop_empty(folder)
+
+
+def _settle(home: Path) -> tuple[bool, str]:
+    """Finish or undo a move that stopped half way: whether there was one, and the backup whose data is back, if any.
+
+    A move that got everything across is finished, whichever way it went: undoing it would take live data away. One that
+    did not is undone, database first. When something new is in a file's old place, the rest of a clear follows instead,
+    so the backup is whole and the new file stays."""
     journal = _journal(home)
     if not journal.is_file():
-        return ""
-    data = json.loads(journal.read_text(encoding="utf-8"))
-    pairs = [(home / a, home / b) for a, b in data["moves"]]
-    done = [(a, b) for a, b in pairs if os.path.lexists(b) and not (os.path.lexists(a) and not _files(b))]
-    if not any(_files(a) for a, _ in done):
-        for a, b in reversed(done):
-            _rename(b, a)
-        if data["clears"]:
-            _put_answers(home, _vault(home) / data["id"])
-    journal.unlink()
-    folder = _vault(home) / data["id"]
-    if not _files(folder / "data"):
-        shutil.rmtree(folder, ignore_errors=True)
-        return data["id"]
-    return ""
-
-
-def _move(home: Path, ident: str, pairs: list[tuple[Path, Path]], clears: bool, then: Callable[[], None]) -> None:
-    moves = [[p.relative_to(home).as_posix() for p in pair] for pair in pairs]
-    fileedit._write(_journal(home), json.dumps({"id": ident, "clears": clears, "moves": moves}).encode())
+        return False, ""
     try:
-        for a, b in pairs:
+        data = json.loads(journal.read_text(encoding="utf-8"))
+        folder, clears, periods = _vault(home) / data["id"], bool(data["clears"]), data["periods"]
+        pairs = [(home / a, home / b) for a, b in data["moves"]]
+    except (ValueError, KeyError, TypeError):
+        os.replace(journal, journal.with_name("unreadable-moving.json"))    # nothing to go by, so leave the files as they are
+        return False, ""
+    waiting = [(a, b) for a, b in pairs if _there(a)]
+    done = not waiting
+    if clears and any(_there(b) for _, b in waiting):
+        for a, b in waiting:
+            if not _there(b):
+                _rename(a, b)
+        _undo_answers(home, folder, clears=False, periods=[["", _about_at(folder)]])
+        done = True
+    if not done:
+        _undo_answers(home, folder, clears, periods)
+        for a, b in reversed(pairs):
+            if _there(b) and not _there(a):
+                _rename(b, a)
+    _unlink(journal)
+    _remove(folder)
+    return True, data["id"] if clears != done else ""
+
+
+def _move(home: Path, ident: str, pairs: list[tuple[Path, Path]], clears: bool, periods: list[list[str]], change: Callable[[], None]) -> None:
+    """Move every pair. The database changes just before the last one, so "all moved" always means "complete"."""
+    def name(p: Path) -> str:
+        return p.relative_to(home).as_posix()
+    fileedit._write(_journal(home), json.dumps({"id": ident, "clears": clears, "periods": periods,
+                                                "moves": [[name(a), name(b)] for a, b in pairs]}).encode())
+    try:
+        for n, (a, b) in enumerate(pairs, 1):
+            if n == len(pairs):
+                change()
             try:
                 _rename(a, b)
             except OSError as e:
-                raise JobInTheBagError(f"could not move {a.relative_to(home).as_posix()} ({e.strerror or e}), so nothing was changed. "
-                                       "Close any program that uses it, then try again") from e
-        then()
-    except BaseException:
-        with contextlib.suppress(OSError, sqlite3.Error, JobInTheBagError):    # the journal stays, so the next clear or restore tries again
-            _roll_back(home)
+                hint = f"Rename or move {name(b)}" if isinstance(e, FileExistsError) else "Close any program that uses it"
+                raise _Failed(f"could not move {name(a)} ({e.strerror or e})", hint) from e
+    except BaseException as e:
+        try:
+            _settle(home)
+            rest = ", so nothing was changed. "
+        except (OSError, sqlite3.Error, JobInTheBagError):    # the journal stays, so opening the app tries again
+            raise _Failed(getattr(e, "reason", str(e)), f". Part of your data is still in {name(_vault(home) / ident)}, and nothing is lost. "
+                          "Close any program that uses your files, then choose Refresh to put it back") from e
+        if isinstance(e, _Failed):
+            raise _Failed(e.reason, f"{rest}{str(e)[len(e.reason):]}, then try again") from e
+        if isinstance(e, (OSError, sqlite3.Error, JobInTheBagError)):
+            raise _Failed(str(e), f"{rest}Try again in a moment") from e
         raise
-    _journal(home).unlink()
+    with contextlib.suppress(OSError):    # everything is in its place, so what is left of the journal does no harm
+        _unlink(_journal(home))
 
 
 # ---------------------------------------------------------------- gap answers, which are in the database
@@ -253,16 +372,33 @@ def _in_db(home: Path, act: Callable[[sqlite3.Connection], None]) -> None:
         conn.close()
 
 
-def _put_answers(home: Path, folder: Path) -> None:
+def _saved(folder: Path) -> dict[str, Any] | None:
+    """The answers of a backup: None when they cannot be read, empty when it has none."""
     file = folder / "answers.json"
-    if file.is_file():
+    if not file.is_file():
+        return {}
+    try:
         saved = json.loads(file.read_text(encoding="utf-8"))
+        return {"gaps": {"topics": list(saved["gaps"]["topics"]), "meta": dict(saved["gaps"]["meta"])}, "periods": list(saved["periods"])}
+    except (ValueError, KeyError, TypeError):
+        return None
 
-        def act(conn: sqlite3.Connection) -> None:
+
+def _undo_answers(home: Path, folder: Path, clears: bool, periods: list[list[str]]) -> None:
+    """Put the answers back after a clear, or take them out after a restore. Answers given since are never touched."""
+    saved = _saved(folder)
+    if not saved or not db_path(home).is_file():
+        return
+
+    def act(conn: sqlite3.Connection) -> None:
+        now = gaps.answers(conn)
+        if clears and not now["topics"]:
             gaps.put_answers(conn, saved["gaps"])
-            _set_periods(conn, saved["periods"])
-        if db_path(home).is_file() or saved["gaps"]["topics"]:
-            _in_db(home, act)
+            _set_periods(conn, periods)
+        elif not clears and now == saved["gaps"]:
+            gaps.clear_answers(conn)
+            _set_periods(conn, periods)
+    _in_db(home, act)
 
 
 def _periods(conn: sqlite3.Connection) -> list[list[str]]:
@@ -276,9 +412,21 @@ def _set_periods(conn: sqlite3.Connection, periods: list[list[str]]) -> None:
         conn.execute("INSERT INTO meta (name, value) VALUES (?, ?)", (_OTHER_RESUME, json.dumps(periods)))
 
 
+def _now_in_db(home: Path) -> dict[str, Any]:
+    kept: dict[str, Any] = {"gaps": {"topics": [], "meta": {}}, "periods": []}
+    if db_path(home).is_file():
+        try:
+            _in_db(home, lambda conn: kept.update(gaps=gaps.answers(conn), periods=_periods(conn)))
+        except (sqlite3.Error, DBError) as e:
+            raise JobInTheBagError(f"the jobs database cannot be read ({e}), so nothing was changed") from e
+    return kept
+
+
 def other_resume(conn: sqlite3.Connection) -> bool:
     """Are there open jobs that were scored while another resume was there?"""
-    return any(conn.execute(f"SELECT 1 FROM jobs WHERE found_at > ? AND found_at <= ? AND score IS NOT NULL AND status IN "
+    scored = ("COALESCE((SELECT MAX(at) FROM events WHERE events.key = jobs.key AND kind = 'status' AND "
+              "(data LIKE '%\"to\": \"shortlisted\"%' OR data LIKE '%\"to\": \"needs_review\"%')), found_at)")
+    return any(conn.execute(f"SELECT 1 FROM jobs WHERE {scored} > ? AND {scored} <= ? AND score IS NOT NULL AND status IN "
                             f"('shortlisted', 'needs_review', 'ready', 'exported') AND {db.NOT_REMOVED} LIMIT 1", p).fetchone()
                for p in _periods(conn))
 
@@ -299,101 +447,152 @@ def _clear(home: Path, kind: str, items: list[str], now: datetime) -> Path:
     size = sum(f.lstat().st_size for i in items for f in _files(home / i))
     about = {"kind": kind, "at": db.iso(now), "items": items, "size": size, "holds": _holds(home, kind)}
     in_db = kind == "profile" and db_path(home).is_file()
-    try:
-        if in_db:
-            kept: dict[str, Any] = {}
+    kept = _now_in_db(home) if in_db else {"periods": []}
 
-            def read(conn: sqlite3.Connection) -> None:
-                kept.update(gaps=gaps.answers(conn), periods=_periods(conn))
-            _in_db(home, read)
-            fileedit._write(folder / "answers.json", json.dumps(kept, ensure_ascii=False).encode())
-        fileedit._write(folder / "about.json", json.dumps(about, ensure_ascii=False, indent=1).encode())
-
-        def answers(conn: sqlite3.Connection) -> None:
+    def change() -> None:
+        def act(conn: sqlite3.Connection) -> None:
             gaps.clear_answers(conn)
             _set_periods(conn, [["", db.iso(now)]])
-        _move(home, folder.name, [(home / i, folder / "data" / i) for i in items], True, lambda: _in_db(home, answers) if in_db else None)
+        if in_db:
+            _in_db(home, act)
+    try:
+        if in_db:
+            fileedit._write(folder / "answers.json", json.dumps(kept, ensure_ascii=False).encode())
+        fileedit._write(folder / "about.json", json.dumps(about, ensure_ascii=False, indent=1).encode())
+        _move(home, folder.name, [(home / i, folder / "data" / i) for i in items], True, kept["periods"], change)
     except BaseException:
-        if not _journal(home).is_file() and not _files(folder / "data"):
-            shutil.rmtree(folder, ignore_errors=True)
+        if not _journal(home).is_file():
+            _remove(folder)
         raise
     return folder
 
 
-def _put_back(home: Path, folder: Path, now: datetime) -> None:
-    about = _about(folder)
-    items = [i for i in about["items"] if os.path.lexists(folder / "data" / i)] if about else []
-    if not items:
+def _put_back(home: Path, folder: Path, now: datetime) -> str:
+    """Move a backup's files back. Returns what could not be restored, in words."""
+    about, saved = _about(folder), _saved(folder)
+    items = [i for i in about["items"] if _there(folder / "data" / i)] if about else []
+    if about is None or not items:
         raise JobInTheBagError("that backup is empty or cannot be read")
+    before = _now_in_db(home)["periods"] if about["kind"] == "profile" else []
 
-    def then() -> None:
-        _put_answers(home, folder)
-        if about["kind"] == "profile" and db_path(home).is_file():
-            _in_db(home, lambda conn: _set_periods(conn, [*_periods(conn), [about["at"], db.iso(now)]]))
-    _move(home, folder.name, [(folder / "data" / i, home / i) for i in reversed(items)], False, then)
-    if not _files(folder / "data"):
-        shutil.rmtree(folder, ignore_errors=True)
+    def change() -> None:
+        def act(conn: sqlite3.Connection) -> None:
+            if saved:
+                gaps.put_answers(conn, saved["gaps"])
+            _set_periods(conn, [*(saved["periods"] if saved else before), [about["at"], db.iso(now)]])
+        if about["kind"] == "profile" and (db_path(home).is_file() or (saved and saved["gaps"]["topics"])):
+            _in_db(home, act)
+    _move(home, folder.name, [(folder / "data" / i, home / i) for i in reversed(items)], False, before, change)
+    if not _journal(home).is_file():
+        _remove(folder)
+    return ". The gap answers in it could not be read, so those topics are open again" if saved is None else ""
 
 
 def _find(home: Path, ident: Any) -> Path:
     folder = _vault(home) / ident if isinstance(ident, str) and _ID.fullmatch(ident) else None
-    if folder is None or _about(folder) is None:
+    if folder is None or _about(folder) is None or not _there(folder / "data"):
         raise JobInTheBagError("there is no backup with that name. Refresh to see the ones there are")
     return folder
+
+
+def _purge(home: Path) -> None:
+    """Finish deletes that stopped, and remove folders of backups whose data was put back."""
+    for folder in list(_vault(home).iterdir()):
+        if folder.name.startswith("deleting-"):
+            _patiently(lambda folder=folder: _delete_tree(folder))  # type: ignore[misc]
+        elif _ID.fullmatch(folder.name) and not _journal(home).is_file():
+            _remove(folder)
+
+
+def _delete_tree(folder: Path) -> None:
+    def again(func: Callable[[str], Any], path: str, _: Any) -> None:
+        os.chmod(path, 0o600)      # Windows does not delete a read-only file
+        func(path)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=again)
+    else:
+        shutil.rmtree(folder, onerror=again)
+
+
+def _ready(home: Path, now: datetime) -> tuple[bool, str]:
+    """Before any change: no scout run, and nothing half done."""
+    _check_idle(home, now)
+    try:
+        return _settle(home)
+    except (OSError, sqlite3.Error) as e:
+        raise JobInTheBagError(f"an earlier clear or restore stopped half way and cannot be put right yet ({e}). Nothing is lost. "
+                               "Close any program that uses your files, then try again") from e
+
+
+def tidy(home: Path, now: datetime | None = None) -> None:
+    """Put right what a clear, restore or delete left when it was stopped. Costs nothing when there is nothing."""
+    home = Path(home)
+    vault = _vault(home)
+    if vault.is_dir() and (_journal(home).is_file() or any(
+            f.name.startswith("deleting-") or (_ID.fullmatch(f.name) and not _there(f / "data")) for f in vault.iterdir())):
+        with _alone(home):
+            _ready(home, now or db.utcnow())
+            with contextlib.suppress(OSError):
+                _purge(home)
 
 
 def clear(home: Path, kind: str, now: datetime) -> str:
     home = Path(home)
     if kind not in KINDS:
         raise JobInTheBagError("choose what to clear: profile or all")
-    _roll_back(home)
-    _check_idle(home, now)
-    items = _items(home, kind)
-    if not items:
-        raise JobInTheBagError("there is nothing to clear")
-    _clear(home, kind, items, now)
+    with _alone(home):
+        _ready(home, now)
+        items = _items(home, kind)
+        if not items:
+            raise JobInTheBagError("there is nothing to clear")
+        _clear(home, kind, items, now)
     return ("cleared your profile" if kind == "profile" else "cleared everything") + ". The backup is on this computer until you delete it"
 
 
 def restore(home: Path, ident: Any, now: datetime) -> str:
     """Put a backup back. What is there now goes into a new backup first."""
     home = Path(home)
-    if ident and _roll_back(home) == ident:
-        return "your data is back"      # clearing it had stopped half way
-    folder = _find(home, ident)
-    _check_idle(home, now)
-    about = _about(folder)
-    assert about is not None
-    items = _items(home, about["kind"])
-    kept = _clear(home, about["kind"], items, now) if items else None
-    try:
-        _put_back(home, folder, now)
-    except BaseException:
-        if kept is not None and not _journal(home).is_file():
-            _put_back(home, kept, now)
-        raise
+    with _alone(home):
+        _, back = _ready(home, now)
+        if back and back == ident:
+            return "your data is back"      # the move had stopped, and that put it right
+        folder = _find(home, ident)
+        about = _about(folder)
+        assert about is not None
+        items = _items(home, about["kind"])
+        kept = _clear(home, about["kind"], items, now) if items else None
+        try:
+            missing = _put_back(home, folder, now)
+        except BaseException as e:
+            if kept is None:
+                raise
+            try:
+                if _journal(home).is_file():
+                    raise JobInTheBagError("not put right yet") from e
+                _put_back(home, kept, now)
+            except JobInTheBagError:
+                raise JobInTheBagError(f"{getattr(e, 'reason', e)}. Nothing is lost: what you had before is in the newest backup. Close any program "
+                                       "that uses your files, choose Refresh, then restore that backup") from e
+            raise
     what = "your profile" if about["kind"] == "profile" else "everything"
-    return f"restored {what} from {about['when']}" + (". What you had before is in a new backup" if kept else "")
+    return f"restored {what} from {about['when']}" + (". What you had before is in a new backup" if kept else "") + missing
 
 
 def delete(home: Path, ident: Any) -> str:
     """Delete a backup for good. It is renamed first, so a backup that is in use stays whole."""
     home = Path(home)
-    _roll_back(home)
-    folder = _find(home, ident)
-    when = _about(folder)["when"]  # type: ignore[index]
-    gone = folder.with_name(f"deleting-{folder.name}")
-    try:
-        _rename(folder, gone)
-    except OSError as e:
-        raise JobInTheBagError(f"could not delete the backup ({e.strerror or e}), so nothing was deleted. Close any program that uses it, then try again") from e
-    for old in _vault(home).glob("deleting-*"):
-        for f in _files(old):
-            if not f.is_symlink():
-                with contextlib.suppress(OSError):
-                    f.chmod(0o600)      # Windows does not delete a read-only file
+    with _alone(home):
+        if _journal(home).is_file() and _ready(home, db.utcnow())[0]:
+            raise JobInTheBagError("an earlier clear or restore had stopped half way and has now been put right, so nothing was deleted. "
+                                   "Look at the backups again first")
+        folder = _find(home, ident)
+        when = _about(folder)["when"]  # type: ignore[index]
         try:
-            shutil.rmtree(old)
+            _rename(folder, folder.with_name(f"deleting-{folder.name}"))
         except OSError as e:
-            raise JobInTheBagError(f"part of the backup could not be deleted ({e.strerror or e}). Delete this folder yourself: {old}") from e
+            raise JobInTheBagError(f"could not delete the backup ({e.strerror or e}), so nothing was deleted. Close any program that uses it, then try again") from e
+        try:
+            _purge(home)
+        except OSError as e:
+            raise JobInTheBagError(f"part of the backup could not be deleted yet ({e.strerror or e}). Close any program that uses it, then choose Refresh") from e
     return f"deleted the backup from {when}"

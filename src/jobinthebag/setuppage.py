@@ -262,7 +262,7 @@ function finish(){return [h('h2',{tabindex:'-1',text:'You are set up'}),
 function offer(){   /* what was cleared can come back, before a new profile is made */
   return h('section',{class:'card kept'},[h('h2',{text:'You have a backup'}),p('Bring it back, or set up a new profile below.','muted')].concat(state.backups.map(function(b){
     return h('div',{class:'one'},[h('div',{},[p(b.when),p(b.what+(b.holds?': '+b.holds:''),'muted small')]),
-      button('Restore it',function(){send({type:'data',act:'restore',id:b.id,label:b.when});},'','Restore the backup from '+b.when)]);})));
+      button('Restore it',function(){send({type:'data',act:'restore',id:b.id});},'','Restore the backup from '+b.when)]);})));
 }
 function draw(){
   list.textContent='';

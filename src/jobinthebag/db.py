@@ -180,7 +180,11 @@ def connect(path: Path | str, migrations: dict[int, str] | None = None) -> sqlit
     except sqlite3.Error as e:
         raise DBError(f"cannot open database {path}: {e}") from e
     conn.row_factory = sqlite3.Row
-    migrate(conn, migrations)
+    try:
+        migrate(conn, migrations)
+    except BaseException:
+        conn.close()      # an open file cannot be moved on Windows
+        raise
     return conn
 
 

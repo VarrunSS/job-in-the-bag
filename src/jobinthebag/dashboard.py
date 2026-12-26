@@ -5,6 +5,7 @@ string (no network, no external files) and `write` saves it. Job text is untrust
 treated as markup or script."""
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import os
@@ -32,6 +33,7 @@ from jobinthebag.config import (
     load_profile,
     out_dir,
 )
+from jobinthebag.errors import JobInTheBagError
 from jobinthebag.models import DROPPED, EXPORTED, NEEDS_JD, NEEDS_REVIEW, READY, USER_STATUSES
 
 # Plain-language status names shown on the page. Statuses the user never sees named (queued, fetched,
@@ -906,10 +908,12 @@ APP_VIEWS = ("jobs", "preferences", "bullets", "facts", "gaps")   # the tabs; th
 
 def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> dict[str, Any]:
     """What `jobinthebag dashboard --app` prints for the desktop app: one tab's page in app mode and where the
-    output folder is (Open PDF paths are relative to it). Writes no file. Without a profile every view is "setup"."""
+    output folder is (Open PDF paths are relative to it). Without a profile every view is "setup"."""
     from jobinthebag import mydata, setupedit, setuppage  # they build on this module
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
+    with contextlib.suppress(JobInTheBagError, OSError, sqlite3.Error):
+        mydata.tidy(home, now)      # puts right a clear or restore that was stopped half way
     done, more = setupedit.done(home), {}
     if view == "setup" or not done["preferences"]:
         kept = [] if done["preferences"] else mydata.backups(home)

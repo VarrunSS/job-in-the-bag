@@ -124,7 +124,9 @@ def placeholder(name: str) -> str:
 
 def create(home: Path, text: str | None = None) -> None:
     """A new profile folder from `text`, or from the example profile. Never replaces a profile."""
+    from jobinthebag import mydata
     home, target = Path(home), profile_path(Path(home))
+    mydata.tidy(home)      # a clear that stopped half way may still bring a profile back
     if target.exists():
         raise JobInTheBagError(f"{target} already exists; not overwriting")
     text = TEMPLATE.read_text(encoding="utf-8") if text is None else text

@@ -57,7 +57,7 @@ document.querySelectorAll('[data-clear]').forEach(function(b){b.onclick=function
   if(data.running){document.getElementById('datamsg').textContent='A scout run is not finished. Let it finish in Claude, then choose Refresh.';return;}
   open(b.getAttribute('data-clear'),b);};});
 document.querySelectorAll('[data-act]').forEach(function(b){b.onclick=function(){
-  send({act:b.getAttribute('data-act'),id:b.getAttribute('data-id'),label:b.getAttribute('data-label')});};});
+  send({act:b.getAttribute('data-act'),id:b.getAttribute('data-id')});};});
 document.getElementById('clearyes').onclick=clear;
 document.getElementById('clearno').onclick=function(){box.close();};
 box.addEventListener('close',function(){if(from)from.focus();});
@@ -75,7 +75,7 @@ def size(n: int) -> str:
 
 
 def _backup(b: dict[str, Any]) -> str:
-    ref = f'data-id="{esc(b["id"])}" data-label="{esc(b["when"])}" aria-label="%s the backup from {esc(b["when"])}"'
+    ref = f'data-id="{esc(b["id"])}" aria-label="%s the backup from {esc(b["when"])}"'
     holds = f": {b['holds']}" if b["holds"] else ""
     return (f'<div class="line"><div><p>{esc(b["when"])}</p><p class="muted small">{esc(b["what"] + holds)} ({size(b["size"])})</p></div>'
             f'<div class="btns"><button type="button" data-act="restore" {ref % "Restore"}>Restore</button>'

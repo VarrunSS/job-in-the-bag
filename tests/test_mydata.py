@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -134,6 +135,7 @@ class ClearTest(Base):
 
     def test_refuses_what_it_does_not_know(self):
         self.refused("profile or all", mydata.clear, "tracks", NOW)
+        (self.home / "cleared").mkdir()
         for bad in ("", "..", "20261226-205000", "../out", "x" * 300):
             self.refused("no backup", mydata.restore, bad, NOW)
             self.refused("no backup", mydata.delete, bad)
@@ -159,7 +161,7 @@ class CrashTest(Base):
                 raise KeyboardInterrupt
             left[0] -= 1
             real(a, b)
-        with mock.patch.object(mydata.os, "rename", rename), mock.patch.object(mydata, "_roll_back"), self.assertRaises(KeyboardInterrupt):
+        with mock.patch.object(mydata.os, "rename", rename), mock.patch.object(mydata, "_settle", return_value=(False, "")), self.assertRaises(KeyboardInterrupt):
             func(self.home, *args)
 
     def test_half_a_clear_is_put_back(self):
@@ -171,13 +173,15 @@ class CrashTest(Base):
         self.assertEqual((tree(self.home), rows(self.home), self.ids()), (files, data, []))
 
     def test_a_new_profile_made_since_is_not_lost(self):
+        files, data = tree(self.home), rows(self.home)
         self.killed(mydata.clear, "profile", NOW)
         self.assertFalse((self.home / "profile.toml").exists())
-        setupedit.create(self.home)
-        new = (self.home / "profile.toml").read_bytes()
+        new = b"# made by hand"
+        (self.home / "profile.toml").write_bytes(new)
         mydata.clear(self.home, "profile", LATER)
-        texts = {(self.home / "cleared" / i / "data" / "profile.toml").read_bytes() for i in self.ids()}
-        self.assertEqual((len(texts), new in texts), (2, True))
+        self.assertEqual((self.home / "cleared" / self.ids()[0] / "data" / "profile.toml").read_bytes(), new)
+        mydata.restore(self.home, self.ids()[1], LATER)
+        self.assertEqual((tree(self.home), rows(self.home)), (files, data))   # the old one is whole again
 
     def test_half_a_restore_can_be_done_again(self):
         files = tree(self.home)
@@ -186,6 +190,143 @@ class CrashTest(Base):
         self.assertFalse(setupedit.done(self.home)["preferences"])   # profile.toml comes last
         mydata.restore(self.home, self.ids()[0], LATER)
         self.assertEqual(tree(self.home), files)
+
+
+    def test_a_leftover_journal_never_takes_the_live_data(self):
+        """The restore is done, but the list of moves could not be deleted."""
+        files, data = tree(self.home), rows(self.home)
+        for kind in mydata.KINDS:
+            for act in ("delete", "open", "clear"):
+                with self.subTest(kind=kind, act=act):
+                    mydata.clear(self.home, kind, NOW)
+                    ident = self.ids()[0]
+                    with mock.patch.object(mydata, "_unlink", side_effect=PermissionError(13, "in use")):
+                        self.assertIn("restored", mydata.restore(self.home, ident, LATER))
+                    self.assertTrue((self.home / "cleared" / "moving.json").is_file())
+                    self.assertEqual(self.ids(), [])
+                    if act == "delete":
+                        with self.assertRaises(JobInTheBagError):
+                            mydata.delete(self.home, ident)
+                    elif act == "open":
+                        dashboard.app_payload(self.home, LATER)
+                    else:
+                        mydata.clear(self.home, kind, LATER)
+                        mydata.restore(self.home, self.ids()[0], LATER)
+                    self.assertEqual((tree(self.home), rows(self.home)), (files, data))
+                    self.assertFalse((self.home / "cleared" / "moving.json").exists())
+
+    def test_opening_the_app_puts_a_half_done_clear_back(self):
+        files, data = tree(self.home), rows(self.home)
+        self.killed(mydata.clear, "all", NOW)
+        self.assertEqual(dashboard.app_payload(self.home, LATER)["view"], "jobs")
+        self.assertEqual((tree(self.home), rows(self.home), self.ids()), (files, data, []))
+
+    def test_a_new_profile_waits_for_a_half_done_clear(self):
+        files = tree(self.home)
+        self.killed(mydata.clear, "profile", NOW)
+        with self.assertRaisesRegex(JobInTheBagError, "already exists"):
+            setupedit.create(self.home)
+        self.assertEqual(tree(self.home), files)
+
+    def test_nothing_starts_a_put_back_during_a_scout_run(self):
+        mydata.clear(self.home, "profile", NOW)
+        with mock.patch.object(mydata, "_unlink", side_effect=PermissionError(13, "in use")):
+            mydata.restore(self.home, self.ids()[0], NOW)
+        conn = db.connect(db_path(self.home))
+        db.start_run(conn, NOW, NOW - timedelta(hours=1))
+        conn.commit()
+        conn.close()
+        self.refused("scout run", mydata.clear, "profile", NOW)
+
+    def test_newer_answers_survive_a_put_back(self):
+        busy = sqlite3.OperationalError("database is locked")
+        with mock.patch.object(gaps, "clear_answers", side_effect=busy), mock.patch.object(mydata, "_unlink", side_effect=PermissionError(13, "x")):
+            with self.assertRaisesRegex(JobInTheBagError, "locked"):
+                mydata.clear(self.home, "profile", NOW)
+        self.sql("UPDATE gap_topics SET status = 'no' WHERE key = 'go'")
+        now = rows(self.home)
+        with self.assertRaises(JobInTheBagError):
+            mydata.delete(self.home, "20200101-000000")
+        self.assertEqual(rows(self.home), now)
+
+    def test_a_put_back_that_fails_too_says_so(self):
+        real = os.rename
+
+        def rename(a, b):
+            if Path(a).name == "out" or "cleared" in Path(a).parts:
+                raise PermissionError(13, "in use")
+            real(a, b)
+        files = tree(self.home)
+        with mock.patch.object(mydata.os, "rename", rename), mock.patch.object(mydata.time, "sleep"):
+            with self.assertRaises(JobInTheBagError) as e:
+                mydata.clear(self.home, "all", NOW)
+        self.assertNotIn("nothing was changed", str(e.exception))
+        self.assertIn("nothing is lost", str(e.exception))
+        dashboard.app_payload(self.home, LATER)
+        self.assertEqual(tree(self.home), files)
+
+    def test_a_damaged_journal_is_set_aside(self):
+        for text in ("", "{}", "[]", '{"id": "x"'):
+            (self.home / "cleared").mkdir(exist_ok=True)
+            (self.home / "cleared" / "moving.json").write_text(text, encoding="utf-8")
+            mydata.clear(self.home, "all", NOW)
+            mydata.restore(self.home, self.ids()[0], LATER)
+
+    def test_one_at_a_time(self):
+        with mydata._alone(self.home):
+            self.refused("still running", mydata.clear, "all", NOW)
+            self.assertEqual(dashboard.app_payload(self.home, LATER)["view"], "jobs")
+
+    def test_a_delete_that_stopped_is_finished_later(self):
+        mydata.clear(self.home, "profile", NOW)
+        with mock.patch.object(mydata.shutil, "rmtree", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            mydata.delete(self.home, self.ids()[0])
+        dashboard.app_payload(self.home, LATER)
+        self.assertEqual([p.name for p in (self.home / "cleared").iterdir()], ["lock"])
+
+
+class OddTest(Base):
+    def test_a_track_in_other_letter_case(self):
+        p = self.home / "profile.toml"
+        track = load_profile(self.home).tracks[0].resume
+        p.write_text(p.read_text(encoding="utf-8").replace(json.dumps(track), json.dumps(track.replace("tracks", "Tracks"))), encoding="utf-8")
+        if not (self.home / "Tracks").is_dir():
+            self.skipTest("letter case counts here")
+        files = tree(self.home)
+        for kind in mydata.KINDS:
+            mydata.clear(self.home, kind, NOW)
+            mydata.restore(self.home, self.ids()[0], LATER)
+            self.assertEqual(tree(self.home), files)
+
+    def test_files_that_cannot_be_read_can_still_be_cleared(self):
+        (self.home / "bullets.toml").write_bytes(b"caf\xe9 = 1")
+        self.assertIn("bullets.toml", mydata.current(self.home, NOW)["clear"]["profile"])
+        db_path(self.home).write_bytes(b"not a database" * 100)
+        with self.assertRaisesRegex(JobInTheBagError, "database"):
+            mydata.clear(self.home, "profile", NOW)
+        self.assertTrue((self.home / "profile.toml").is_file())
+        mydata.clear(self.home, "all", NOW)
+        self.assertEqual(list(tree(self.home)), ["denylist.txt"])
+
+    def test_answers_that_cannot_be_read_do_not_stop_a_restore(self):
+        files = tree(self.home)
+        mydata.clear(self.home, "profile", NOW)
+        (self.home / "cleared" / self.ids()[0] / "answers.json").write_text("{", encoding="utf-8")
+        self.assertIn("gap answers", mydata.restore(self.home, self.ids()[0], LATER))
+        self.assertEqual(tree(self.home), files)
+
+    def test_an_answer_to_a_topic_that_was_merged_since(self):
+        mydata.clear(self.home, "profile", NOW)
+        self.sql("UPDATE gap_topics SET status = 'merged', note = 'go' WHERE key = 'rust'")
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertEqual({t[0]: t[2] for t in rows(self.home)["gap_topics"]}, {"rust": "merged", "go": "no", "golang": "merged"})
+
+    def test_a_file_in_the_way_is_named(self):
+        mydata.clear(self.home, "all", NOW)
+        (self.home / "tracks").mkdir()
+        (self.home / "tracks" / "mine.txt").write_text("x", encoding="utf-8")
+        with mock.patch.object(mydata, "_items", return_value=[]):
+            self.refused("already something.*Rename", mydata.restore, self.ids()[0], LATER)
 
 
 class RestoreTest(Base):
@@ -243,7 +384,7 @@ class DeleteTest(Base):
         new, old = self.ids()
         os.chmod(next((self.home / "cleared" / old / "data" / "tracks").iterdir()), 0o444)
         mydata.delete(self.home, old)
-        self.assertEqual((self.ids(), [p.name for p in (self.home / "cleared").iterdir()]), ([new], [new]))
+        self.assertEqual((self.ids(), [p.name for p in (self.home / "cleared").iterdir()]), ([new], [new, "lock"]))
 
     def test_a_backup_in_use_stays_whole(self):
         mydata.clear(self.home, "profile", NOW)
@@ -292,6 +433,12 @@ class SaidTest(Base):
         self.assertTrue(note())
         mydata.restore(self.home, self.ids()[0], LATER)
         self.assertFalse(note())   # the resume they were scored against is back, and nothing was scored in between
+
+    def test_it_is_the_time_of_the_score_that_counts(self):
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.create(self.home)
+        self.sql("INSERT INTO events (key, at, kind, data) VALUES ('li:1', '2026-12-26T21:00:00Z', 'status', '{\"from\": \"new\", \"to\": \"shortlisted\"}')")
+        self.assertNotIn("another resume", dashboard.app_payload(self.home, LATER)["html"])   # scored since, with this one
 
     def test_jobs_scored_while_another_profile_was_there_say_so(self):
         mydata.clear(self.home, "profile", NOW)

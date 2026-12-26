@@ -3,6 +3,7 @@
 JobInTheBag is in alpha. The whole pipeline works end to end: collecting, filtering, scoring, tailoring, review, export, the dashboard, outcome tracking and the gap interview.
 
 ## Next (0.1.0)
+- More than one resume track in the dashboard app: setup makes one for now. `profile.toml` already takes several.
 - Wider testing, then the first tagged release.
 
 ## Later

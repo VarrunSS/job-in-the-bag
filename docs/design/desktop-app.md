@@ -106,8 +106,11 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 ## Clear, restore, delete
 
 - **A backup is a move, not a copy** (`mydata.py`), into `cleared/<time>/data`. It needs no extra space and cannot be a copy with something missing. Only names the engine makes are moved.
-- **All or none.** `cleared/moving.json` lists the moves before the first one. A failure puts the files back at once. After a crash, the next clear, restore or delete does it. When something new is in a file's old place, both are kept.
+- **All or none.** `cleared/moving.json` lists the moves before the first one. A failure puts the files back at once. After a crash, opening the app does it, and so does the next clear, restore, delete or new profile.
+- **A move that got everything across is finished, never undone,** since undoing it would take live data away. The database changes just before the last file moves, so "everything moved" means "complete". When something new is in a file's old place, the rest of a clear follows, so the backup is whole and the new file stays.
 - **`profile.toml` moves first in a clear and last in a restore,** so a half-done move shows as no profile, never as half of one.
+- **One at a time.** A lock on `cleared/lock` covers each clear, restore and delete, also from another window or the command line.
+- **The message says what is true.** "Nothing was changed" is said only after the files are back. Otherwise it says where the data is.
 - **Gap answers are rows in the jobs database,** so clearing the profile saves them beside the backup and opens the topics again.
 - **A restore clears what is there first,** so it can always be taken back.
-- **The app asks where the risk is.** The typed word is in the page. A restore or a delete is confirmed in the app window, which the framed page cannot answer. The page sends only a kind or a backup's id.
+- **The app asks where the risk is.** The typed word is in the page. A restore or a delete is confirmed in the app window, which the framed page cannot answer. The page sends only a kind or a backup's id, and the app works out the date it shows from the id.
