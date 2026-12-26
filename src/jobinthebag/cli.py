@@ -1,5 +1,5 @@
 """Command line: init, next, submit, skip, add, status, report, doctor, tailor, check, render, export,
-template import, mark, mark-stale, sync-plan, sync-apply, dashboard, profile, bullets, facts, stats, forget, demo, gaps."""
+template import, mark, unmark, opened, mark-stale, sync-plan, sync-apply, dashboard, profile, bullets, facts, stats, forget, demo, gaps."""
 from __future__ import annotations
 
 import argparse
@@ -335,6 +335,20 @@ def cmd_mark(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_unmark(args: argparse.Namespace) -> int:
+    home = get_home()
+    print("\n".join(outcomes.unmark(home, args.keys)))
+    _refresh_dashboard(home)
+    return 0
+
+
+def cmd_opened(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(outcomes.opened(home, args.key))
+    _refresh_dashboard(home)
+    return 0
+
+
 def cmd_mark_stale(args: argparse.Namespace) -> int:
     home = get_home()
     print("\n".join(outcomes.mark_stale(home, args.days)))
@@ -415,6 +429,13 @@ def cmd_gaps_undo(args: argparse.Namespace) -> int:
 def cmd_gaps_done(args: argparse.Namespace) -> int:
     home = get_home()
     print(gaps.done(home, db.utcnow()))
+    _refresh_dashboard(home)
+    return 0
+
+
+def cmd_gaps_later(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(gaps.later(home))
     _refresh_dashboard(home)
     return 0
 
@@ -629,6 +650,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--date", help="YYYY-MM-DD (default today); for applied this is the applied date")
     s.add_argument("--note", help="free text kept in the job's history")
     s.set_defaults(func=cmd_mark)
+    s = sub.add_parser("unmark", help="take back the last mark on one or more jobs")
+    s.add_argument("keys", nargs="+", metavar="KEY")
+    s.set_defaults(func=cmd_unmark)
+    s = sub.add_parser("opened", help="remember that you opened a posting to apply (the app does this)")
+    s.add_argument("key")
+    s.set_defaults(func=cmd_opened)
     s = sub.add_parser("mark-stale", help="set no-reply on applied jobs older than N days with no outcome")
     s.add_argument("--days", type=int, default=21)
     s.set_defaults(func=cmd_mark_stale)
@@ -750,6 +777,7 @@ def build_parser() -> argparse.ArgumentParser:
     gsub.add_parser("undo", help="take back the last answer").set_defaults(func=cmd_gaps_undo)
     gsub.add_parser("done", help="end the interview and list jobs your answers may improve").set_defaults(
         func=cmd_gaps_done)
+    gsub.add_parser("later", help="hide the dashboard's gap prompt until a new gap turns up").set_defaults(func=cmd_gaps_later)
     s = gsub.add_parser("due", help="is a gap interview due")
     s.add_argument("--json", dest="as_json", action="store_true")
     s.set_defaults(func=cmd_gaps_due)

@@ -5,6 +5,7 @@ anything. A sync result comes from Claude reading mail and is checked here befor
 """
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from datetime import date, datetime
@@ -47,14 +48,16 @@ def _record(conn: sqlite3.Connection, key: str, status: str, when: date, note: s
             extra: dict[str, Any] | None = None) -> None:
     """Write the application row, the job status and the events for one outcome."""
     app = get_application(conn, key)
+    was = db.get_job(conn, key)
     applied_at = when.isoformat() if status == "applied" else (app["applied_at"] if app else None)
     db.set_application(conn, key, applied_at, status, now)
     db.set_status(conn, key, status, note or f"marked {status}", None, now)
-    job = db.get_job(conn, key)
-    flags = db.job_flags(job)
+    flags = db.job_flags(was)
     if REQUEST_FLAG in flags:   # an outcome the user reports beats a queued tailor request
         db.update_job(conn, key, now=now, flags=[f for f in flags if f != REQUEST_FLAG])
-    data = {"status": status, "date": when.isoformat(), "note": note}
+    data = {"status": status, "date": when.isoformat(), "note": note, "before": {   # what `unmark` puts back
+        "status": was["status"], "reason": was["reason"] or "", "requested": REQUEST_FLAG in flags,
+        "application": [app["applied_at"], app["outcome"]] if app else None}}
     data.update(extra or {})
     db.add_event(conn, key, "outcome", data, now)
 
@@ -84,6 +87,64 @@ def mark(home: Path, key: str, status: str, date_text: str | None = None, note: 
         conn.commit()
         lines.append(f"{key}: marked {status} ({when.isoformat()})")
         return lines
+    finally:
+        conn.close()
+
+
+def unmark(home: Path, keys: list[str], now: datetime | None = None) -> list[str]:
+    """Take back the last mark on each job, or on none of them when one cannot be taken back. What an email said stays."""
+    home = Path(home)
+    now = db.to_utc(now) if now else db.utcnow()
+    ensure_dirs(home)
+    conn = db.connect(db_path(home))
+    try:
+        lines = []
+        for key in dict.fromkeys(keys):
+            job = db.get_job(conn, key)
+            if job is None:
+                raise WorkflowError(f"no job {key}")
+            event = conn.execute("SELECT id, data FROM events WHERE key = ? AND kind = 'outcome' ORDER BY id DESC", (key,)).fetchone()
+            if event is None:
+                raise WorkflowError(f"{key} has no mark to take back")
+            data = json.loads(event["data"])
+            before = data.get("before")
+            if data.get("source"):
+                raise WorkflowError(f"the last change to {key} came from an email; mark it again instead")
+            if not before:
+                raise WorkflowError(f"{key} was marked by an older version; mark it again instead")
+            if job["status"] != data["status"]:
+                raise WorkflowError(f"{key} has changed since it was marked {data['status']}")
+            if before["application"]:
+                db.set_application(conn, key, *before["application"], now)
+            else:
+                conn.execute("DELETE FROM applications WHERE key = ?", (key,))
+            db.set_status(conn, key, before["status"], before["reason"], None, now)
+            flags = db.job_flags(job)
+            if before["requested"] and REQUEST_FLAG not in flags:
+                db.update_job(conn, key, now=now, flags=[*flags, REQUEST_FLAG])
+            conn.execute("UPDATE events SET kind = 'outcome-undone' WHERE id = ?", (event["id"],))   # stats read `outcome` only
+            lines.append(f"{key}: back to {before['status']}")
+        conn.commit()
+        return lines
+    finally:
+        conn.close()
+
+
+def opened(home: Path, key: str, now: datetime | None = None) -> str:
+    """Remember that the user opened this posting to apply, so the dashboard offers Mark applied next."""
+    home = Path(home)
+    now = db.to_utc(now) if now else db.utcnow()
+    ensure_dirs(home)
+    conn = db.connect(db_path(home))
+    try:
+        job = db.get_job(conn, key)
+        if job is None:
+            raise WorkflowError(f"no job {key}")
+        flags = db.job_flags(job)
+        if db.OPENED_FLAG not in flags:
+            db.update_job(conn, key, now=now, flags=[*flags, db.OPENED_FLAG])
+            conn.commit()
+        return f"{key}: opened to apply"
     finally:
         conn.close()
 

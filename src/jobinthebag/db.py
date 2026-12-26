@@ -258,6 +258,7 @@ def set_status(conn: sqlite3.Connection, key: str, status: str, reason: str = ""
               {"from": old, "to": status, "reason": reason, "run": run_id}, now)
 
 
+OPENED_FLAG = "opened-to-apply"   # the app opened the posting to apply, so the next step is Mark applied
 REMOVED_FLAG = "removed"   # set by `jobinthebag remove`: runs, counts and stats leave the job alone
 NOT_REMOVED = "flags NOT LIKE '%\"removed\"%'"   # SQL condition on the jobs table
 

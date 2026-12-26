@@ -22,6 +22,7 @@ STATUSES = ("open", "skipped", "no", "yes")
 _STRENGTH = {"open": 0, "skipped": 1, "no": 2, "yes": 3}
 _LAST = "last_gap_interview"
 _ALL_ASKED = "gap_topics_all_asked"  # when the app was last left with nothing new to ask
+_LATER = "gap_prompt_later"          # the topics that were open when the user chose Later on the dashboard
 _LAST_ANSWER = "last_gap_answer"     # what `gapsedit.undo` needs to take the last answer back
 MERGED = "merged"          # a topic moved into another by retopic; `note` holds the key it joined
 
@@ -263,6 +264,29 @@ def due(conn: sqlite3.Connection, now: datetime) -> dict:
     return {"due": is_due, "topics": len(topics), "jobs": len(jobs)}
 
 
+def _open(conn: sqlite3.Connection) -> list[dict]:
+    return [t for t in list_topics(conn) if t["status"] == "open"]
+
+
+def prompt(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The dashboard's gap prompt: open topics, the jobs that ask for them, and whether to show it. After Later it
+    stays hidden until a topic turns up that was not open then."""
+    topics = _open(conn)
+    hidden = json.loads(_meta(conn, _LATER) or "[]")
+    return {"topics": len(topics), "jobs": len({j["key"] for t in topics for j in t["jobs"]}),
+            "show": any(t["key"] not in hidden for t in topics)}
+
+
+def later(home: Path) -> str:
+    conn = _connect(home)
+    try:
+        _set_meta(conn, _LATER, json.dumps([t["key"] for t in _open(conn)]))
+        conn.commit()
+        return "the gap prompt is hidden until a new gap turns up"
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------- interview session (used by the CLI)
 
 def _facts_or_none(home: Path) -> Any:
@@ -400,7 +424,7 @@ def last_answer(conn: sqlite3.Connection) -> dict[str, Any] | None:
     return kept if row and (row["status"], row["answered_at"]) == (kept["status"], kept["answered_at"]) else None
 
 
-_ANSWER_META = (_LAST, _ALL_ASKED, _LAST_ANSWER)
+_ANSWER_META = (_LAST, _ALL_ASKED, _LATER, _LAST_ANSWER)
 
 
 def answers(conn: sqlite3.Connection) -> dict[str, Any]:
