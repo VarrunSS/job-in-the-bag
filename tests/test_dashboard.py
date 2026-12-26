@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
 
-from jobinthebag import dashboard, db, outcomes, stats
+from jobinthebag import dashboard, db, gaps, outcomes
 from jobinthebag.config import db_path, job_out_dir, job_work_dir, load_profile
 from tests.resume_fixtures import copy_home
 
@@ -46,49 +46,26 @@ class DashboardCase(unittest.TestCase):
 
 
 class CollectTests(DashboardCase):
-    def test_tiles_count_ready_applied_and_email(self):
-        self.add("exported", company="Alpha", role="Dev")
-        self.add("exported", company="Beta", role="Dev")
-        by_hand = self.add("exported", company="Gamma", role="Dev")
-        self.add("exported", company="Delta", role="Dev")
-        outcomes.mark(self.home, by_hand, "applied", "2026-12-01", now=NOW)
-        outcomes.sync_apply(self.home, {"receipts": [
-            {"company": "Delta", "role": "Dev", "date": "2026-12-05", "evidence": "Thanks for applying"}]}, now=NOW)
-        t = self.collect()["tiles"]
-        self.assertEqual((t["ready"], t["applied"], t["from_email"]), (2, 2, 1))
+    def test_counts_and_filters(self):
+        self.add("exported", company="Alpha")
+        self.add("ready", company="Beta")
+        self.add("needs_review")
+        self.add("needs_jd")
+        self.add("dropped", reason="title")
+        old, replied = self.add("exported"), self.add("exported")
+        outcomes.mark(self.home, old, "applied", "2026-12-01", now=NOW)
+        outcomes.mark(self.home, replied, "applied", "2026-12-01", now=NOW)
+        outcomes.mark(self.home, replied, "interview", "2026-12-05", now=NOW)
+        d = self.collect()
+        self.assertEqual(d["counts"], {"ready": 2, "applied": 2, "replies": 1, "interviews": 1})
+        self.assertEqual(d["filters"], {"all": 6, "ready": 2, "review": 1, "jd": 1, "followup": 1, "applied": 2, "dropped": 1})
 
-    def test_todo_groups_hidden_when_empty_and_name_three_companies(self):
-        for c in ("Alpha", "Beta", "Gamma", "Delta"):
-            self.add("ready", company=c)
-        todo = self.collect()["todo"]
-        self.assertEqual([g["group"] for g in todo], ["ready"])
-        self.assertEqual(todo[0]["count"], 4)
-        self.assertEqual(len(todo[0]["companies"]), 3)
-
-    def test_review_group_counts_open_issues(self):
+    def test_review_note_counts_open_issues_and_keeps_the_found_date(self):
         key = self.add("needs_review", company="Orbit Data")
         wd = job_work_dir(self.home, key)
         wd.mkdir(parents=True, exist_ok=True)
         (wd / "issues.json").write_text(json.dumps({"issues": ["a", "b"]}), encoding="utf-8")
-        self.add("needs_jd", company="Pageless")
-        todo = {g["group"]: g for g in self.collect()["todo"]}
-        self.assertEqual(todo["review"]["issues"], 2)
-        self.assertEqual(todo["review"]["companies"], ["Orbit Data"])
-        self.assertEqual(todo["jd"]["count"], 1)
-        self.assertIsNone(todo["jd"]["issues"])
-
-    def test_funnel_matches_stats(self):
-        self.add("dropped", score=None, reason="title: not a fit")
-        self.add("shortlisted", score=80)
-        k = self.add("exported", score=85)
-        outcomes.mark(self.home, k, "applied", "2026-12-01", now=NOW)
-        f = stats.compute(self.home)["funnel"]
-        got = dict(self.collect()["funnel"])
-        self.assertEqual([n for n, _ in self.collect()["funnel"]],
-                         ["found", "matched filters", "scored", "shortlisted", "resumes made", "applied"])
-        self.assertEqual((got["found"], got["scored"], got["applied"]), (f["collected"], f["scored"], f["applied"]))
-        self.assertEqual(got["matched filters"], f["collected"] - f["dropped_total"])
-        self.assertEqual((got["shortlisted"], got["resumes made"]), (f["shortlisted"], f["tailored"]))
+        self.assertEqual(self.job(self.collect(), key)["note"], "2 open issues, found 16 Dec")
 
     def test_jobs_sorted_todo_first_then_score(self):
         low_ready = self.add("exported", score=60)
@@ -111,7 +88,7 @@ class CollectTests(DashboardCase):
             return {c["label"]: c["command"] for c in self.job(d, k)["commands"]}
         self.assertEqual(cmds(ready), {"Export": "jobinthebag export mn:r", "Mark applied": "jobinthebag mark mn:r applied"})
         self.assertEqual(cmds(review), {"Tailor it": "jobinthebag tailor mn:v"})   # no plan to check yet
-        self.assertEqual(cmds(jd), {"Paste JD": "jobinthebag add --key mn:j --jd-file FILE"})
+        self.assertEqual(cmds(jd), {"Paste description": "jobinthebag add --key mn:j --jd-file FILE"})
         self.assertEqual(cmds(short), {"Tailor it": "jobinthebag tailor mn:s"})
 
     def test_review_job_with_a_plan_offers_see_issues(self):
@@ -197,19 +174,10 @@ class CollectTests(DashboardCase):
         self.assertTrue(self.job(d, old)["followup"])
         self.assertFalse(self.job(d, fresh)["followup"])
         self.assertFalse(self.job(d, answered)["followup"])
-        self.assertIn("no reply after 15 days", self.job(d, old)["note"])
+        self.assertEqual(self.job(d, old)["note"], "Applied 1 Dec, marked by you. No reply after 15 days")
         self.assertIn({"label": "Mark no reply", "command": f"jobinthebag mark {old} no-reply"},
                       self.job(d, old)["commands"])
-        todo = {g["group"]: g for g in d["todo"]}
-        self.assertEqual((todo["followup"]["count"], todo["followup"]["companies"]), (1, ["Old Co"]))
-        html = dashboard.render(d)
-        self.assertIn("Follow up on 1 application", html)
-        self.assertIn('data-show="followup"', html)
-        self.assertIn('data-followup="1"', html)
-        self.assertIn("1 thing needs you <span class=\"accent\">today.</span>", html)
-        rows = {m.group(1): m.group(0) for m in re.finditer(r'<tr class="job".*?<div class="company">([^<]*)</div>.*?</tr>', html, re.S)}
-        self.assertNotIn("Waiting for a reply", rows["Old Co"])
-        self.assertIn("Waiting for a reply", rows["Fresh Co"])
+        self.assertEqual(d["filters"]["followup"], 1)
 
     def test_non_web_url_is_blanked(self):
         bad = self.add(url="javascript:alert(1)")
@@ -218,23 +186,13 @@ class CollectTests(DashboardCase):
         self.assertEqual(self.job(d, bad)["url"], "")
         self.assertEqual(self.job(d, good)["url"], "https://example.com/j/1")
 
-    def test_synced_at_is_last_sync_event(self):
-        a = self.add("exported", company="Alpha", role="Dev")
-        self.add("exported", company="Beta", role="Dev")
-        outcomes.mark(self.home, a, "applied", "2026-12-01", now=NOW)
-        self.assertIsNone(self.collect()["synced_at"])
-        later = datetime(2026, 12, 15, 8, 15, tzinfo=UTC)
-        outcomes.sync_apply(self.home, {"receipts": [
-            {"company": "Beta", "role": "Dev", "date": "2026-12-10", "evidence": "x"}]}, now=later)
-        self.assertEqual(self.collect()["synced_at"], db.iso(later))
-
     def test_notes_and_labels(self):
         k = self.add("exported", company="Alpha", role="Dev")
         outcomes.sync_apply(self.home, {"receipts": [
             {"company": "Alpha", "role": "Dev", "date": "2026-12-02", "evidence": "x"}]}, now=NOW)
         j = self.job(self.collect(), k)
         self.assertEqual((j["label"], j["group"], j["from_email"]), ("Applied", "applied", True))
-        self.assertEqual(j["note"], "Applied 2 Dec \u00b7 from email")
+        self.assertEqual(j["note"], "Applied 2 Dec, from email")
         d = self.add("dropped", reason="title: not a fit")
         self.assertEqual(self.job(self.collect(), d)["note"], "title: not a fit")
         self.assertEqual(self.job(self.collect(), d)["label"], "Filtered out")
@@ -312,13 +270,6 @@ class RenderTests(DashboardCase):
         self.assertNotIn("<b>x", html)
         self.assertNotIn("<i>", html)
         self.assertIn("&lt;/script&gt;", html)
-        block = re.search(r'<script type="application/json" id="jobs-data">(.*?)</script>', html, re.S).group(1)
-        self.assertNotIn("<", block)
-        self.assertNotIn(">", block)
-        self.assertNotIn("&", block)
-        self.assertIn("\\u003c", block)
-        data = json.loads(block)
-        self.assertEqual(data["jobs"][0]["company"], company)
 
     def test_only_web_urls_become_links(self):
         self.add(url="https://example.com/j/1")
@@ -341,34 +292,35 @@ class RenderTests(DashboardCase):
         out = job_out_dir(self.home, key, "Acme Ltd", "Dev")
         out.mkdir(parents=True)
         (out / "resume.pdf").write_bytes(b"%PDF")
-        row = re.search(r'<tr class="job".*?</tr>', self.page(), re.S).group(0)
+        row = re.search(r'<li class="job".*?</li>', self.page(), re.S).group(0)
         folder = quote(f"{out.parent.name}/Acme Ltd - Dev (li_125)/", safe="/")
-        posting = row.index('href="https://example.com/j/9"')
-        pdf = row.index(f'href="{folder}resume.pdf"')
-        opened = row.index(f'href="{folder}"')
-        self.assertLess(posting, pdf)
-        self.assertLess(pdf, opened)
-        self.assertIn(">Open posting<", row)
+        self.assertIn('<a class="role" href="https://example.com/j/9" target="_blank" rel="noopener noreferrer">', row)
+        self.assertLess(row.index(f'href="{folder}resume.pdf"'), row.index(f'href="{folder}"'))
         self.assertIn(">Open folder<", row)
-        self.assertIn('target="_blank"', row[posting - 80:posting + 80])
 
     def heading(self):
         return re.sub(r"<[^>]+>", "", re.search(r"<h1>(.*?)</h1>", self.page(), re.S).group(1))
 
-    def test_heading_counts_todo_jobs(self):
-        self.assertEqual(self.heading(), "Nothing needs you right now.")
-        for c in ("A", "B", "C"):
-            self.add("exported", company=c)
-        self.add("needs_review", company="D")
-        self.assertEqual(self.heading(), "4 things need you today.")
-
-    def test_heading_singular(self):
+    def test_heading_says_how_many_can_be_sent(self):
+        self.assertEqual(self.heading(), "Nothing to send right now")
         self.add("exported")
-        self.assertEqual(self.heading(), "1 thing needs you today.")
+        self.add("needs_review")
+        self.assertEqual(self.heading(), "1 resume is ready to send")
+        self.add("ready")
+        self.assertEqual(self.heading(), "2 resumes are ready to send")
 
-    def test_heading_accents_today(self):
-        self.add("exported")
-        self.assertIn('<span class="accent">today.</span>', self.page())
+    def test_the_line_below_has_only_the_numbers_there_are(self):
+        self.assertIn(">No applications yet.<", self.page())
+        a, b = self.add("exported"), self.add("exported")
+        outcomes.mark(self.home, a, "applied", "2026-12-01", now=NOW)
+        self.assertIn(">1 applied.<", self.page())
+        outcomes.mark(self.home, b, "applied", "2026-12-01", now=NOW)
+        outcomes.mark(self.home, b, "interview", now=NOW)
+        conn = db.connect(db_path(self.home))
+        db.finish_run(conn, db.start_run(conn, NOW), NOW)
+        conn.commit()
+        conn.close()
+        self.assertIn(">2 applied, 1 reply, 1 interview. Last run 16 Dec.<", self.page())
 
     def test_theme_switch_light_dark_auto(self):
         html = self.page()
@@ -380,36 +332,52 @@ class RenderTests(DashboardCase):
         for name in ("auto", "light", "dark"):
             self.assertIn(f"'{name}'", html)
 
-    def test_main_step_is_a_primary_button(self):
+    def test_each_row_has_at_most_one_primary_button(self):
         self.add("shortlisted", key="mn:s1")
+        self.add("exported", key="mn:e1")
+        self.add("dropped", key="mn:d1", reason="title")
         old = self.add("exported", key="mn:o1", company="Old Co")
         outcomes.mark(self.home, old, "applied", "2026-12-01", now=NOW)
-        html = self.page()
-        self.assertRegex(html, r'<button type="button" class="needs-js primary" data-cmd="jobinthebag tailor mn:s1">')
-        self.assertRegex(html, r'<button type="button" class="needs-js attn" data-cmd="jobinthebag mark mn:o1 no-reply">')
-        self.assertRegex(html, r'<button type="button" class="needs-js primary" data-show="followup">')
+        for app in (False, True):
+            html = dashboard.render(self.collect(), app=app)
+            rows = re.findall(r'<li class="job.*?</li>', html, re.S)
+            self.assertEqual(sorted(row.count("needs-js primary") for row in rows), [0, 0, 1, 1])
+        self.assertIn('class="needs-js primary" data-cmd="jobinthebag tailor mn:s1"', self.page())
 
-    def test_zero_tiles_are_muted_and_pipeline_bars_scale(self):
-        self.add("shortlisted", score=80)
-        self.add("dropped", reason="title")
-        html = self.outside_scripts(self.page())
-        self.assertRegex(html, r'<div class="tile zero"><div class="num">0</div><div class="lab">Interviews')
-        widths = re.findall(r'class="pbar[^"]*" style="width:(\d+)%"', html)
-        self.assertEqual(widths, ["100", "90", "80", "70", "60", "50"])
+    def test_follow_up_has_one_button_for_all(self):
+        self.assertNotIn('id="bulk"', self.page())
+        old = self.add("exported")
+        outcomes.mark(self.home, old, "applied", "2026-12-01", now=NOW)
+        self.assertIn('data-cmd="jobinthebag mark-stale --days 14">Mark all as no reply<', self.page())
+        self.assertIn('data-run="[&quot;mark-stale&quot;, &quot;--days&quot;, &quot;14&quot;]"', dashboard.render(self.collect(), app=True))
 
-    def test_pipeline_is_a_funnel_with_counts_inside(self):
-        self.add("shortlisted", score=80)
-        html = self.outside_scripts(self.page())
-        self.assertRegex(html, r'<div class="pbar" style="width:100%"><strong>1</strong> found</div>')
-        self.assertRegex(html, r'<div class="pbar last zero" style="width:50%"><strong>0</strong> applied</div>')
+    def test_gap_prompt_is_about_skills_and_never_in_the_rows(self):
+        self.assertNotIn('id="gaps"', self.page())
+        conn = db.connect(db_path(self.home))
+        for key, topics in (("gp:1", ("Go", "Rust")), ("gp:2", ("Go",))):
+            self.add("exported", key=key)
+            gaps.collect(conn, key, [{"topic": t, "text": f"No {t}"} for t in topics], NOW)
+        conn.close()
+        html = dashboard.render(self.collect(), app=True)
+        card = re.search(r'<section class="prompt".*?</section>', html, re.S).group(0)
+        self.assertIn("2 skills are missing from your resume", card)
+        self.assertIn("2 of your jobs ask for them.", card)
+        self.assertIn('data-tab="gaps">Answer now<', card)
+        self.assertIn('data-run="[&quot;gaps&quot;, &quot;later&quot;]">Later<', card)
+        self.assertIn('data-cmd="/jobinthebag:gaps">Answer now<', self.page())
+        gaps.later(self.home)
+        self.assertNotIn('id="gaps"', dashboard.render(self.collect(), app=True))
+
+    def test_only_a_weak_score_is_coloured(self):
+        high = self.collect()["thresholds"]["tailor"]
+        self.add("exported", score=high)
+        self.add("shortlisted", score=high - 5)
+        self.add("needs_jd")
+        self.assertEqual(re.findall(r'<div class="(fit[^"]*)"', self.page()), ["fit", "fit none", "fit weak"])
 
     def test_actions_have_icons(self):
         self.add("shortlisted", key="ic:s1", url="https://example.com/j/1")
-        self.add("exported", key="ic:e1", company="Ready Co")
-        html = self.page()
-        self.assertRegex(html, r'data-cmd="jobinthebag tailor ic:s1"><svg[^>]*aria-hidden="true".*?</svg>Tailor it</button>')
-        self.assertRegex(html, r'target="_blank" rel="noopener noreferrer"><svg.*?</svg>Posting</a>')
-        self.assertRegex(html, r'data-show="ready"><svg.*?</svg>Show (it|them)</button>')
+        self.assertRegex(self.page(), r'data-cmd="jobinthebag tailor ic:s1"><svg[^>]*aria-hidden="true".*?</svg>Tailor it</button>')
 
     def test_remove_button_on_live_rows_not_dropped(self):
         self.add("shortlisted", key="rv:s")
@@ -424,17 +392,15 @@ class RenderTests(DashboardCase):
         gone = self.add("exported", key="rv:b", company="Gone Co")
         workflow.remove(self.home, gone, now=NOW)
         data = self.collect()
-        self.assertEqual(data["tiles"]["ready"], 1)
-        self.assertEqual(data["todo"][0]["count"], 1)
-        self.assertEqual(data["todo"][0]["companies"], ["Kept Co"])
+        self.assertEqual((data["counts"]["ready"], data["filters"]["ready"], data["filters"]["all"]), (1, 1, 1))
         j = self.job(data, gone)
         self.assertTrue(j["removed"])
         self.assertEqual(j["commands"], [{"label": "Undo", "command": "jobinthebag unremove rv:b"}])
         self.assertEqual(data["jobs"][-1]["key"], gone)
-        row = re.search(r'<tr class="job removed"[^>]*data-removed="1".*?</tr>', self.page(), re.S).group(0)
+        row = re.search(r'<li class="job removed"[^>]*data-removed="1".*?</li>', self.page(), re.S).group(0)
         self.assertIn("Gone Co", row)
-        self.assertNotIn("Open PDF", row)
-        self.assertIn(".removed td", self.page())
+        self.assertNotIn("primary", row)
+        self.assertNotIn("More actions", row)
 
     def test_page_size_menu_defaults_to_ten(self):
         html = self.page()
@@ -458,7 +424,7 @@ class RenderTests(DashboardCase):
         html = self.page()
         sel = re.search(r'<select id="sort".*?</select>', html, re.S).group(0)
         self.assertEqual(re.findall(r'<option value="(\w+)"', sel), ["next", "fit", "new", "company"])
-        rows = re.findall(r'<tr class="job"[^>]*>', html)
+        rows = re.findall(r'<li class="job"[^>]*>', html)
         self.assertIn('data-i="0"', rows[0])
         self.assertIn('data-score="81.6"', rows[0])
         self.assertIn('data-company="zeta ltd"', rows[0])
@@ -466,9 +432,8 @@ class RenderTests(DashboardCase):
         self.assertIn('data-score="-1"', rows[1])
 
     def split_row(self, html, company):
-        row = re.search(r'<tr class="job[^"]*"[^>]*>(?:(?!</tr>).)*?>' + re.escape(company) + r'<.*?</tr>', html, re.S).group(0)
-        acts = re.search(r'<div class="acts">(.*)</div></td></tr>', row, re.S).group(1)
-        line, _, menu = acts.partition('<details class="more">')
+        row = next(x for x in re.findall(r'<li class="job.*?</li>', html, re.S) if f">{company}<" in x)
+        line, _, menu = re.search(r'<div class="acts">(.*)</div></li>', row, re.S).group(1).partition('<details class="more">')
         return row, line, menu
 
     def test_ready_row_is_one_line_with_the_rest_in_a_menu(self):
@@ -479,21 +444,9 @@ class RenderTests(DashboardCase):
         _, line, menu = self.split_row(self.page(), "Acme")
         self.assertIn("Mark applied", line)
         self.assertIn(">PDF<", line)
-        for gone in ("Open posting", "Open folder", "Remove"):
-            self.assertNotIn(gone, line)
-            self.assertIn(gone, menu)
+        self.assertEqual(re.findall(r"</svg>([^<]+)</", menu), ["Open folder", "Remove"])
         self.assertIn('aria-label="More actions"', menu)
         self.assertLess(menu.index("Open folder"), menu.index("Remove"))
-
-    def test_applied_and_review_rows_show_the_posting_button(self):
-        self.add("applied", key="mn:a", company="Applied Co", url="https://example.com/j/a")
-        self.add("needs_review", key="mn:r", company="Review Co", url="https://example.com/j/r")
-        html = self.page()
-        for company in ("Applied Co", "Review Co"):
-            _, line, menu = self.split_row(html, company)
-            self.assertIn(">Posting<", line)
-            self.assertNotIn("Open posting", menu)
-            self.assertIn("Remove", menu)
 
     def test_filtered_out_row_has_only_restore(self):
         self.add("dropped", company="Gone Co", reason="title")
@@ -509,7 +462,8 @@ class RenderTests(DashboardCase):
         self.assertIn('<a class="role" href="https://example.com/j/1" target="_blank" rel="noopener noreferrer">'
                       'Dev Lead</a>', row)
         row, _, _ = self.split_row(html, "Plain")
-        self.assertIn('<div class="muted">QA Lead</div>', row)
+        self.assertIn('<div class="role">QA Lead</div>', row)
+        self.assertLess(row.index("QA Lead"), row.index("Plain"))   # the title comes before the company
 
     def test_linked_title_has_a_dotted_underline(self):
         html = self.page()
@@ -528,28 +482,6 @@ class RenderTests(DashboardCase):
         self.assertNotIn("data-folder", row)
         self.assertIn("dblclick", html)
 
-    def test_status_menu_lists_present_statuses_with_counts(self):
-        from jobinthebag import workflow
-        self.add("withdrawn", company="W Co")
-        self.add("rejected", company="R1")
-        self.add("rejected", company="R2")
-        self.add("exported", company="Ready Co")
-        workflow.remove(self.home, self.add("offer", company="Gone"), now=NOW)
-        html = self.page()
-        sel = re.search(r'<select id="status".*?</select>', html, re.S).group(0)
-        self.assertIn('aria-label="Filter by status"', sel)
-        self.assertEqual(re.findall(r'<option value="([^"]*)">([^<]*)</option>', sel),
-                         [("", "Any status"), ("Ready to send", "Ready to send (1)"),
-                          ("Rejected", "Rejected (2)"), ("Withdrawn", "Withdrawn (1)")])
-        row = re.search(r'<tr class="job"[^>]*>(?=<td><div class="company">W Co)', html).group(0)
-        self.assertIn('data-status="Withdrawn"', row)
-
-    def test_status_filter_overrides_chips_and_is_kept_in_the_address(self):
-        html = self.page()
-        self.assertIn("statusSel", html)
-        self.assertIn("'st='", html)
-        self.assertIn("data-status", html)
-
     def test_script_keeps_place_in_the_address(self):
         html = self.page()
         self.assertIn("history.replaceState", html)
@@ -563,24 +495,21 @@ class RenderTests(DashboardCase):
         self.assertIn("Harbor Fintech", html)
         self.assertIn("Ready to send", html)
 
-    def test_tiles_and_pipeline_show(self):
-        k = self.add("exported", company="Alpha", role="Dev", score=84)
-        outcomes.mark(self.home, k, "applied", "2026-12-01", now=NOW)
-        html = self.outside_scripts(self.page())
-        for text in ("Response rate", "Interviews", "Pipeline", "matched filters", "resumes made"):
-            self.assertIn(text, html)
+    def test_a_row_says_what_where_and_when(self):
+        conn = db.connect(db_path(self.home))
+        db.insert_job(conn, dict(key="mn:w", source="manual", company="Acme", role="Dev", location="London, UK",
+                                 posted_at="2026-12-12T08:00:00Z"), NOW)
+        db.set_status(conn, "mn:w", "shortlisted", "", None, NOW)
+        conn.commit()
+        conn.close()
+        row, _, _ = self.split_row(self.page(), "Acme")
+        text = re.sub(r"<[^>]+>", " ", row)
+        for want in ("Dev", "Acme", "London, UK \u00b7 Posted 4 days ago", "Shortlisted", "Found 16 Dec"):
+            self.assertIn(want, text)
 
-    def test_pipeline_says_resume_when_there_is_exactly_one(self):
-        data = self.collect()
-        for n, text in ((0, "resumes made"), (1, "resume made"), (2, "resumes made")):
-            with self.subTest(n=n):
-                data["funnel"] = [("resumes made", n)]
-                self.assertIn(f"<strong>{n}</strong> {text}<", dashboard.render(data))
-
-    def test_response_rate_with_no_applications_says_none_yet(self):
-        self.add("exported", company="Alpha", role="Dev", score=84)
-        html = self.outside_scripts(self.page())
-        self.assertIn('<div class="num">None yet</div><div class="lab">Response rate</div>', html)
+    def test_search_finds_a_status(self):
+        self.add("rejected", company="R Co")
+        self.assertIn('data-search="r co engineer rejected"', self.page())
 
     def test_no_en_or_em_dashes_in_page(self):
         self.add("exported", company="Alpha", role="Dev", score=84)
@@ -621,7 +550,7 @@ class AppModeTests(DashboardCase):
         return dashboard.render(self.collect(), app=True)
 
     def row(self, html, key):
-        return re.search(r'<tr class="job[^"]*"[^>]*>(?:(?!</tr>).)*?' + re.escape(key) + r'.*?</tr>', html, re.S).group(0)
+        return re.search(r'<li class="job[^"]*"[^>]*>(?:(?!</li>).)*?' + re.escape(key) + r'.*?</li>', html, re.S).group(0)
 
     def runs(self, html):
         return [json.loads(html_unescape(a)) for a in re.findall(r'data-run="([^"]*)"', html)]
@@ -631,7 +560,7 @@ class AppModeTests(DashboardCase):
         self.add("dropped", key="ap:d", reason="title: not a fit")
         html = self.page()
         runs = self.runs(html)
-        self.assertIn(["mark", "ap:r", "applied"], runs)
+        self.assertIn(["export", "ap:r"], runs)
         self.assertIn(["remove", "ap:r"], runs)
         self.assertIn(["restore", "ap:d"], runs)
         buttons = re.sub(r"<script.*?</script>", "", html, flags=re.S)
@@ -659,17 +588,39 @@ class AppModeTests(DashboardCase):
         self.assertRegex(html, r'data-cmd="[^"]* add --key ap:j --jd-file FILE"')
         self.assertNotIn('"tailor"', " ".join(re.findall(r'data-run="[^"]*"', html)))
 
-    def test_app_title_link_and_applied_menu(self):
+    def test_app_title_link_and_applied_row(self):
         key = self.add("applied", key="ap:t1", company="App Co", role="Dev", url="https://example.com/j/t")
-        job_out_dir(self.home, key, "App Co", "Dev").mkdir(parents=True)
+        out = job_out_dir(self.home, key, "App Co", "Dev")
+        out.mkdir(parents=True)
+        (out / "resume.pdf").write_bytes(b"%PDF")
         row = self.row(self.page(), "ap:t1")
         self.assertIn('<button type="button" class="role" data-url="https://example.com/j/t">Dev</button>', row)
-        line, _, menu = re.search(r'<div class="acts">(.*)</div></td></tr>', row, re.S).group(1).partition(
-            '<details class="more">')
-        self.assertIn('class="markas"', line)
-        self.assertIn(">Posting<", line)
-        self.assertRegex(menu, r'data-open="[^"]*\(ap_t1\)/"')
+        self.assertNotIn("primary", row)
+        self.assertIn(">PDF<", row)
+        self.assertRegex(row, r'data-open="[^"]*\(ap_t1\)/"')
         self.assertIn('data-folder="1"', row)
+
+    def test_open_to_apply_comes_first_and_mark_applied_after_it(self):
+        key = self.add("exported", key="ap:o", company="Open Co", role="Dev", url="https://example.com/j/9?a=1&b=2")
+        out = job_out_dir(self.home, key, "Open Co", "Dev")
+        out.mkdir(parents=True)
+        self.assertIn(">Export<", self.row(self.page(), "ap:o"))   # no PDF yet
+        (out / "resume.pdf").write_bytes(b"%PDF")
+        row = self.row(self.page(), "ap:o")
+        ask = json.loads(html_unescape(re.search(r'data-apply="([^"]*)"', row).group(1)))
+        self.assertEqual(ask, {"key": key, "url": "https://example.com/j/9?a=1&b=2", "path": f"{out.parent.name}/{out.name}/"})
+        self.assertNotIn("Mark applied", row)
+        outcomes.opened(self.home, key, NOW)
+        row = self.row(self.page(), "ap:o")
+        self.assertNotIn("data-apply", row)
+        self.assertIn(">Mark applied<", row)
+
+    def test_a_ready_job_without_a_posting_goes_straight_to_mark_applied(self):
+        key = self.add("exported", key="ap:n")
+        out = job_out_dir(self.home, key)
+        out.mkdir(parents=True)
+        (out / "resume.pdf").write_bytes(b"%PDF")
+        self.assertIn(">Mark applied<", self.row(self.page(), "ap:n"))
 
     def test_links_become_open_buttons(self):
         key = self.add("exported", key="li:125", url="https://example.com/j/9")
@@ -682,10 +633,9 @@ class AppModeTests(DashboardCase):
         self.assertIn(f'data-open="{folder}resume.pdf"', row)
         self.assertIn(f'data-open="{folder}"', row)
         self.assertNotIn("href=", row)
-        self.assertIn(">Open posting<", row)
         self.assertIn(">PDF<", row)
 
-    def test_mark_as_menu_on_ready_and_applied_rows_only(self):
+    def test_the_status_is_the_menu_that_changes_it(self):
         ready = self.add("exported", key="ap:m1")
         applied = self.add("exported", key="ap:m2")
         outcomes.mark(self.home, applied, "applied", "2026-12-01", now=NOW)
@@ -694,10 +644,11 @@ class AppModeTests(DashboardCase):
         everything = ["applied", "replied", "interview", "offer", "rejected", "no-reply", "withdrawn"]
         self.assertEqual(self.menu_values(html, ready), everything)
         self.assertEqual(self.menu_values(html, applied), everything[1:])
-        self.assertNotIn('class="markas"', self.row(html, "ap:m3"))
+        self.assertEqual(self.menu_values(html, "ap:m3"), ["applied"])   # applied without a tailored resume
+        self.assertIn('<option value="">Shortlisted</option>', self.row(html, "ap:m3"))
 
     def menu_values(self, html, key):
-        menu = re.search(r'<select class="markas" data-key="' + re.escape(key) + r'".*?</select>', self.row(html, key), re.S)
+        menu = re.search(r'<select class="tag[^"]* markas" data-key="' + re.escape(key) + r'".*?</select>', self.row(html, key), re.S)
         return re.findall(r'<option value="([^"]+)"', menu.group(0)) if menu else None
 
     def test_mark_menu_leaves_out_the_current_status_and_applied_once_applied(self):
@@ -711,7 +662,7 @@ class AppModeTests(DashboardCase):
         self.add("exported", key="-h")
         html = self.page()
         self.assertNotIn("data-run=", html)
-        self.assertNotIn('class="markas"', html)
+        self.assertNotIn("<select class=\"tag", html)
 
     def test_urls_with_quotes_or_angle_brackets_are_not_offered(self):
         self.add("exported", key="ap:u1", url='https://example.com/a"b')
@@ -726,7 +677,7 @@ class AppModeTests(DashboardCase):
         self.add("exported", key="bad key;rm")
         html = self.page()
         self.assertNotIn("data-run=", html)
-        self.assertNotIn('class="markas"', html)
+        self.assertNotIn("<select class=\"tag", html)
 
     def test_hostile_text_is_inert_in_app_mode(self):
         company = "</script><img src=x onerror=alert(1)>"
@@ -750,7 +701,7 @@ class AppModeTests(DashboardCase):
         html = dashboard.render(self.collect())
         self.assertNotIn("data-run=", html)
         self.assertNotIn("postMessage", html)
-        self.assertNotIn('class="markas"', html)
+        self.assertNotIn("<select class=\"tag", html)
         self.assertIn("Read-only page", html)
 
     def test_no_en_or_em_dashes_in_app_page(self):
