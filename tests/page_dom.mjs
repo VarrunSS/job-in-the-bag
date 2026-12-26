@@ -31,12 +31,13 @@ export class Node {
 
 Node.wide = 800; Node.unseen = false;   // unseen: a frame that is not laid out yet, where everything measures 0
 
-/** Opens the page; `hash` is what the app kept from the last time. */
-export function openPage(hash = "") {
+const changed = f => { const d = JSON.parse(state); f(d); return JSON.stringify(d); };
+/** Opens the page; `hash` is what the app kept from the last time, and `change` edits its state first. */
+export function openPage(hash = "", change = null) {
   const list = new Node("div"), root = new Node("html"), sent = [], on = {}, observers = [];
   class ResizeObserver { constructor(f) { observers.push(f); } observe() {} }
   root.attrs["data-hash"] = hash;
-  const fixed = { state: { textContent: state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button") };
+  const fixed = { state: { textContent: change ? changed(change) : state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button") };
   const parent = { postMessage: m => sent.push(m) };
   const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
   const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };

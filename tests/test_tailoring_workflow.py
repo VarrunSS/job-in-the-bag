@@ -4,7 +4,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from jobinthebag import db, workflow
+from jobinthebag import config, db, workflow
 from jobinthebag.config import db_path, job_out_dir, job_work_dir, out_dir
 from jobinthebag.errors import ResumeError, WorkflowError
 from jobinthebag.resume import model
@@ -88,6 +88,38 @@ class TailorAction(TailorCase):
         self.assertEqual(Path(a["plan_out"]), job_work_dir(self.home, key) / "plan.json")
         self.assertEqual(self.job(key)["status"], "tailoring")
         self.assertEqual(self.nxt(), a)                  # the same open action comes back
+
+    def limit(self, n):
+        with open(self.home / "bullets.toml", "a", encoding="utf-8") as f:
+            f.write(f"\n[most.A]\nExamplecorp = {n}\n")
+
+    def test_a_plan_over_a_bullet_limit_is_sent_back(self):
+        self.limit(1)
+        self.add_job()
+        a = self.nxt()
+        self.assertEqual(a["most"], {"Examplecorp": 1})
+        with self.assertRaisesRegex(WorkflowError, "may have at most 1"):
+            self.submit(a, self.plan_result(a, GOOD))
+        self.assertIn("bullet-limit", " ".join(self.nxt()["check_fails"]))
+        short = {**GOOD, "roles": {**GOOD["roles"], "Examplecorp": GOOD["roles"]["Examplecorp"][:1]}}
+        with self.assertRaises(WorkflowError) as e:   # what else is wrong with the shorter plan is not about the limit
+            self.submit(a, self.plan_result(a, {**short, "headline": ""}))
+        self.assertNotIn("at most", str(e.exception))
+
+    def test_the_limit_reaches_a_fix_and_spares_a_resume_that_is_done(self):
+        self.add_job()
+        c = self.tailor_pass()
+        self.limit(1)
+        self.submit(c, {"score": 78, "verdict": "send", "fixes": ["Shorten the first bullet"], "gaps": []})
+        self.assertEqual(self.nxt()["most"], {"Examplecorp": 1})
+
+    def test_a_waiting_resume_ignores_a_later_limit(self):
+        key = self.to_ready()
+        self.limit(1)
+        profile = config.load_profile(self.home)
+        plan = job_work_dir(self.home, key) / "plan.json"
+        data = workflow._load_tailor_data(self.home, profile, "A", plan.parent)
+        self.assertEqual([r.name for r in workflow._evaluate(profile, data, plan)[1].results if r.level == "FAIL"], [])
 
     def test_threshold_and_status(self):
         self.add_job(score=69)                           # below thresholds.tailor

@@ -38,19 +38,22 @@ def longest_pages(track: dict[str, Any], bank: list[Bullet], track_name: str, mo
 
 def recommend(track: dict[str, Any], bank: list[Bullet], track_name: str, paper: str = "A4") -> dict[str, int]:
     """The most bullets of each company that keep the resume within 2 pages, even when the longest ones are picked.
-    Newer jobs get more. Each company keeps at least one, also when that is already too long."""
+    Newer jobs get more. Room that is left over goes to bullets a company does not have yet, up to its share. Each
+    company keeps at least one, also when that is already too long."""
     texts = _texts(track, bank, track_name)
     newest = sorted((w for w in track["work"] if w["name"] in texts), key=lambda w: w.get("startDate") or "", reverse=True)
     share = {w["name"]: _SHARES[i] if i < len(_SHARES) else 1 for i, w in enumerate(newest)}
     most = dict.fromkeys(share, 1)
-    room = {role for role in share if len(texts[role]) > 1}
-    while room:
-        role = min((r for r in share if r in room), key=lambda r: most[r] / share[r])
-        more = {**most, role: most[role] + 1}
-        if _pages(track, texts, more, paper) > PAGES:
-            room.discard(role)
-            continue
-        most = more
-        if most[role] >= min(len(texts[role]), ENOUGH):
-            room.discard(role)
+    later = {role: found + found[:1] * (share[role] - len(found)) for role, found in texts.items()}
+    for able, top in ((texts, ENOUGH), (later, max(_SHARES))):
+        room = {role for role in share if most[role] < min(len(able[role]), top)}
+        while room:
+            role = min((r for r in share if r in room), key=lambda r: most[r] / share[r])
+            more = {**most, role: most[role] + 1}
+            if _pages(track, able, more, paper) > PAGES:
+                room.discard(role)
+                continue
+            most = more
+            if most[role] >= min(len(able[role]), top):
+                room.discard(role)
     return {w["name"]: most[w["name"]] for w in track["work"] if w["name"] in most}

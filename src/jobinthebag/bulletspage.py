@@ -169,18 +169,18 @@ function mostOf(r,have){
     n.disabled=!!editor;
     return many?h('label',{},[h('span',{text:t}),n]):n;})));
 }
-function fitNote(){   /* what keeps a resume within 2 pages, until that is what is set */
-  var all={},says=[],over=false,own=false;
+function fitNote(){   /* only when a resume can run past 2 pages with what is set */
+  var all={},says=[],own=false;
   LIMITED.forEach(function(t){
     var l=state.limits[t],names=Object.keys(l.fits),diff=names.filter(function(r){return l.most[r]!==l.fits[r];});
-    if(!diff.length)return;
+    if(!diff.length||l.pages<=2)return;
     all[t]={};diff.forEach(function(r){all[t][r]=l.fits[r];});
-    over=over||l.pages>2;own=own||l.template;
+    own=own||l.template;
     says.push((LIMITED.length>1?t+': ':'')+names.map(function(r){return r+' '+l.fits[r];}).join(', '));});
   if(!says.length&&!limitWhy)return null;
   var use=button('Use recommended',function(){setMost(all);});use.disabled=!!editor;
-  return h('div',{class:'fits'},[h('p',{text:(over?'With what is set now, a resume can run past 2 pages. ':'')+'To stay within 2 pages, keep at most this many bullets: '+says.join('. ')+'.'
-    +(own?' This is an estimate: your own Word template may fit more or fewer.':'')}),use,h('p',{class:'bad',role:'status',text:limitWhy})]);
+  return h('div',{class:'fits'},[says.length?h('p',{text:'With what is set now, a resume can run past 2 pages. To stay within them, keep at most this many bullets: '+says.join('. ')+'.'
+    +(own?' This is an estimate: your own Word template may fit more or fewer.':'')}):null,says.length?use:null,h('p',{class:'bad',role:'status',text:limitWhy})]);
 }
 function draw(){
   var terms=words(search),shown=0,tip=fitNote();

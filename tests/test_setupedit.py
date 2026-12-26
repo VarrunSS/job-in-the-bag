@@ -360,7 +360,7 @@ class LimitsTest(SetupTest):
 
     def test_what_fits_is_offered_once(self):
         got = setupedit.current(self.home)["limits"]["companies"]
-        self.assertEqual(got, [{"name": "Examplecorp", "fits": 2, "have": 2}, {"name": "Testco", "fits": 1, "have": 1}])
+        self.assertEqual(got, [{"name": "Examplecorp", "fits": 6, "have": 2}, {"name": "Testco", "fits": 5, "have": 1}])
         self.save(limits={"Examplecorp": 2, "Testco": None})
         self.assertEqual(model.load_most(self.bank), {"main": {"Examplecorp": 2}})
         self.assertEqual([m for level, m in validate_profile_data(self.home) if level == "FAIL"], [])

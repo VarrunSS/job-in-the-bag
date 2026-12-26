@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { openPage, runTests } from "./page_dom.mjs";
 
-function open() {
-  const { id, list, sent, on, parent } = openPage();
+function open(change) {
+  const { id, list, sent, on, parent } = openPage("", change);
   const buttons = t => list.all().filter(n => n.tag === "button" && n.textContent === t);
   return { id, list, on, parent, buttons, press: t => buttons(t)[0].onclick(),
     set: (i, v) => { id(i).value = v; id(i).on.input(); },
@@ -68,8 +68,11 @@ const tests = {
     menu.value = "3"; menu.on.change();
     assert.deepEqual(p.saved(), { most: { A: { Examplecorp: 3 } } });
   },
+  "nothing is said when everything fits"() {
+    assert.doesNotMatch(open(d => { d.limits.A.pages = 2; }).list.textContent, /recommended this|run past 2 pages/);
+  },
   "what fits 2 pages is set with one click"() {
-    const p = open(); assert.match(p.list.textContent, /To stay within 2 pages, keep at most this many bullets: Examplecorp \d/);
+    const p = open(); assert.match(p.list.textContent, /can run past 2 pages\. To stay within them, keep at most this many bullets: Examplecorp \d/);
     p.press("Use recommended");
     assert.deepEqual(Object.keys(p.saved().most.A).sort(), ["Examplecorp", "Samplesoft", "Testco"]);
   },

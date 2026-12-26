@@ -39,6 +39,7 @@ color:var(--text);resize:vertical}
 .company{display:flex;gap:10px 16px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
 .company .name{flex:1;min-width:0;overflow-wrap:anywhere}
 .company p{margin:0}
+.company select{width:176px}
 .used{flex:1 1 100%;display:flex;gap:4px 14px;flex-wrap:wrap;font-size:14px;border:0;margin:0;padding:0}
 .used label,.tick{display:flex;gap:6px;align-items:center}
 .tick{margin:8px 0}
@@ -251,7 +252,7 @@ function review(){
 function limits(){
   var most={};
   return [h('h2',{tabindex:'-1',text:'How many bullets for each company?'}),
-    p('These are the most that fit on 2 pages. Each resume uses the ones that suit the job best, never more than this. You can change it later on the Bullets tab.','muted')]
+    p('These numbers keep a resume within 2 pages. Each resume uses the ones that suit the job best, never more than this. You can change it later on the Bullets tab.','muted')]
     .concat(state.limits.companies.map(function(c){
       most[c.name]=c.fits;
       return h('div',{class:'company'},[h('div',{class:'name'},[h('strong',{text:c.name}),p('You have '+c.have+(c.have===1?' bullet':' bullets'),'muted small')]),

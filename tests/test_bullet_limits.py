@@ -56,15 +56,26 @@ class RecommendTest(unittest.TestCase):
         longer = [Bullet(**{**vars(x), "text": x.text + " " + x.text[::-1] + " more"}) for x in b]
         self.assertLess(sum(fit.recommend(t, longer, "A").values()), sum(fit.recommend(t, b, "A").values()))
 
-    def test_no_more_than_there_are_and_only_this_track(self):
-        b = bank(One=2, Two=3)
-        b[4].tracks = ["B"]
-        self.assertEqual(fit.recommend(track("One", "Two", "Three"), b, "A"), {"One": 2, "Two": 2})
+    def test_a_short_resume_leaves_room_for_bullets_to_come(self):
+        t, b = track("One", "Two", "Three"), bank(One=2, Two=3)
+        self.assertEqual(fit.recommend(t, b, "A"), {"One": 6, "Two": 5})
+        roles = [f"R{i}" for i in range(7)]
+        t, b = track(*roles), bank(**dict.fromkeys(roles, 2))
+        most = fit.recommend(t, b, "A")
+        self.assertTrue(all(n >= 2 for n in most.values()))
+        self.assertLessEqual(fit.longest_pages(t, bank(**most), "A", {}), 2)     # once there are that many
+
+    def test_bullets_of_another_track_do_not_count(self):
+        b = bank(One=9, Two=1)
+        for x in b[:9]:
+            x.tracks = ["B"]
+        self.assertEqual(list(fit.recommend(track("One", "Two"), b, "A")), ["Two"])
 
     def test_wordings_of_one_achievement_count_once(self):
         text = "Cut the median response time of the pricing service by caching tariff lookups in Redis"
         b = [Bullet(id="a", role="One", text=text + "."), Bullet(id="b", role="One", text=text + " and moving reports.")]
-        self.assertEqual(fit.recommend(track("One"), b, "A"), {"One": 1})
+        one = fit.longest_pages(track("One"), b[1:], "A", {})
+        self.assertEqual(fit.longest_pages(track("One"), b, "A", {}), one)
 
     def test_every_company_keeps_one(self):
         roles = [f"R{i}" for i in range(30)]

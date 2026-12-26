@@ -20,8 +20,11 @@ class BulletsPageTest(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.home = copy_home(Path(self.tmp.name))
 
-    def page(self):
-        return bulletspage.render(bulletedit.current(self.home))
+    def page(self, pages=None):
+        state = bulletedit.current(self.home)
+        if pages:
+            state["limits"]["A"]["pages"] = pages
+        return bulletspage.render(state)
 
     def test_state_reaches_the_page(self):
         state = bulletedit.current(self.home)
@@ -59,7 +62,7 @@ class BulletsPageTest(unittest.TestCase):
         bulletedit.save(self.home, bulletedit.current(self.home)["base"], {"add": {
             "role": old["role"], "text": old["text"][:-1] + " (with weekly releases).", "skills": old["skills"],
             "tags": ["extra"], "tracks": old["tracks"]}}, NOW)
-        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("bullets_page.mjs"))], input=self.page(),
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("bullets_page.mjs"))], input=self.page(pages=2.4),
                            capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 

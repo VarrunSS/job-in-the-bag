@@ -13,7 +13,7 @@ function start() {
 await runTests({
   "the recommended numbers are filled in"() {
     const p = start();
-    assert.match(p.list.textContent, /the most that fit on 2 pages/);
+    assert.match(p.list.textContent, /keep a resume within 2 pages/);
     assert.match(p.list.textContent, /You have 12 bullets/); assert.match(p.list.textContent, /You have 1 bullet(?!s)/);
     assert.equal(p.menu("Examplecorp").value, "5");
     p.next(); assert.deepEqual(p.saved(), { limits: { Examplecorp: 5, Testco: 1 } });
