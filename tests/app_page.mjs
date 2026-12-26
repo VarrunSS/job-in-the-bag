@@ -339,6 +339,16 @@ const tests = {
       assert.equal(app.$("msg").textContent, "Undone."); assert.equal(app.$("msgundo").hidden, true);
     }
   },
+  async "a change updates the page that is there, and Refresh loads it afresh"() {
+    const app = await open(); const was = app.$("frame").srcdoc = "kept"; app.sent.length = 0;
+    app.say({ type: "run", args: ["mark", "li:1", "applied"] }); await app.settle();
+    app.$("msgundo").onclick(); await app.settle();
+    app.say({ type: "apply", key: "li:1", url: "https://example.com/", path: "" }); await app.settle();
+    assert.equal(app.$("frame").srcdoc, was);
+    assert.deepEqual(app.sent.map(m => [m.type, m.html]), Array(3).fill(["page", '<html lang="en">jobs']));
+    app.$("refresh").onclick(); await app.settle();
+    assert.equal(app.shown(), "jobs"); assert.equal(app.sent.length, 3);
+  },
   async "an undo that is refused says why, and a step with nothing to take back has no undo"() {
     const app = await open({ replies: { "unmark li:1": [{ code: 1, err: "error: li:1 has changed since\n" }] } });
     app.say({ type: "run", args: ["mark", "li:1", "applied"] }); await app.settle();

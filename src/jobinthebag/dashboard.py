@@ -249,11 +249,11 @@ CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'
 _LIGHT = ("--bg:#f4f5fb;--card:#fff;--text:#14162b;--muted:#585d76;--line:#e3e5f0;--accent:#4f46e5;"
           "--accent-bg:#eef0ff;--btn:#4f46e5;--ok:#116932;--ok-bg:#e3f5ea;--warn:#a15c07;--warn-bg:#fdf1dc;--bad:#b42318;"
           "--bad-bg:#fdeceb;--mute-bg:#eef0f5;--hover:#fafaff;"
-          "--shadow:0 1px 2px rgba(20,22,43,.04),0 6px 20px rgba(20,22,43,.06);color-scheme:light")
+          "--on-badge:#fff;--shadow:0 1px 2px rgba(20,22,43,.04),0 6px 20px rgba(20,22,43,.06);color-scheme:light")
 _DARK = ("--bg:#0e1020;--card:#181a2f;--text:#eceefb;--muted:#a3a7c2;--line:#2a2d4a;--accent:#9b95ff;"
          "--accent-bg:#26285a;--btn:#5b52ee;--ok:#4ade80;--ok-bg:#12301f;--warn:#fbbf24;--warn-bg:#3a2c0c;--bad:#f87171;"
          "--bad-bg:#3b1515;--mute-bg:#23263f;--hover:#1d2038;"
-         "--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);color-scheme:dark")
+         "--on-badge:#0e1020;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);color-scheme:dark")
 
 _CSS = """
 :root{@LIGHT@}
@@ -307,16 +307,17 @@ border-radius:14px}
 #bulk{margin:0 0 12px}
 #rows{list-style:none;margin:0;padding:0;overflow:clip;background:var(--card);border:1px solid var(--line);border-radius:14px}
 #rows:not(:has(>.job:not([hidden]))){display:none}
-.job{display:grid;grid-template-columns:30px minmax(0,1fr) 184px 262px;gap:4px 16px;padding:16px 18px;align-items:start;
+.job{display:grid;grid-template-columns:38px minmax(0,1fr) 208px 262px;gap:4px 16px;padding:16px 18px;align-items:start;
 border-top:1px solid var(--line);overflow-wrap:anywhere}
 .job[hidden]{display:none}
 .job:first-child{border-top-color:transparent}
 .job:hover{background:var(--hover)}
-.fit{font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
-.fit.weak{color:var(--warn)}
-.fit.none{color:var(--muted);font-weight:400}
+.fit{display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;font-weight:700;
+font-variant-numeric:tabular-nums;background:var(--mute-bg);color:var(--muted)}
+.fit.ok{background:var(--ok);color:var(--on-badge)}
+.fit.warn{background:var(--warn);color:var(--on-badge)}
 .company{font-weight:500}
-.where .muted{margin-top:3px}
+.where .muted{margin-top:3px;padding-left:12px}   /* in line with the words in the label above */
 .job .acts{justify-content:flex-end}
 .job.removed>:not(.acts){opacity:.55}
 .job.removed .what,.job.removed .tag{text-decoration:line-through}
@@ -367,11 +368,11 @@ flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--line
 .js #pager[hidden]{display:none}
 button:disabled{opacity:.45;cursor:default;border-color:var(--line);color:var(--text);filter:none}
 @media (max-width:900px){
-.job{grid-template-columns:30px minmax(0,1fr)}
+.job{grid-template-columns:38px minmax(0,1fr)}
 .job .where,.job .acts{grid-column:2;margin-top:6px}
 .job .acts{justify-content:flex-start;flex-wrap:wrap}
 .job .where{display:flex;gap:4px 10px;align-items:center;flex-wrap:wrap}
-.where .muted{margin:0}
+.where .muted{margin:0;padding:0}
 .job .acts:has(>.more:only-child){grid-area:1/2;justify-self:end;margin:0}   /* only the menu: beside the title, not on a line of its own */
 .job:has(>.acts>.more:only-child) .what{grid-area:1/2;padding-right:44px}
 }
@@ -398,7 +399,6 @@ var rows=Array.prototype.slice.call(document.querySelectorAll('li.job'));
 var chips=Array.prototype.slice.call(document.querySelectorAll('[data-filter-chip]'));
 var search=document.getElementById('q'),empty=document.getElementById('empty');
 var copied=document.getElementById('copied'),box=document.getElementById('cmdbox');
-var bulk=document.getElementById('bulk');
 var current='all',SIZES=[10,25,50],PAGE=10,page=0,sortBy='next';
 try{var ps=parseInt(localStorage.getItem('jobinthebag-page-size'),10);if(SIZES.indexOf(ps)>=0)PAGE=ps;}catch(e){}
 var body=document.getElementById('rows'),sortSel=document.getElementById('sort'),sizeSel=document.getElementById('size');
@@ -436,6 +436,10 @@ function apply(){
   info.textContent='Page '+(page+1)+' of '+pages+' ('+(list.length-gone)+' jobs'+(gone?', '+gone+' removed':'')+')';
   prev.disabled=page===0;next.disabled=page>=pages-1;
   writeHash(q);
+  showChips();
+}
+function showChips(){
+  var bulk=document.getElementById('bulk');
   chips.forEach(function(c){   /* a filter with no jobs is only in the way, unless it is the one in use */
     var f=c.getAttribute('data-filter-chip');
     c.setAttribute('aria-pressed',f===current?'true':'false');
@@ -470,9 +474,39 @@ function goPage(d){page+=d;apply();
   document.getElementById('jobs').scrollIntoView({behavior:calm?'auto':'smooth'});}
 prev.addEventListener('click',function(){goPage(-1);});
 next.addEventListener('click',function(){goPage(1);});
-chips.forEach(function(c){c.addEventListener('click',function(){current=c.getAttribute('data-filter-chip');page=0;apply();});});
-search.addEventListener('input',function(){page=0;apply();});
-sortSel.addEventListener('change',function(){sortBy=sortSel.value;page=0;apply();});
+/* After a change the app sends the page again. Each job is updated where it is: it keeps its place, and stays in the list
+   it was in, until the user picks a filter, sorts or searches. */
+var ARRANGE=['data-group','data-followup','data-removed','data-i','data-score','data-search'];
+function settle(){
+  rows.forEach(function(r){if(r.next)ARRANGE.forEach(function(a){r.setAttribute(a,r.next.getAttribute(a));});r.next=null;});
+  page=0;apply();
+}
+function between(d,fn){   /* what is above the list: the first-time checklist and the gap prompt */
+  var n=d.querySelector('header').nextSibling,end=d.getElementById('jobs'),after;
+  for(;n&&n!==end;n=after){after=n.nextSibling;fn(n);}
+}
+document.addEventListener('newpage',function(e){
+  var d=e.detail,fresh={},at=document.activeElement,held=at&&at.closest&&at.closest('.job');
+  Array.prototype.forEach.call(d.querySelectorAll('li.job'),function(r){fresh[r.getAttribute('data-key')]=r;});
+  rows.forEach(function(r){
+    var n=fresh[r.getAttribute('data-key')];if(!n)return;
+    r.className=n.className;r.next=n;
+    ['data-folder','title'].forEach(function(a){if(n.hasAttribute(a))r.setAttribute(a,n.getAttribute(a));else r.removeAttribute(a);});
+    if(r.innerHTML!==n.innerHTML)r.innerHTML=n.innerHTML;
+  });
+  document.querySelector('header>div').innerHTML=d.querySelector('header>div').innerHTML;
+  between(document,function(n){n.remove();});
+  between(d,function(n){document.getElementById('jobs').before(document.importNode(n,true));});
+  chips.forEach(function(c,i){c.querySelector('.n').textContent=d.querySelectorAll('[data-filter-chip] .n')[i].textContent;});
+  var was=document.getElementById('bulk'),now=d.getElementById('bulk');
+  if(was)was.remove();
+  if(now)body.before(document.importNode(now,true));
+  showChips();
+  if(held&&!held.contains(document.activeElement)){var to=held.querySelector('.acts button,.acts summary');if(to)to.focus({preventScroll:true});}
+});
+chips.forEach(function(c){c.addEventListener('click',function(){current=c.getAttribute('data-filter-chip');settle();});});
+search.addEventListener('input',settle);
+sortSel.addEventListener('change',function(){sortBy=sortSel.value;settle();});
 sizeSel.addEventListener('change',function(){PAGE=parseInt(sizeSel.value,10)||SIZES[0];page=0;
   try{localStorage.setItem('jobinthebag-page-size',String(PAGE));}catch(e){}
   apply();});
@@ -560,6 +594,10 @@ document.addEventListener('change',function(e){
 new MutationObserver(function(){
   send({type:'state',theme:root.getAttribute('data-theme')||'auto',hash:root.getAttribute('data-hash')||''});
 }).observe(root,{attributes:true,attributeFilter:['data-theme','data-hash']});
+window.addEventListener('message',function(e){
+  if(e.source!==parent||!e.data||e.data.jitb!==1||e.data.type!=='page')return;
+  document.dispatchEvent(new CustomEvent('newpage',{detail:new DOMParser().parseFromString(String(e.data.html),'text/html')}));
+});
 var y=parseInt(root.getAttribute('data-scroll')||'0',10);if(y>0)window.scrollTo(0,y);   /* back where the user was */
 var t;window.addEventListener('scroll',function(){clearTimeout(t);
   t=setTimeout(function(){send({type:'scroll',y:Math.round(window.scrollY)});},150);});
@@ -634,10 +672,10 @@ def _updated(iso_text: str) -> str:
 
 
 def _score(score: Any, th: dict[str, int]) -> str:
-    """The fit score as a plain number. Only a weak one gets a colour."""
+    """The fit score: green when it earns a resume, amber when it is on the shortlist, grey below that."""
     if score is None:
-        return '<div class="fit none" title="Not scored yet"><span class="sr">Not scored yet</span><span aria-hidden="true">-</span></div>'
-    cls = "fit weak" if score < th["tailor"] else "fit"
+        return '<div class="fit" title="Not scored yet"><span class="sr">Not scored yet</span><span aria-hidden="true">-</span></div>'
+    cls = "fit ok" if score >= th["tailor"] else "fit warn" if score >= th["shortlist"] else "fit"
     return f'<div class="{cls}" title="Fit score, out of 100"><span class="sr">Fit </span>{esc(int(round(score)))}</div>'
 
 
@@ -723,7 +761,7 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
         tip = ' title="Old posting: it may have closed"' if j["stale"] else ""
         details = f'<div class="{cls}"{tip}>{esc(j["details"])}</div>'
     return (f'<li class="job{" removed" if removed else ""}" data-removed="{1 if removed else 0}" '
-            f'data-group="{esc(j["group"])}" data-search="{esc(search)}" data-i="{i}" '
+            f'data-key="{esc(j["key"])}" data-group="{esc(j["group"])}" data-search="{esc(search)}" data-i="{i}" '
             f'data-score="{esc(-1 if j["score"] is None else j["score"])}" data-found="{esc(j["found_at"])}" '
             f'data-company="{esc((j["company"] or "").lower())}" data-followup="{1 if j["followup"] else 0}"'
             f'{folder_attr}{" hidden" if j["group"] == "dropped" else ""}>'

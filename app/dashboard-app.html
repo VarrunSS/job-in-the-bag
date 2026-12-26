@@ -202,7 +202,9 @@ async function step(act) {
 }
 
 // Load the open tab. False when it could not; `done` is what had just finished, so the message can say so.
-async function load(note, done, undo) {   // `undo` takes back what was done, and is offered even when the page cannot reload
+// `undo` takes back what was done, and is offered even when the page cannot reload. With `done` on the Jobs tab the page
+// that is there is updated in place: jobs keep their place, and nothing goes blank while another window covers the app.
+async function load(note, done, undo) {
   closeAsk();
   if (!saved.py || !saved.dir) { showWelcome(); return false; }
   say(note || "Loading...", "busy");
@@ -223,6 +225,9 @@ async function load(note, done, undo) {   // `undo` takes back what was done, an
   outDir = String(payload.out_dir || "");
   const open = Number.isInteger(payload.gaps) ? payload.gaps : 0;
   $("gapcount").textContent = open || ""; $("gapcount").hidden = !open;
+  if (done && view === "jobs" && shown === "jobs") {
+    $("frame").contentWindow.postMessage({ jitb: 1, type: "page", html: payload.html }, "*"); return true;
+  }
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
   const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.hash) || "";
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";

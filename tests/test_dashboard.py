@@ -368,12 +368,17 @@ class RenderTests(DashboardCase):
         gaps.later(self.home)
         self.assertNotIn('id="gaps"', dashboard.render(self.collect(), app=True))
 
-    def test_only_a_weak_score_is_coloured(self):
-        high = self.collect()["thresholds"]["tailor"]
-        self.add("exported", score=high)
-        self.add("shortlisted", score=high - 5)
-        self.add("needs_jd")
-        self.assertEqual(re.findall(r'<div class="(fit[^"]*)"', self.page()), ["fit", "fit none", "fit weak"])
+    def test_scores_are_coloured_by_what_they_earn(self):
+        th = self.collect()["thresholds"]
+        for score in (th["tailor"], th["tailor"] - 1, th["shortlist"], th["shortlist"] - 1, None):
+            self.add("exported", score=score)
+        self.assertEqual(sorted(re.findall(r'<div class="(fit[^"]*)"', self.page())), ["fit", "fit", "fit ok", "fit warn", "fit warn"])
+
+    def test_every_row_can_be_found_again_when_the_app_sends_a_new_page(self):
+        self.add("exported", key="li:1")
+        page = dashboard.render(self.collect(), app=True)
+        self.assertIn('data-key="li:1" data-group="ready"', page)
+        self.assertIn("'newpage'", page)
 
     def test_actions_have_icons(self):
         self.add("shortlisted", key="ic:s1", url="https://example.com/j/1")

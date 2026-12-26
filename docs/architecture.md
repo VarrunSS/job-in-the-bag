@@ -256,9 +256,11 @@ The critic writes gaps as `{"topic", "text"}` objects (plain strings are still a
 - **Opening things.** The job title links the posting (new tab). Double-clicking a row that has a resume folder opens it.
 - **Filters.** All, Send, Review, Paste description, Follow up, Applied and Filtered out, each with its count. Follow up has one button for the whole list, Mark all as no reply.
 - **The list.** The page script pages it 10, 25 or 50 rows at a time (10 by default), sorts it (next step, fit, newest, company) and searches it by job, company and status label.
+- **A change keeps the list still.** In the app, a job that was marked, removed or undone is updated where it is. It stays in the list and at the place it was until the user picks a filter, sorts, searches or refreshes. The counts change at once.
+- **The score** is green at `thresholds.tailor` or above, amber at `thresholds.shortlist` or above, and grey below that.
 - **Narrow windows.** Rows stack below 900px, and nothing scrolls sideways. Animations are off when the system asks for reduced motion.
 - **Themes.** A Theme button cycles Auto (follows the system), Light and Dark. A small script in the page head applies the choice before the page draws.
-- **Removed jobs** stay in their list, struck out and faded, at the bottom, with Undo as their only action. They are left out of the headline and the filter counts.
+- **Removed jobs** stay in their list, struck out and faded, with Undo as their only action. They are left out of the headline and the filter counts.
 - **App mode.** `jobinthebag dashboard --app` prints the page for the desktop app as JSON, and `--view` prints another page (see `APP_VIEWS`). See [the desktop app design](design/desktop-app.md).
 
 ### Buttons

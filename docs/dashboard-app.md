@@ -39,6 +39,8 @@ The **Jobs** tab opens with how many resumes are ready to send. Each job shows i
 - **Follow up** lists applications with no reply after 14 days. **Mark all as no reply** asks first.
 - **Undo** is in the message after each change to a job, for about 12 seconds. Removed jobs also keep an Undo in their row.
 
+A job you change stays where it is, so you can see its new status. The list is sorted and filtered again when you pick a filter, sort, search or choose Refresh.
+
 To find jobs by outcome, such as rejected or withdrawn, type the word in the search box.
 
 When jobs ask for skills your resume does not show, one line above the list says so. **Answer now** opens the Gaps tab, and **Later** hides the line until a new gap turns up.

@@ -46,7 +46,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 - Asks in the page before Mark all as no reply. Remove does not ask, since Undo brings the job back.
 - Offers Undo after a mark, a remove or Mark all as no reply. The undo commands are built by the app page from what it ran, never taken from the frame.
 - Open to apply (`{type: "apply", key, url, path}`) opens the folder and the posting, then runs `opened KEY`.
-- Runs one command or reload at a time, shows its result in a short message over the page (Check shows its full output), then reloads the dashboard.
+- Runs one command or reload at a time, shows its result in a short message over the page (Check shows its full output), then asks the engine for the page again and sends it to the frame (`{type: "page", html}`). The framed page updates its rows in place; it is not loaded afresh, so the list does not jump and nothing goes blank while another window covers the app.
 - Opens only PDFs and folders under the output folder, with the app's `shell.openPath`, and http(s) URLs with the system's default browser.
 - Outside the installed app it shows an Install button.
 
