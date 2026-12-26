@@ -161,14 +161,20 @@ def _location_drop(job: Any, profile: Profile) -> str:
     return f"location outside search area ({loc})"
 
 
-# "Smart contract" is a technology, and "contract testing" or "contract manager" is the work, not the terms.
-_CONTRACT = re.compile(r"\b(?:day[ -]rate|fixed[ -]term|ftc|ir35|contractors?|freelance)\b"
-                       r"|(?<!smart )\bcontract\b(?![ -](?:test|manage|admin|law|negotiat|analy|driven|first))", re.I)
+# Only what clearly states the terms: "(contract)", "- contract", "6 month contract", or before a job title. "Contract
+# Lifecycle Engineer" or "Contractor Portal Engineer" may be the work itself, so scoring decides those.
+_TERM = r"(?:contract(?:or)?|ftc|freelance)"
+_CONTRACT = re.compile(rf"\b(?:day[ -]rate|fixed[ -]term|ir35)\b|\d ?(?:pd|p/d)\b|\b\d+[ +-]*(?:month|week|mth)s?[ -]+{_TERM}\b"
+                       rf"|[(\[|/,:-] *{_TERM}(?= *(?:$|[)\]|/,:]| - ))|^{_TERM}(?= *(?:[|/,:]| - ))|(?<!smart )(?<!smart-)(?<!data )\b{_TERM}$"
+                       rf"|(?<!smart )(?<!smart-)(?<!data )\b{_TERM} (?=(?:(?:senior|lead|principal|staff|junior|mid|software|full|front|back|web|devops|cloud|java|python|"
+                       r"react|angular|node|php|ruby|golang|scala|kotlin|c\+\+|c#|\.net)\b|c\+\+|c#|\.net))", re.I)
+_PERMANENT = re.compile(r"\bperm(?:anent)?\b|\bno contract", re.I)
 
 
 def _is_contract(job: Any, profile: Profile) -> bool:
     """The title says so, or the pay is stated by the day. A permanent job can pay by the hour."""
-    return bool(_CONTRACT.search(str(_field(job, "role", "")))) or _stated_pay(job, profile)[0] == "day"
+    title = str(_field(job, "role", "")).strip()
+    return bool(_CONTRACT.search(title) and not _PERMANENT.search(title)) or _stated_pay(job, profile)[0] == "day"
 
 
 def apply_rules(job: Any, profile: Profile) -> tuple[str, str]:

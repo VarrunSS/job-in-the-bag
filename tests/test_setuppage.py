@@ -79,6 +79,11 @@ class SetupPageTest(unittest.TestCase):
                            capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_no_function_replaces_a_shared_one(self):
+        """The page's script and the shared one are one scope, and draw() is the only name a page is meant to define."""
+        names = re.findall(r"^function (\w+)", setuppage.render(setupedit.current(self.home)), re.M)
+        self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
+
     def test_state_is_json(self):
         block = re.search(r'id="state">(.*?)</script>', self.view("setup")["html"], re.S).group(1)
         self.assertFalse(json.loads(block)["done"]["preferences"])

@@ -18,9 +18,11 @@ The first time, the app takes you through three steps. **Finish later** keeps wh
 2. **Your resume:** choose a PDF or Word file, or paste the text.
    - You see the text first and can correct it. Two columns, for example, can come out mixed together.
    - Claude sorts it into jobs, bullets and skills, on your own account. The app asks before the first time.
-   - The engine compares each bullet with your resume. One that is not there word for word is marked, and is saved only after you confirm or remove it.
-   - You say how well you know each skill and where you used it, and which numbers you can stand behind. A skill marked **Not true** goes on your never-claim list.
-   - A scanned PDF has no text, so Claude reads pictures of its first 5 pages. Nothing can be compared then, and you confirm every bullet.
+   - The engine compares every bullet, name, title and date with your resume. Anything that is not there as written is marked, and is saved only after you confirm, change or remove it.
+   - An empty end date means you still work there. If your resume does not say so, you are asked.
+   - You say how well you know each skill and where you used it, and which numbers you can stand behind. A skill marked **Not true** goes on your never-claim list; **Remove** only leaves it out. You can add skills too.
+   - Sections with no place in JobInTheBag, such as certifications, are named and left out.
+   - A scanned PDF has no text, so Claude reads pictures of its first 5 pages. Nothing can be compared then, and you confirm everything.
    - If the app cannot ask Claude, it gives you a command to finish this step in a Claude chat.
 3. **Job sources:** job alert emails, company job boards on Greenhouse, Lever or Ashby, or both. How alert emails are read, and reading public job pages, are still set with `/jobinthebag:setup` or in the file.
 

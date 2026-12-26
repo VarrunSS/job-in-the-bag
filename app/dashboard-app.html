@@ -205,7 +205,7 @@ function ask(text, yes, no, act, focusYes) {
   $("confirm").hidden = false; $(focusYes ? "confirmyes" : "confirmno").focus();
 }
 function closeAsk() { pending = null; $("confirm").hidden = true; }   // an old question must not act on a newer page
-function stopAsking() { if (asking) { asking.abort(); asking = null; busy = false; } }
+function stopAsking() { if (asking) { asking.abort(); asking = null; busy = false; tell({ type: "failed", error: "Stopped." }); } }
 function leaving(go) {   // unsaved edits live only in the framed page, so loading anything else loses them
   const act = () => { stopAsking(); go(); };
   if (dirty) ask("You have unsaved changes on this tab. Discard them?", "Discard changes", "Keep editing", act); else act();
@@ -383,7 +383,10 @@ async function reading(act) {
 function setupMessage(m) {
   if (m.type === "stop") { stopAsking(); return; }
   if (m.type === "read") {
-    reading(async () => { const got = await readFile(m); pictures = got.pictures; return { type: "text", text: got.text, pictures: pictures.length }; }); return;
+    reading(async signal => {
+      const got = await readFile(m); if (signal.aborted) return null;   // a later file may be on its way
+      pictures = got.pictures; return { type: "text", text: got.text, pictures: pictures.length };
+    }); return;
   }
   const text = typeof m.text === "string" ? m.text.slice(0, 60000) : "";
   reading(async signal => { const draft = await askClaude(text, signal); return draft && { type: "draft", draft }; });

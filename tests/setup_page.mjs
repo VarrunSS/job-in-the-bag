@@ -4,9 +4,10 @@ import { openPage, runTests } from "./page_dom.mjs";
 
 const DRAFT = {
   name: "Alex Sample", headline: "Developer", summary: "Builds things.", email: "", phone: "", city: "", link: "", unsure: [],
-  work: [{ company: "Examplecorp", position: "Developer", start: "2020", end: "", location: "", tech: [], unsure: [],
+  left_out: ["Certifications"],
+  work: [{ id: "j1", renamed: false, company: "Examplecorp", position: "Developer", start: "2020", end: "", location: "", tech: [], unsure: [],
     bullets: [{ text: "Built 3 things in Go.", sure: true }, { text: "Led 12 people.", sure: false }] }],
-  skills: [{ name: "Go", group: "Backend", roles: ["Examplecorp"], sure: true }], projects: [], education: [],
+  skills: [{ name: "Go", group: "Backend", roles: ["j1"], sure: true }], projects: [], education: [],
   numbers: [{ number: "3", text: "Built 3 things in Go." }, { number: "12", text: "Led 12 people." }],
 };
 // The script checks that a message comes from its parent window, which openPage passes in.
@@ -19,11 +20,12 @@ function start() {
   p.last = () => p.sent.at(-1);
   return p;
 }
-function review() {
+function review(change = () => {}) {
   const p = start();
   p.type("f-text", "A resume. ".repeat(20)); p.click("Read my resume");
   assert.equal(p.last().type, "ask");
-  p.tell({ type: "draft", draft: structuredClone(DRAFT) });
+  const draft = structuredClone(DRAFT); change(draft);
+  p.tell({ type: "draft", draft });
   return p;
 }
 const saved = p => p.last().data.changes.resume;
@@ -38,7 +40,7 @@ await runTests({
     const depth = p.list.all().find(n => n.attrs["aria-label"] === "How well you know Go");
     depth.value = "strong"; depth.on.change();
     p.click("Remove", 1);
-    const twelve = p.list.all().filter(n => n.attrs.type === "checkbox").at(-1);
+    const twelve = p.list.all().filter(n => n.attrs.type === "checkbox").at(-1);   // the numbers come last
     twelve.checked = false; twelve.on.change();
     p.click("Save to my profile");
     const r = saved(p);
@@ -48,13 +50,36 @@ await runTests({
   "a marked bullet is not confirmed until ticked or rewritten"() {
     const p = review(); p.click("Save to my profile");
     assert.equal(saved(p).work[0].bullets[1].ok, undefined);
-    const area = p.list.all().filter(n => n.tag === "textarea").at(-1);
+    const area = p.list.all().filter(n => n.tag === "textarea").at(-1);   // the marked one
     area.value = "Led 2 people."; area.on.input(); p.click("Save to my profile");
     assert.deepEqual([saved(p).work[0].bullets[1].text, saved(p).work[0].bullets[1].ok], ["Led 2 people.", true]);
   },
   "renaming a company keeps its skills with it"() {
     const p = review(); p.type("w0-company", "Testco"); p.click("Save to my profile");
-    assert.deepEqual([saved(p).work[0].company, saved(p).skills[0].roles], ["Testco", ["Testco"]]);
+    assert.deepEqual([saved(p).work[0].company, saved(p).skills[0].roles], ["Testco", ["j1"]]);
+  },
+  "a marked field is confirmed by ticking or typing, and only then"() {
+    const p = review(d => { d.unsure = ["headline", "city"]; d.city = "Mars"; d.work[0].unsure = ["end"]; });
+    p.click("Save to my profile");
+    assert.deepEqual([saved(p).ok, saved(p).work[0].ok], [{}, {}]);
+    assert.match(p.list.textContent, /No end date found\. I work here now/);
+    p.type("d-headline", "Lead"); p.type("w0-end", "2022"); p.click("Save to my profile");
+    assert.deepEqual([saved(p).ok, saved(p).work[0].ok], [{ headline: true }, { end: true }]);
+  },
+  "skills can be added and removed, also when Claude found none"() {
+    const p = review(d => { d.skills = []; });
+    p.id("f-skill").value = "Rust"; p.click("+ Add");
+    p.click("Save to my profile");
+    assert.deepEqual(saved(p).skills.map(s => [s.name, s.roles]), [["Rust", []]]);
+    const any = p.list.all().find(n => n.tag === "label" && n.textContent === "Not tied to one job").kids[0];
+    any.checked = true; any.on.change(); p.click("Save to my profile");
+    assert.deepEqual(saved(p).skills[0].roles, ["*"]);
+    p.list.all().find(n => n.attrs["aria-label"] === "Remove Rust").onclick(); p.click("Save to my profile");
+    assert.deepEqual(saved(p).skills, []);
+  },
+  "sections that are left out are named, and Back keeps the review"() {
+    const p = review(); assert.match(p.list.textContent, /also has Certifications/);
+    p.type("d-city", "York"); p.click("Back"); p.click("Back to the review"); assert.equal(p.id("d-city").value, "York");
   },
   "a late message does not take the review away"() {
     const p = review(); p.tell({ type: "failed", error: "late" });   // not waiting any more

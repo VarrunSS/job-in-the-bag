@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 from jobinthebag import setupedit
 from jobinthebag.config import load_profile
@@ -124,7 +125,7 @@ class ReadTest(SetupTest):
     def test_draft_finds_the_jobs_a_skill_was_used_in(self):
         d = setupedit.draft({"text": TEXT, "answer": ANSWER})
         self.assertEqual({s["name"]: s["roles"] for s in d["skills"]},
-                         {"Kotlin": ["Examplecorp"], "Java": ["Examplecorp"], "Kafka": ["Examplecorp"], "Angular": ["Testco"]})
+                         {"Kotlin": ["j1"], "Java": ["j1"], "Kafka": ["j1"], "Angular": ["j2"]})
 
     def test_draft_lists_numbers_but_not_versions(self):
         d = setupedit.draft({"text": TEXT, "answer": ANSWER})
@@ -147,7 +148,7 @@ class ReadTest(SetupTest):
                 setupedit.draft({"text": TEXT, "answer": answer})
         d = setupedit.draft({"text": TEXT, "answer": {"name": 5, "work": [{"company": ["x"], "bullets": [None, 3, "a\x00b"], "start": "soon"}],
                                                       "skills": [{"name": None}, "x", {"name": "Go", "companies": [3]}]}})
-        self.assertEqual((d["name"], d["work"][0]["start"], d["work"][0]["bullets"][0]["text"]), ("", "", "ab"))
+        self.assertEqual((d["name"], d["work"][0]["start"], d["work"][0]["bullets"][0]["text"]), ("", "soon", "ab"))
 
 
 class ResumeTest(SetupTest):
@@ -200,7 +201,105 @@ class ResumeTest(SetupTest):
         self.save(resume=d)
 
     def test_unconfirmed_project_is_refused(self):
-        self.refused("not word for word", resume=self.confirmed() | {"projects": [{"name": "Moon rocket", "description": "", "bullets": []}]})
+        self.refused("not in your resume as written", resume=self.confirmed() | {"projects": [{"name": "Moon rocket", "description": "", "bullets": []}]})
+
+    def test_a_date_that_cannot_be_read_is_never_current(self):
+        for end, want in (("Dec 2022", "2022-12"), ("2022/12", "2022-12"), ("Present", ""), ("Winter 2022", "Winter 2022")):
+            answer = copy.deepcopy(ANSWER)
+            answer["work"][1]["end"] = answer["education"][0]["end"] = end
+            d = setupedit.draft({"text": TEXT, "answer": answer})
+            self.assertEqual((d["work"][1]["end"], d["education"][0]["end"]), (want, want))
+            self.assertIn("end", d["work"][1]["unsure"], end)   # the resume says 2021, and "now" only once
+        d["work"][1]["ok"] = {"end": True}
+        self.refused("write the dates of Testco", resume=self.confirmed() | {"work": d["work"]})
+
+    def test_a_missing_end_must_be_confirmed(self):
+        d = self.confirmed()
+        d["work"][1]["end"] = ""
+        self.refused("add when you left Examplecorp, or confirm", resume=d)
+        d["education"][0]["start"] = "2016"
+        for w in d["work"]:
+            w["ok"] = {"end": True}
+        self.refused("University of Exampleshire is not in your resume as written", resume=d)
+
+    def test_every_field_is_checked_again_at_the_save(self):
+        for key, bad in (("headline", "Chief Architect"), ("summary", "20 years at Google."), ("name", "Al"), ("email", "x@example.com"),
+                         ("phone", "123"), ("city", "Mars"), ("link", "example.org")):
+            d = self.confirmed() | {key: bad, "unsure": []}
+            with self.subTest(key=key):
+                self.refused("not in your resume as written, so confirm it or change it", resume=d)
+        for key, bad in (("company", "Google"), ("position", "CTO"), ("start", "2005-03"), ("end", "2020"), ("location", "Mars")):
+            d = self.confirmed()
+            d["work"][0] |= {key: bad, "unsure": []}
+            with self.subTest(key=key):
+                self.refused("for .* is not in your resume as written", resume=d)
+        d["work"][0]["ok"] = {"location": True}
+        self.save(resume=d)
+
+    def test_not_true_covers_projects_titles_and_education(self):
+        for kind, item in (("projects", {"name": "Tool", "description": "a Rust tool"}), ("education", {"institution": "X", "subject": "Rust"})):
+            d = self.confirmed()
+            d["skills"].append({"name": "Rust", "depth": "no"})
+            d[kind] = [item | {"ok": True}]
+            self.refused("marked Rust as not true", resume=d)
+        d = self.confirmed() | {"projects": [{"name": "Tool", "description": "handles 900 events", "ok": True}], "refused": ["900"]}
+        self.refused("did not confirm the number 900", resume=d)
+
+    def test_project_numbers_are_offered(self):
+        d = setupedit.draft({"text": TEXT, "answer": ANSWER | {"projects": [{"name": "Tool", "description": "handles 900 events"}]}})
+        self.assertIn("900", {n["number"] for n in d["numbers"]})
+
+    def test_a_version_is_not_a_refused_number(self):
+        d = self.confirmed()
+        d["work"][0]["bullets"].append({"text": "Rebuilt it with Kotlin 8.", "ok": True})
+        self.save(resume=d | {"refused": ["8"]})
+
+    def test_a_skill_need_not_belong_to_one_job(self):
+        d = self.confirmed()
+        d["skills"][0]["roles"] = ["*"]
+        self.save(resume=d)
+        self.assertEqual(model.load_facts(self.home / "facts.toml").skills["Kotlin"].roles, ["*"])
+
+    def test_two_jobs_whose_names_are_changed_keep_their_own_skills(self):
+        d = self.confirmed()
+        d["work"][0] |= {"company": "Foo \u2013 Bar", "ok": {"company": True}}
+        d["work"][1] |= {"company": "Examplecorp", "ok": {"company": True}}
+        self.save(resume=d)
+        skills = model.load_facts(self.home / "facts.toml").skills
+        self.assertEqual((skills["Kotlin"].roles, skills["Angular"].roles), (["Foo - Bar"], ["Examplecorp"]))
+
+    def test_a_half_set_up_profile_is_known_before_the_review(self):
+        (self.home / "facts.toml").write_text("", encoding="utf-8")
+        self.assertEqual(setupedit.current(self.home)["have"], ["facts.toml"])
+        self.refused("already have facts.toml.*/jobinthebag:setup", resume=self.confirmed())
+
+    def test_the_save_waits_for_a_scout_run(self):
+        with mock.patch.object(setupedit.fileedit, "check_no_open_step", side_effect=JobInTheBagError("a run is open")):
+            self.refused("a run is open", resume=self.confirmed())
+
+    def test_a_failed_save_leaves_everything_as_it_was(self):
+        main = self.home / "tracks" / "main.txt"
+        for text in ("My old resume\n", None):
+            main.write_text(text, encoding="utf-8") if text else main.unlink()
+            with mock.patch.object(setupedit.fileedit, "replace", side_effect=JobInTheBagError("disk full")), \
+                    self.assertRaisesRegex(JobInTheBagError, "disk full"):
+                self.save(resume=self.confirmed())
+            self.assertEqual(main.read_text(encoding="utf-8") if main.exists() else None, text)
+            self.assertFalse(any((self.home / n).exists() for n in ("facts.toml", "bullets.toml", "tracks/main.json")))
+
+    def test_a_file_made_meanwhile_is_neither_replaced_nor_deleted(self):
+        facts, real = self.home / "facts.toml", setupedit._checked
+
+        def meanwhile(*args):
+            facts.write_text("theirs", encoding="utf-8")
+            return real(*args)
+        with mock.patch.object(setupedit, "_checked", meanwhile), self.assertRaisesRegex(JobInTheBagError, "nothing was saved"):
+            self.save(resume=self.confirmed())
+        self.assertEqual(facts.read_text(encoding="utf-8"), "theirs")
+        self.assertFalse((self.home / "bullets.toml").exists())
+
+    def test_half_characters_from_a_pdf(self):
+        self.save(resume=self.confirmed() | {"text": TEXT + "\ud835"})
 
     def test_every_skill_needs_a_choice_and_a_job(self):
         self.refused("choose strong, working knowledge or not true for Kotlin", resume=self.confirmed(Kotlin=""))
@@ -213,7 +312,8 @@ class ResumeTest(SetupTest):
             with self.subTest(change=change):
                 self.refused(why, resume=self.confirmed() | change)
         d = self.confirmed()
-        d["work"][0]["start"] = "March 2021"
+        d["work"][0]["start"] = "Spring 2021"
+        d["work"][0]["ok"] = {"start": True}
         self.refused("2022-03", resume=d)
         d["work"][0]["start"] = ""
         self.refused("start date", resume=d)
@@ -230,8 +330,7 @@ class ResumeTest(SetupTest):
     def test_hostile_text_stays_text(self):
         d = self.confirmed()
         d["work"][0]["company"] = 'Ex"]\n[never_claim]'
-        for s in d["skills"]:
-            s["roles"] = [setupedit._line(d["work"][0]["company"])]
+        d["work"][0]["ok"] = {"company": True}
         d["skills"][0]["name"] = 'Kot"lin\\'
         self.save(resume=d)
         self.assertIn('Kot"lin\\', model.load_facts(self.home / "facts.toml").skills)

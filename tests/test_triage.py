@@ -95,6 +95,20 @@ class RulesTests(unittest.TestCase):
                 self.assertEqual((status, reason), ("dropped", "contract roles not wanted"))
                 self.assertTrue(triage.is_rule_drop(status, reason))
 
+    def test_the_work_is_not_the_terms(self):
+        """Clear terms are dropped; anything else is left to scoring, which reads the whole description."""
+        self.p.search.contracts_ok = False
+        for role in ("FTC Compliance Analyst", "Contractor Portal Engineer", "Freelance Marketplace Engineer", "Smart-Contract Engineer",
+                     "Contract Lifecycle Engineer", "Data Contract Engineer", "Backend Engineer (No contractors)",
+                     "Engineer - Permanent or Contract", "Engineer (Perm / Contract)"):
+            with self.subTest(role=role):
+                self.assertNotEqual(self.rules(job(role=role))[1], "contract roles not wanted")
+        for role in ("Senior C# Engineer - Contract", "Contract: Java Developer", "Java Developer | 6 month contract", "Engineer (12-month FTC)",
+                     "Java Developer Contract", "Freelance Java Developer", "Senior Contract Java Developer", "Developer up to \u00a3600pd",
+                     "Contract Java Engineer", "Developer (Contract, Inside IR35)", "Fixed Term Contract Developer"):
+            with self.subTest(role=role):
+                self.assertEqual(self.rules(job(role=role))[1], "contract roles not wanted")
+
     def test_permanent_kept_when_contracts_are_not_wanted(self):
         self.p.search.contracts_ok = False
         for j in (job(), job(role="Smart Contract .NET Developer"), job(role="Contract Testing Lead, C#"),

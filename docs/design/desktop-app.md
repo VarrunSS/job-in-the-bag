@@ -94,9 +94,11 @@ The app page has a tab for each view the engine can print (`dashboard --app --vi
 ## First-time setup
 
 - **Setup is a view, not a tab.** With no profile, every view returns it. `setupedit.done` works out the steps from the files each one writes, so a profile made by hand or by the setup skill counts too. Only the sources step needs a marker, `setup.json`, because its defaults look the same as a choice.
-- **Claude sorts, the engine decides.** The app window asks Claude for JSON; the framed page never can. `setupedit.draft` treats the answer as untrusted: it cleans it, and marks as sure only text that is in the resume. That check ignores line breaks, spaces, letter case and quote styles, but not digits.
-- **The save checks again.** It takes the user's word only for text they ticked or typed, and runs `validate_profile_data` on the new files in a temporary folder before writing the real ones.
-- **Nothing is replaced.** Each step refuses when its files exist. After setup, the tabs are the way to change things.
+- **Claude sorts, the engine decides.** The app window asks Claude for JSON; the framed page never can. `setupedit.draft` treats the answer as untrusted: it cleans it, and marks what is not in the resume as written. `resumetext.py` makes that check. It ignores line breaks, spaces, letter case and quote styles. A bullet must be a whole sentence or line, so "Assisted in migrating X" does not support "Migrating X", and a number must be the whole number.
+- **The save checks again.** Every field, date and bullet must be in the resume or ticked or typed by the user, and nothing marked "Not true" may be left anywhere in it. It then runs `validate_profile_data` on the new files in a temporary folder before writing the real ones.
+- **A date that cannot be read stays as text** and stops the save. It is never taken as "present".
+- **Jobs have ids in the page,** so renaming a company cannot move a skill to another job.
+- **Nothing is replaced.** Each step refuses when its files exist, and a save that fails removes only what it made. After setup, the tabs are the way to change things.
 - **PDFs are read in the app window** with pdf.js, because the engine has no dependencies. The version is fixed.
 - **Long data goes through standard input** (`--file -`), since a resume does not fit on a Windows command line.
 - **The app finds the engine** in Claude Code's list of installed plugins, and looks again when a plugin update has moved it.

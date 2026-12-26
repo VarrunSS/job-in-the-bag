@@ -47,7 +47,7 @@ _SCRIPT = """
 var step=!state.done.preferences?'preferences':!state.done.resume?'resume':!state.done.sources?'sources':'finish';
 var NAMES={preferences:'Your preferences',resume:'Your resume',sources:'Job sources'};
 var RUN='/jobinthebag:scout',HELP='/jobinthebag:setup';
-var phase='add',source='',pictures=0,draft=null,note_='',touched=false,line=null;
+var phase=state.have.length?'stuck':'add',source='',pictures=0,draft=null,note_='',touched=false,line=null;
 editor={changed:function(){return touched;}};   /* the app asks before leaving unsaved work */
 function touch(){if(!touched){touched=true;dirty();}}
 function p(text,cls){return h('p',{class:cls||'',text:text});}
@@ -60,6 +60,13 @@ function text(label,id,value,hint,onchange,area){
   n.addEventListener('input',function(){touch();onchange(n.value);});
   return h('div',{class:area?'field':'field half'},[h('label',{for:id,text:label}),n,hint?p(hint,'hint'):null]);
 }
+/* A mark on something that is not in the resume as written, with a box to confirm it. Typing confirms it too. */
+function mark(what,yes,isOk,setOk){
+  var box=h('input',{type:'checkbox'});box.checked=isOk();
+  box.addEventListener('change',function(){touch();setOk(box.checked);});
+  return {node:h('p',{class:'look'},[h('span',{text:what+' '}),h('label',{},[box,h('span',{text:yes})])]),typed:function(){setOk(true);box.checked=true;}};
+}
+function notFound(){return pictures?'Read from a picture.':'Not in your resume as written.';}
 function tick(label,checked,onchange){
   var n=h('input',{type:'checkbox'});n.checked=checked;n.addEventListener('change',function(){touch();onchange(n.checked);});
   return h('label',{class:'tick'},[n,h('span',{text:label})]);
@@ -94,7 +101,7 @@ function take(file){
   refuse('');wait('Reading your file...');
   file.arrayBuffer().then(function(b){send({type:'read',name:file.name,data:b});},function(){failed('That file could not be read.');});
 }
-var waiting='';
+var waiting=state.have.length?'You already have '+state.have.join(' and ')+', so this step will not replace '+(state.have.length>1?'them':'it')+'.':'';
 function wait(text){waiting=text;go('wait');}
 function failed(why){note_=why;go(source?'text':'add');}
 function read(){
@@ -113,8 +120,9 @@ function add(){
   return [h('h2',{tabindex:'-1',text:'Add your resume'}),p('Claude sorts it into jobs, bullets and skills. You check the result before anything is saved.','muted'),drop,
     h('div',{class:'field'},[h('label',{for:'f-text',text:'Or paste the text'}),area]),
     p('Your resume text goes to Claude on your own account and counts towards your usage. The app asks before the first time.','hint'),
-    acts([button('Read my resume',read,'primary'),later()])];
+    acts([button('Read my resume',read,'primary'),back(),later()])];
 }
+function back(){return draft?button('Back to the review',function(){go('review');}):null;}
 function check(){
   if(pictures&&!source.trim())return [h('h2',{tabindex:'-1',text:'This PDF has no text in it'}),
     p('It looks scanned. Claude can read pictures of its '+(pictures===1?'page':'first '+pictures+' pages')+' instead. Nothing can be checked word for word then, so you will be asked to confirm each bullet.'),
@@ -124,37 +132,44 @@ function check(){
   return [h('h2',{tabindex:'-1',text:'Is this your resume?'}),
     p('This is the text in your file. Fix anything out of order, such as two columns that were mixed together.','muted'),area,
     p('This text goes to Claude on your own account and counts towards your usage. The app asks before the first time.','hint'),
-    acts([button('Read my resume',read,'primary'),button('Choose another file',function(){source='';go('add');}),later()])];
+    acts([button('Read my resume',read,'primary'),button('Choose another file',function(){source='';go('add');}),back(),later()])];
 }
 function waitPage(){return [h('h2',{tabindex:'-1',text:waiting}),acts([button('Stop',function(){send({type:'stop'});failed('Stopped.');})])];}
-function stuck(){return [h('h2',{tabindex:'-1',text:'The app cannot ask Claude here'}),p(waiting),
+function stuck(){return [h('h2',{tabindex:'-1',text:state.have.length?'Part of this is already there':'The app cannot ask Claude here'}),p(waiting),
   p('You can finish this step in a Claude chat instead. Copy this command, paste it in Claude and answer its questions. Then choose Refresh here.'),
-  p(HELP),acts([button('Copy the command',function(){send({type:'copy',text:HELP});},'primary'),button('Try again',function(){go('add');}),later()])];}
+  p(HELP),acts([button('Copy the command',function(){send({type:'copy',text:HELP});},'primary'),state.have.length?null:button('Try again',function(){go('add');}),later()])];}
 
 function grow(area){area.rows=Math.max(2,Math.ceil(area.value.length/85));}
 function bullet(job,b,k){
   var area=h('textarea',{'aria-label':'Bullet '+(k+1)+' of '+job.company}),look=null;area.value=b.text;grow(area);
-  if(!b.sure){
-    var box=h('input',{type:'checkbox'});box.checked=!!b.ok;box.addEventListener('change',function(){touch();b.ok=box.checked;});
-    look=h('p',{class:'look'},[h('span',{text:pictures?'Read from a picture. ':'Not word for word in your resume. '}),h('label',{},[box,h('span',{text:'This is right'})])]);
-  }
-  area.addEventListener('input',function(){touch();b.text=area.value;b.ok=true;if(look)box.checked=true;grow(area);});   /* the user's own words */
-  return h('div',{class:'bullet'},[h('div',{},[area,look]),
+  if(!b.sure)look=mark(pictures?'Read from a picture.':'Not word for word in your resume.','This is right',function(){return !!b.ok;},function(on){b.ok=on;});
+  area.addEventListener('input',function(){touch();b.text=area.value;b.ok=true;if(look)look.typed();grow(area);});   /* the user's own words */
+  return h('div',{class:'bullet'},[h('div',{},[area,look&&look.node]),
     button('Remove',function(){touch();job.bullets.splice(job.bullets.indexOf(b),1);keepPlace();},'','Remove bullet '+(k+1)+' of '+job.company)]);
 }
 function keepPlace(){var y=window.scrollY;draw();window.scrollTo(0,y);}
-function unsure(o,key,hint){return o.unsure&&o.unsure.indexOf(key)>=0&&o[key]?(pictures?'Read from a picture. Check it.':'Not word for word in your resume. Check it.'):hint||'';}
+function claim(o,key,label,id,hint,area){
+  var look=null;o.ok=o.ok||{};
+  if(o.unsure.indexOf(key)>=0){
+    var now=key==='end'&&!o.end;
+    look=mark(now?'No end date found.':notFound(),now?'I work here now':'This is right',function(){return !!o.ok[key];},function(on){o.ok[key]=on;});
+  }
+  var node=text(label,id,o[key],hint,function(x){o[key]=x;o.ok[key]=true;if(look)look.typed();},area);
+  if(look)node.appendChild(look.node);
+  return node;
+}
+function open(o){return (o.unsure||[]).filter(function(k){return !o.ok||!o.ok[k];}).length;}
+function confirmAll(o){o.ok=o.ok||{};o.unsure.forEach(function(k){o.ok[k]=true;});}
 function job(w,i){
-  function f(label,key,hint){return text(label,'w'+i+'-'+key,w[key],unsure(w,key,hint),function(x){
-    if(key==='company')draft.skills.forEach(function(s){s.roles=s.roles.map(function(r){return r===w.company?x.trim():r;});});
-    w[key]=key==='company'?x.trim():x;});}
-  var left=w.bullets.filter(function(b){return !b.sure&&!b.ok;}).length;
-  var name=f('Company','company');name.querySelector('input').addEventListener('change',keepPlace);   /* the skills below name it */
-  return h('div',{class:'job'},[h('div',{class:'fields'},[name,f('Job title','position'),f('Start','start','2022-03 or 2022'),f('End','end','Empty if you work there now')])]
+  function f(label,key,hint){return claim(w,key,label,'w'+i+'-'+key,hint);}
+  var left=w.bullets.filter(function(b){return !b.sure&&!b.ok;}).length+open(w);
+  var name=f('Company','company',w.renamed?'The year tells your two jobs here apart. It is printed on your resume.':'');
+  name.querySelector('input').addEventListener('change',keepPlace);   /* the skills below show it */
+  return h('div',{class:'job'},[h('div',{class:'fields'},[name,f('Job title','position'),f('Start','start','2022-03 or 2022'),f('End','end','Empty if you work there now'),f('Location','location')])]
     .concat(w.bullets.map(function(b,k){return bullet(w,b,k);}),[h('div',{class:'acts'},[
-      left>1?button('All '+left+' marked bullets are right',function(){touch();w.bullets.forEach(function(b){b.ok=true;});keepPlace();}):null,
+      left>1?button('Everything marked here is right',function(){touch();confirmAll(w);w.bullets.forEach(function(b){b.ok=true;});keepPlace();},'','Everything marked for '+w.company+' is right'):null,
       draft.work.length>1?button('Remove this job',function(){touch();draft.work.splice(i,1);
-        draft.skills.forEach(function(s){s.roles=s.roles.filter(function(r){return r!==w.company;});});keepPlace();},'','Remove the job at '+w.company):null])]));
+        draft.skills.forEach(function(s){s.roles=s.roles.filter(function(r){return r!==w.id;});});keepPlace();},'','Remove the job at '+w.company):null])]));
 }
 var DEPTHS=[['','Choose'],['strong','Strong'],['working','Working knowledge'],['no','Not true']];
 function skill(s){
@@ -162,42 +177,57 @@ function skill(s){
   pick.value=s.depth||'';
   var years=h('input',{type:'number',min:'1',max:'60',placeholder:'Years','aria-label':'Years of '+s.name+', optional'});years.value=s.years||'';
   years.addEventListener('input',function(){touch();s.years=years.value===''?null:Number(years.value);});
-  var used=h('div',{class:'used',role:'group','aria-label':'Where you used '+s.name},draft.work.map(function(w){
-    return tick(w.company,s.roles.indexOf(w.company)>=0,function(on){
-      s.roles=s.roles.filter(function(r){return r!==w.company;});if(on)s.roles.push(w.company);});}));
+  var used=h('div',{class:'used',role:'group','aria-label':'Where you used '+s.name},draft.work.concat([{id:'*',company:'Not tied to one job'}]).map(function(w){
+    return tick(w.company,s.roles.indexOf(w.id)>=0,function(on){
+      s.roles=s.roles.filter(function(r){return r!==w.id;});if(on)s.roles.push(w.id);});}));
   function show(){used.hidden=s.depth==='no';years.hidden=s.depth==='no';}
   pick.addEventListener('change',function(){touch();s.depth=pick.value;show();count();});show();
-  return h('div',{class:'skill'},[h('div',{class:'name'},[h('strong',{text:s.name}),s.sure||pictures?null:p('Not in your resume as written.','look')]),pick,years,used]);
+  return h('div',{class:'skill'},[h('div',{class:'name'},[h('strong',{text:s.name}),s.sure||pictures?null:p('Not in your resume as written.','look')]),pick,years,
+    button('Remove',function(){touch();draft.skills.splice(draft.skills.indexOf(s),1);keepPlace();},'','Remove '+s.name),used]);
 }
 function count(){
   var left=draft.skills.filter(function(s){return !s.depth;}).length,n=document.getElementById('left');
-  if(n)n.textContent=left?left+' of '+draft.skills.length+' still to choose':'All chosen';
+  if(n)n.textContent=!draft.skills.length?'No skills yet':left?left+' of '+draft.skills.length+' still to choose':'All chosen';
 }
-function part(title,items,show){
+function part(title,items,show,dates){
   if(!items.length)return [];
-  return [h('h3',{text:title})].concat(items.map(function(x){
-    var look=x.sure?null:tick((pictures?'Read from a picture':'Not word for word in your resume')+'. This is right',!!x.ok,function(on){x.ok=on;});
-    return h('div',{class:'bullet'},[h('div',{},[p(show(x))].concat((x.bullets||[]).map(function(b){return p(b,'muted');}),[look])),
+  return [h('h3',{text:title})].concat(items.map(function(x,i){
+    var look=x.sure?null:mark(notFound(),'This is right',function(){return !!x.ok;},function(on){x.ok=on;});
+    function f(label,key,hint){return text(label,title+i+'-'+key,x[key],hint,function(v){x[key]=v;x.ok=true;if(look)look.typed();});}
+    return h('div',{class:'bullet'},[h('div',{},[p(show(x))].concat((x.bullets||[]).map(function(b){return p(b,'muted');}),
+      [dates?h('div',{class:'fields'},[f('Start','start','You can leave it empty'),f('End','end','Empty means you still study there, if there is a start')]):null,look&&look.node])),
       button('Remove',function(){touch();items.splice(items.indexOf(x),1);keepPlace();},'','Remove '+show(x))]);}));
+}
+function addSkill(){
+  var n=h('input',{type:'text',id:'f-skill',maxlength:'60',autocomplete:'off'});
+  function add(){
+    var name=n.value.trim();if(!name)return;
+    if(!draft.skills.some(function(s){return s.name.toLowerCase()===name.toLowerCase();}))draft.skills.push({name:name,group:'Skills',roles:[],sure:true,depth:'strong'});
+    touch();keepPlace();var again=document.getElementById('f-skill');if(again)again.focus();
+  }
+  n.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();add();}});
+  return h('div',{class:'field'},[h('label',{for:'f-skill',text:'Add a skill'}),h('div',{class:'adder'},[n,button('+ Add',add)])]);
 }
 function review(){
   var d=draft,n=d.work.reduce(function(a,w){return a+w.bullets.length;},0);
-  function f(label,key,hint,area){return text(label,'d-'+key,d[key],unsure(d,key,hint),function(x){d[key]=x;},area);}
+  function f(label,key,hint,area){return claim(d,key,label,'d-'+key,hint,area);}
   var rest=h('select',{'aria-label':'Set the skills you have not chosen yet'},[h('option',{value:'',text:'Set the rest to...'})].concat(
     DEPTHS.slice(1,3).map(function(x){return h('option',{value:x[0],text:x[1]});})));
-  rest.addEventListener('change',function(){touch();d.skills.forEach(function(s){s.depth=s.depth||rest.value;});keepPlace();});
+  rest.addEventListener('change',function(){touch();d.skills.forEach(function(s){if(s.sure||pictures)s.depth=s.depth||rest.value;});keepPlace();});
   var kids=[h('h2',{tabindex:'-1',text:'Check what Claude found'}),
     p(d.work.length+(d.work.length===1?' job, ':' jobs, ')+n+(n===1?' bullet, ':' bullets, ')+d.skills.length+(d.skills.length===1?' skill':' skills')+'. Your resumes can use only what you confirm here, and nothing is saved yet.','muted'),
+    d.left_out.length?p('Your resume also has '+d.left_out.join(', ')+'. JobInTheBag has no place for that yet, so it is left out.','look'):null,
     h('div',{class:'fields'},[f('Name','name'),f('Headline','headline','What you do, such as Senior Software Engineer'),f('Summary','summary','A sentence or two. Write one if your resume has none.',4),
       f('Email','email'),f('Phone','phone'),f('City','city'),f('Link','link')]),
+    open(d)>1?button('Everything marked above is right',function(){touch();confirmAll(d);keepPlace();}):null,
     h('h3',{text:'Jobs and bullets'})].concat(d.work.map(job));
-  if(d.skills.length)kids=kids.concat([h('h3',{text:'Skills'}),
+  kids=kids.concat([h('h3',{text:'Skills'}),
     p('Strong skills can go anywhere on a resume. Working knowledge goes on a skills line only. Years are optional: a resume states them only when you give them.','hint'),
-    h('div',{class:'acts'},[h('strong',{id:'left'}),rest])],d.skills.map(skill));
+    h('div',{class:'acts'},[h('strong',{id:'left'}),d.skills.length?rest:null])],d.skills.map(skill),[addSkill()]);
   if(d.numbers.length)kids=kids.concat([h('h3',{text:'Numbers you can stand behind'}),p('Untick any that you could not explain in an interview.','hint')],
     d.numbers.map(function(x){return tick(x.number+' in: '+short(x.text),!x.off,function(on){x.off=!on;});}));
   kids=kids.concat(part('Projects',d.projects,function(x){return x.name+(x.description?': '+x.description:'');}),
-    part('Education',d.education,function(x){return [x.degree,x.subject,x.institution].filter(Boolean).join(', ');}));
+    part('Education',d.education,function(x){return [x.degree,x.subject,x.institution].filter(Boolean).join(', ');},true));
   return kids.concat([acts([button('Save to my profile',function(){
     var send_=Object.assign({},d,{text:source});
     send_.numbers=d.numbers.filter(function(x){return !x.off;}).map(function(x){return x.number;});

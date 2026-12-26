@@ -141,14 +141,19 @@ const tests = {
   async "stop drops the answer and the app can go on"() {
     let go; const app = await setup({ sample: asks({}, { wait: new Promise(r => { go = r; }) }) });
     app.say({ type: "ask", text: "x" }); await app.settle(); app.say({ type: "stop" }); go(); await app.settle();
-    assert.deepEqual(app.sent, []); assert.deepEqual(app.calls, []);
+    assert.deepEqual(app.sent.map(m => m.error), ["Stopped."]); assert.deepEqual(app.calls, []);
     app.$("refresh").onclick(); await app.settle(); assert.equal(app.calls.length, 1);
   },
   async "leaving the setup while Claude reads drops the answer"() {
     let go; const app = await setup({ sample: asks({}, { wait: new Promise(r => { go = r; }) }) });
     app.say({ type: "ask", text: "x" }); await app.settle();
     app.say({ type: "tab", view: "jobs" }); await app.settle(); go(); await app.settle();
-    assert.equal(app.shown(), "jobs"); assert.deepEqual(app.sent, []);
+    assert.equal(app.shown(), "jobs"); assert.equal(app.sent.some(m => m.type === "draft"), false);
+  },
+  async "opening Settings while Claude reads ends the wait on the page"() {
+    const app = await setup({ sample: asks({}, { wait: new Promise(() => {}) }) });
+    app.say({ type: "ask", text: "x" }); await app.settle(); app.$("setbtn").onclick(); await app.settle();
+    assert.deepEqual(app.sent.map(m => m.type), ["failed"]);
   },
   async "a word file goes to the engine and a text file does not"() {
     const app = await setup({ replies: { "setup docx": [{ out: '{"text":"from word"}' }] } });
