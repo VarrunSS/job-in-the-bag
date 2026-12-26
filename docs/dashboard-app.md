@@ -23,6 +23,7 @@ The first time, the app takes you through three steps. **Finish later** keeps wh
    - You say how well you know each skill and where you used it, and which numbers you can stand behind. A skill marked **Not true** goes on your never-claim list; **Remove** only leaves it out. You can add skills too.
    - Sections with no place in JobInTheBag, such as certifications, are named and left out.
    - A scanned PDF has no text, so Claude reads pictures of its first 5 pages. Nothing can be compared then, and you confirm everything.
+   - Then it recommends the most bullets for each company that keep a resume within 2 pages. Keep the numbers, change them, or choose **No limit**.
    - If the app cannot ask Claude, it gives you a command to finish this step in a Claude chat.
 3. **Job sources:** job alert emails, company job boards on Greenhouse, Lever or Ashby, or both. How alert emails are read, and reading public job pages, are still set with `/jobinthebag:setup` or in the file.
 
@@ -64,6 +65,8 @@ In Bullets, Facts and Gaps, a list of more than 10 items scrolls in its own box,
 
 - **Similar bullets are shown as one.** Several wordings of the same achievement in a role become one entry that says how many there are. **Show all** lists them, to edit or delete each. **Merge** turns them into one bullet: it starts from the fullest wording, marks what only the others say, and adds a detail with one click. Nothing is merged until you save, and you can keep the wordings apart.
 - **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, new text is checked in full; an old problem in a part you did not change gives a warning instead.
+- **Most on a resume** sets how many bullets a company can have on one resume. It starts at **No limit**. The tailor picks the ones that suit the job best, and a new resume with too many is sent back to be redone. Only bullets count, not the tech stack line. With several resume tracks, each has its own menu.
+- **Recommended numbers** keep a resume within 2 pages, and **Use recommended** sets them all. Newer jobs get more, and no company gets more than 8. They are an estimate based on your longest bullets and the built-in layout, so your own Word template may fit more or fewer.
 - **Changes count for new resumes.** A resume that is already tailored keeps the bullets it was built from.
 - **Deleting asks first.**
 - **A bullet keeps its role.** To move one, add it to the other role and delete it here.

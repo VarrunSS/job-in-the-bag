@@ -36,6 +36,9 @@ color:var(--text);resize:vertical}
 .skill{display:flex;gap:10px 16px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);padding:12px 0}
 .skill .name{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 .skill input[type=number]{font:inherit;width:84px;padding:7px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text)}
+.company{display:flex;gap:10px 16px;align-items:center;border-top:1px solid var(--line);padding:12px 0}
+.company .name{flex:1;min-width:0;overflow-wrap:anywhere}
+.company p{margin:0}
 .used{flex:1 1 100%;display:flex;gap:4px 14px;flex-wrap:wrap;font-size:14px;border:0;margin:0;padding:0}
 .used label,.tick{display:flex;gap:6px;align-items:center}
 .tick{margin:8px 0}
@@ -49,7 +52,7 @@ code{overflow-wrap:anywhere}
 """
 
 _SCRIPT = """
-var step=!state.done.preferences?'preferences':!state.done.resume?'resume':!state.done.sources?'sources':'finish';
+var step=!state.done.preferences?'preferences':!state.done.resume?'resume':state.limits?'limits':!state.done.sources?'sources':'finish';
 var NAMES={preferences:'Your preferences',resume:'Your resume',sources:'Job sources'};
 var RUN='/jobinthebag:scout',HELP='/jobinthebag:setup';
 var phase=state.have.length?'stuck':'add',source='',pictures=0,draft=null,note_='',touched=false,line=null;
@@ -244,6 +247,18 @@ function review(){
     save('resume',send_);},'primary'),button('Back',function(){go(source?'text':'add');}),later()])]);
 }
 
+/* ---- the end of step 2: how many bullets each company can have */
+function limits(){
+  var most={};
+  return [h('h2',{tabindex:'-1',text:'How many bullets for each company?'}),
+    p('These are the most that fit on 2 pages. Each resume uses the ones that suit the job best, never more than this. You can change it later on the Bullets tab.','muted')]
+    .concat(state.limits.companies.map(function(c){
+      most[c.name]=c.fits;
+      return h('div',{class:'company'},[h('div',{class:'name'},[h('strong',{text:c.name}),p('You have '+c.have+(c.have===1?' bullet':' bullets'),'muted small')]),
+        mostMenu('Most bullets of '+c.name+' on a resume',c.fits,c.fits,c.have,function(v){touch();most[c.name]=v;})]);}),
+    [acts([button('Continue',function(){save('limits',most);},'primary'),later()])]);
+}
+
 /* ---- step 3 */
 function sources(){
   var email=true,on=chips('senders','Your job alerts come from',state.senders,'LinkedIn alerts are filled in. Add other alert addresses if you get them.',null,touch);
@@ -267,10 +282,10 @@ function offer(){   /* what was cleared can come back, before a new profile is m
 function draw(){
   list.textContent='';
   if(state.backups.length)list.appendChild(offer());
-  var order=Object.keys(NAMES),at=order.indexOf(step);
+  var order=Object.keys(NAMES),at=order.indexOf(step==='limits'?'resume':step);
   if(at>=0)list.appendChild(h('ol',{class:'steps'},order.map(function(n,i){
-    var done=state.done[n],a={text:(done?'\\u2713 ':(i+1)+'. ')+NAMES[n],class:done?'done':''};if(n===step)a['aria-current']='step';return h('li',a);})));
-  var make={preferences:preferences,sources:sources,finish:finish,resume:{add:add,text:check,wait:waitPage,stuck:stuck,review:review}[phase]}[step];
+    var done=state.done[n],a={text:(done?'\\u2713 ':(i+1)+'. ')+NAMES[n],class:done?'done':''};if(i===at)a['aria-current']='step';return h('li',a);})));
+  var make={preferences:preferences,limits:limits,sources:sources,finish:finish,resume:{add:add,text:check,wait:waitPage,stuck:stuck,review:review}[phase]}[step];
   list.appendChild(h('section',{class:'card step'},make()));
   if(step==='resume'&&phase==='review')count();
 }

@@ -46,6 +46,15 @@ def validate_profile_data(home: Path, new_facts: model.Facts | None = None,
     except ResumeError as e:
         out.append(("FAIL", str(e)))
     try:
+        for tname, limits in model.load_most(bullets_path(home)).items() if bullets_path(home).is_file() else ():
+            if tname not in {t.name for t in profile.tracks}:
+                out.append(("warn", f"bullets.toml: most.{tname} is not one of your tracks"))
+            out += [("warn", f"bullets.toml: most.{tname} names {r!r}, which is not a work[].name in any track")
+                    for r in limits if roles and r not in roles]
+    except ResumeError as e:
+        if bullets:   # otherwise the file has been reported already
+            out.append(("FAIL", str(e)))
+    try:
         facts = new_facts or model.load_facts(facts_path(home))
         strong = sum(s.depth == "strong" for s in facts.skills.values())
         extra = sum(bool(s.placement or s.depth_by_role) for s in facts.skills.values())

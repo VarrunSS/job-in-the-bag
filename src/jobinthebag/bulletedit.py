@@ -10,13 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag import fileedit, gapwrite, tomledit, workflow
-from jobinthebag.config import bullets_path, facts_path, load_profile, work_dir
+from jobinthebag.config import bullets_path, facts_path, load_profile, track_docx_path, track_json_path, work_dir
 from jobinthebag.errors import JobInTheBagError, ResumeError
-from jobinthebag.resume import model, picked
+from jobinthebag.resume import fit, model, picked
 from jobinthebag.resume.tracer import source_text_problems, wordings
 
 MAX_TEXT = 1000
 EDITABLE = ("text", "tags", "skills", "tracks")   # not the role: plans hold bullets by role
+MOST_COMMENT = "# the most bullets of each company on one resume"
 _OWN_COMMENTS = ("# added in the dashboard app on ", gapwrite.OWN_COMMENT)
 
 
@@ -35,9 +36,25 @@ def current(home: Path) -> dict[str, Any]:
         roles.append({"name": role, "tracks": on, "skills": sorted(skills, key=str.casefold)})
     bullets = [{"id": b.id, "role": b.role, "text": b.text, "skills": b.skills, "tags": b.tags, "tracks": b.tracks}
                for b in bank]
-    return {"base": base, "roles": roles, "bullets": bullets,
+    return {"base": base, "roles": roles, "bullets": bullets, "limits": limits(home, bank),
             "groups": [[b.id for b in g] for g in wordings(bank)], "can_undo": fileedit.can_undo(home, path, base),
             "last_save": _last_save(fileedit.last_text(home, path, base), bank)}
+
+
+def limits(home: Path, bank: list[model.Bullet]) -> dict[str, dict[str, Any]]:
+    """For each track: the limits set, what fits 2 pages, how long a resume can get with the limits set, and whether the
+    track has a template of its own, whose layout the estimate does not know."""
+    profile, most, out = load_profile(home), model.load_most(bullets_path(home)), {}
+    for t in profile.tracks:
+        try:
+            track = model.load_track(track_json_path(home, t))
+        except ResumeError:
+            continue
+        mine, paper = most.get(t.name, {}), profile.export.paper
+        out[t.name] = {"most": mine, "fits": fit.recommend(track, bank, t.name, paper),
+                       "pages": round(fit.longest_pages(track, bank, t.name, mine, paper), 1),
+                       "template": track_docx_path(home, t).is_file()}
+    return out
 
 
 def _last_save(before: Path, bank: list[model.Bullet]) -> str:
@@ -47,6 +64,8 @@ def _last_save(before: Path, bank: list[model.Bullet]) -> str:
     except ResumeError:
         return ""
     new = {b.id: b for b in bank}
+    if old == new:
+        return "This puts your bullet limits back as they were."
     gone = [b for i, b in old.items() if i not in new]
     if len(gone) > 1 or (gone and any(b.id in old and b != old[b.id] for b in bank)):
         return f"This brings back the {len(gone) + 1} wordings you merged for {gone[0].role}."
@@ -161,11 +180,35 @@ def _merge(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple
     return (tomledit.set_table(text, ("bullet", at[0]), changes) if changes else text), message
 
 
+def set_most(text: str, path: Path, value: Any, tracks: dict[str, list[str]]) -> tuple[str, str]:
+    """Set the limits in {track: {company: number, or None for no limit}}."""
+    if not isinstance(value, dict) or not value or not all(isinstance(v, dict) and v for v in value.values()):
+        raise JobInTheBagError("send the limit of at least one company")
+    now, said = model.most_from(tomllib.loads(text), path), []
+    for track, roles in value.items():
+        for role, n in roles.items():
+            if role not in tracks.get(track, []):
+                raise JobInTheBagError(f"{role} is not a company on your resume")
+            if n is not None and (type(n) is not int or not 1 <= n <= fit.MAX_MOST):
+                raise JobInTheBagError(f"the limit for {role} must be a whole number from 1 to {fit.MAX_MOST}")
+        change = {r: n for r, n in roles.items() if n != now.get(track, {}).get(r)}
+        if not change:
+            continue
+        if track in now:
+            text = tomledit.set_table(text, ("most", track), change)
+        else:
+            text = tomledit.add_table(text, ("most", track), change, MOST_COMMENT)
+        said += [f"no limit for {r}" if n is None else f"at most {n} {'bullet' if n == 1 else 'bullets'} for {r}" for r, n in change.items()]
+    if not said:
+        return text, "no changes to save"
+    return text, "saved: " + (said[0] if len(said) == 1 else f"the bullet limits of {len(said)} companies")
+
+
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
-    """Make one change: {"add": {...}}, {"edit": {"id", ...}}, {"merge": {"ids", ...}} or
-    {"delete": "<id>"}. Raises JobInTheBagError, leaving the file as it was, on any problem."""
+    """Make one change: {"add": {...}}, {"edit": {"id", ...}}, {"merge": {"ids", ...}},
+    {"delete": "<id>"} or {"most": {"<track>": {"<company>": number or None}}}. Raises JobInTheBagError, leaving the file as it was, on any problem."""
     home = Path(home)
-    if not isinstance(changes, dict) or len(changes) != 1 or not set(changes) <= {"add", "edit", "merge", "delete"}:
+    if not isinstance(changes, dict) or len(changes) != 1 or not set(changes) <= {"add", "edit", "merge", "delete", "most"}:
         raise JobInTheBagError("send one bullet to add, edit, merge or delete")
     fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
     path = bullets_path(home)
@@ -177,6 +220,8 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
         text, message = _edit(home, text, bank, changes["edit"])
     elif "merge" in changes:
         text, message = _merge(home, text, bank, changes["merge"])
+    elif "most" in changes:
+        text, message = set_most(text, path, changes["most"], gapwrite.track_roles(home))
     else:
         i = _index(bank, changes["delete"])
         if len(bank) == 1:

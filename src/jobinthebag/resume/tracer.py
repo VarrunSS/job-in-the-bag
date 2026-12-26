@@ -425,11 +425,12 @@ def _diff(a: Any, b: Any, path: str = "") -> list[str]:
 def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet], facts: Facts,
                resume: dict[str, Any] | None = None, pages: float | None = None,
                paper: str = "A4", track_name: str | None = None,
-               template_lines: list[tuple[str, str]] | None = None, require_top: bool = False) -> Report:
+               template_lines: list[tuple[str, str]] | None = None, require_top: bool = False,
+               most: dict[str, int] | None = None) -> Report:
     """All checks on one tailoring plan. `pages` is a real page count when a PDF exists. `template_lines` are the
     fixed lines of a DOCX template ((label, text) pairs), which no plan ever wrote: they get the text checks too.
     `require_top` is for a new plan: it must have the `top` field and tell each achievement once. An older plan skips
-    those checks."""
+    those checks. `most` is the most bullets each company may have, for a new plan too."""
     rep = Report()
     try:
         built = build_resume(track, plan, bullets, track_name)
@@ -448,6 +449,8 @@ def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet
     _check_bullets(rep, plan, index)
     if require_top:
         _check_repeats(rep, plan, index)
+    if most:
+        _check_most(rep, resume, most, {b.role for b in bullets})
     _check_characters(rep, segs)
     _check_skills(rep, segs, matcher, facts, track)
     _check_numbers(rep, segs, track, facts, matcher)
@@ -464,6 +467,16 @@ def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet
     _check_keywords(rep, plan, resume, facts)
     _check_length(rep, resume, pages, paper)
     return rep
+
+
+def _check_most(rep: Report, resume: dict[str, Any], most: dict[str, int], known: set[str]) -> None:
+    """No company has more bullets than the user allows. One the bank has nothing for cannot be cut by a plan."""
+    over = [f"{w['name']} has {n} bullets and may have at most {most[w['name']]}; pick the ones that fit this job best"
+            for w in resume.get("work", []) if w["name"] in known and (n := len(w.get("highlights", []))) > most.get(w["name"], n)]
+    if over:
+        rep.add("FAIL", "bullet-limit", "; ".join(over))
+    else:
+        rep.add("PASS", "bullet-limit", "within the limit for each company")
 
 
 def _check_repeats(rep: Report, plan: dict[str, Any], index: dict[str, Bullet]) -> None:

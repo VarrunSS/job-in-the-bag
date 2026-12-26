@@ -89,6 +89,14 @@ new ResizeObserver(function(){
   if(wide)note();
   wide=w;fit();
 }).observe(list);
+/* How many bullets of a company a resume may have. `fits` is the number that keeps it within 2 pages. */
+function mostMenu(label,now,fits,have,onchange){
+  var n=h('select',{'aria-label':label},[h('option',{value:'',text:'No limit'})]),top=Math.max(8,now||0,fits||0,Math.min(have,20));
+  for(var i=1;i<=top;i++)n.appendChild(h('option',{value:String(i),text:i+(i===fits?' (recommended)':'')}));
+  n.value=now?String(now):'';
+  n.addEventListener('change',function(){onchange(n.value?Number(n.value):null);});
+  return n;
+}
 function field(label,id,kids,hint){
   return h('div',{class:'field'},[h('label',{for:id,text:label})].concat(kids,[hint?h('p',{class:'hint',text:hint}):null]));}
 

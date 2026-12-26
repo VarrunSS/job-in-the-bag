@@ -80,6 +80,16 @@ class SetupPageTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_limits_after_the_resume(self):
+        setupedit.save(self.home, "", {"create": PREFS}, NOW)
+        state = setupedit.current(self.home)
+        state["done"]["resume"], state["backups"] = True, []
+        state["limits"] = {"companies": [{"name": "Examplecorp", "fits": 5, "have": 12}, {"name": "Testco", "fits": 1, "have": 1}]}
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("setup_limits.mjs"))], input=setuppage.render(state),
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
     def test_a_backup_is_offered(self):
         self.home = copy_home(self.home)
         mydata.clear(self.home, "profile", NOW)

@@ -250,6 +250,22 @@ def bullets_from(data: dict[str, Any], path: Path) -> list[Bullet]:
     return out
 
 
+def load_most(path: Path) -> dict[str, dict[str, int]]:
+    return most_from(read_toml(path), path)
+
+
+def most_from(data: dict[str, Any], path: Path) -> dict[str, dict[str, int]]:
+    """The [most.<track>] tables of parsed bullets.toml data: the most bullets of each company on one resume."""
+    raw = data.get("most", {})
+    if not isinstance(raw, dict) or not all(isinstance(t, dict) for t in raw.values()):
+        raise _fail(Path(path), ["most must be tables like [most.main]"])
+    problems = [f"most.{track}: {role} must be a whole number of 1 or more" for track, roles in raw.items()
+                for role, n in roles.items() if type(n) is not int or n < 1]
+    if problems:
+        raise _fail(Path(path), problems)
+    return raw
+
+
 # ---------------------------------------------------------------- facts.toml
 
 def load_facts(path: Path) -> Facts:

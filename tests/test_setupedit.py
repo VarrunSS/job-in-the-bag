@@ -351,6 +351,37 @@ class ResumeTest(SetupTest):
         self.assertIn('Kot"lin\\', model.load_facts(self.home / "facts.toml").skills)
 
 
+class LimitsTest(SetupTest):
+    def setUp(self):
+        super().setUp()
+        self.save(create=PREFS)
+        self.save(resume=self.confirmed())
+        self.bank = self.home / "bullets.toml"
+
+    def test_what_fits_is_offered_once(self):
+        got = setupedit.current(self.home)["limits"]["companies"]
+        self.assertEqual(got, [{"name": "Examplecorp", "fits": 2, "have": 2}, {"name": "Testco", "fits": 1, "have": 1}])
+        self.save(limits={"Examplecorp": 2, "Testco": None})
+        self.assertEqual(model.load_most(self.bank), {"main": {"Examplecorp": 2}})
+        self.assertEqual([m for level, m in validate_profile_data(self.home) if level == "FAIL"], [])
+        self.assertIsNone(setupedit.current(self.home)["limits"])
+        self.refused("set already", limits={"Examplecorp": 1})
+
+    def test_no_limit_at_all_is_an_answer(self):
+        self.save(limits={"Examplecorp": None, "Testco": None})
+        self.assertEqual(model.load_most(self.bank), {"main": {}})
+        self.assertIsNone(setupedit.current(self.home)["limits"])
+
+    def test_refusals(self):
+        for bad in (None, [], {}, {"Nobody": 2}, {"Examplecorp": 0}, {"Examplecorp": "2"}, {"Examplecorp": 99}):
+            with self.subTest(bad=bad):
+                self.refused(".", limits=bad)
+
+    def test_not_asked_again_when_setup_is_finished(self):
+        self.save(sources={"email": True, "senders": ["jobs@example.com"], "boards": []})
+        self.assertIsNone(setupedit.current(self.home)["limits"])
+
+
 class SourcesTest(SetupTest):
     def setUp(self):
         super().setUp()

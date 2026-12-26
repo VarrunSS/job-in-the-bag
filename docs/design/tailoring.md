@@ -11,7 +11,7 @@ For each strong job, produce a tailored resume that:
 | File | Format | Holds |
 |---|---|---|
 | `tracks/<name>.json` | [JSON Resume](https://jsonresume.org/schema) | One base resume per track: `basics` (name, label = headline, summary, contact, `rightToWork`), `work[]` (name, position, startDate, endDate, `summary`, highlights[], `techStack[]`), `skills[]` (name = category, keywords[]), `projects[]`, `education[]`, `meta.labels` |
-| `bullets.toml` | TOML | The approved bullet bank: `[[bullet]]` with `id`, `role` (company name as in `work[].name`), `text`, optional `tags`, `skills`, `tracks` |
+| `bullets.toml` | TOML | The approved bullet bank: `[[bullet]]` with `id`, `role` (company name as in `work[].name`), `text`, optional `tags`, `skills`, `tracks`. An optional `[most.<track>]` table gives the most bullets of each company on one resume, such as `Examplecorp = 6`; a new plan over it fails the check `bullet-limit` |
 | `facts.toml` | TOML | What is true: `[skills.<name>]` with `depth = "strong" or "working"`, `roles = [...]`, optional `aliases`, `placement`, `depth_by_role` and `years`; `[numbers]` with `allowed = ["40%", "12s to 4s", ...]`; `[wording]` with `banned = [...]`; `[never_claim]` with `items = [...]` |
 
 Two facts forms are richer, and the plain forms keep working:

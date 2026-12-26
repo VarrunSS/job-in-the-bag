@@ -15,6 +15,15 @@ _CSS = """
 .wording{margin:0 0 14px;padding-left:12px;border-left:2px solid var(--line)}
 .wording p{margin:0 0 6px;overflow-wrap:anywhere}
 .wording button{white-space:normal;text-align:left}
+.card h2.named{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.named .most{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-left:auto;font-size:13.5px;font-weight:400;color:var(--muted)}
+.named .most label{display:flex;gap:8px;align-items:center}
+.named select,.bar select{max-width:100%}
+.named select{font:inherit;font-size:13.5px;padding:5px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text)}
+.fits{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:0 0 14px;padding:12px 18px;border-radius:14px;background:var(--accent-bg)}
+.fits p{margin:0;flex:1 1 320px}
+.fits .bad{flex:1 1 100%}
+.fits .bad:empty{display:none}
 mark{background:var(--accent-soft,rgba(124,92,255,.28));color:inherit;border-radius:4px;padding:0 3px}
 """
 
@@ -147,9 +156,36 @@ function row(b){
   change.disabled=del.disabled=!!editor;
   return h('div',{class:'row'},[body,h('div',{class:'acts'},[change,del])]);
 }
+/* The most bullets of each company on one resume, for each track. */
+var LIMITED=Object.keys(state.limits),limitWhy='';
+function setMost(most){ask({most:most},function(why){limitWhy='Not saved: '+why;draw();});}
+function mostOf(r,have){
+  var on=LIMITED.filter(function(t){return state.limits[t].fits[r.name];});
+  if(!on.length)return null;
+  return h('span',{class:'most'},[h('span',{text:'Most on a resume'})].concat(on.map(function(t){
+    var l=state.limits[t],many=LIMITED.length>1;
+    var n=mostMenu('Most bullets of '+r.name+' on a resume'+(many?', track '+t:''),l.most[r.name],l.fits[r.name],have,function(v){
+      var one={},all={};one[r.name]=v;all[t]=one;setMost(all);});
+    n.disabled=!!editor;
+    return many?h('label',{},[h('span',{text:t}),n]):n;})));
+}
+function fitNote(){   /* what keeps a resume within 2 pages, until that is what is set */
+  var all={},says=[],over=false,own=false;
+  LIMITED.forEach(function(t){
+    var l=state.limits[t],names=Object.keys(l.fits),diff=names.filter(function(r){return l.most[r]!==l.fits[r];});
+    if(!diff.length)return;
+    all[t]={};diff.forEach(function(r){all[t][r]=l.fits[r];});
+    over=over||l.pages>2;own=own||l.template;
+    says.push((LIMITED.length>1?t+': ':'')+names.map(function(r){return r+' '+l.fits[r];}).join(', '));});
+  if(!says.length&&!limitWhy)return null;
+  var use=button('Use recommended',function(){setMost(all);});use.disabled=!!editor;
+  return h('div',{class:'fits'},[h('p',{text:(over?'With what is set now, a resume can run past 2 pages. ':'')+'To stay within 2 pages, keep at most this many bullets: '+says.join('. ')+'.'
+    +(own?' This is an estimate: your own Word template may fit more or fewer.':'')}),use,h('p',{class:'bad',role:'status',text:limitWhy})]);
+}
 function draw(){
-  var terms=words(search),shown=0;
+  var terms=words(search),shown=0,tip=fitNote();
   clear();
+  if(tip)list.appendChild(tip);
   if(editor&&editor.key==='')list.appendChild(h('section',{class:'card'},[h('h2',{text:'New bullet'}),editor.node]));
   state.roles.forEach(function(r){
     var all=state.groups.map(function(g){return g.map(function(id){return byId[id];});}).filter(function(g){return g[0].role===r.name;});
@@ -161,7 +197,7 @@ function draw(){
     var count=some.length===all.length?String(all.length):some.length+' of '+all.length;
     var said=some.reduce(function(n,g){return n+g.length;},0);if(said>some.length)count+=(all.length===1?' bullet, ':' bullets, ')+said+' wordings';
     list.appendChild(h('section',{class:'card'},[
-      h('h2',{},[h('span',{text:r.name+' '}),h('span',{class:'muted',text:count})]),rows(some.map(entry))]));
+      h('h2',{class:'named'},[h('span',{},[h('span',{text:r.name+' '}),h('span',{class:'muted',text:count})]),mostOf(r,all.length)]),rows(some.map(entry))]));
   });
   if(!shown)list.appendChild(h('p',{class:'muted',text:'No bullets match.'}));
   add.disabled=!!editor||!state.roles.some(function(r){return r.tracks.length;});

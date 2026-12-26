@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from jobinthebag import db, fileedit, profileedit, tomledit
+from jobinthebag import bulletedit, db, fileedit, gapwrite, profileedit, tomledit
 from jobinthebag.config import (
     _SENDER,
     Profile,
@@ -113,7 +113,19 @@ def current(home: Path) -> dict[str, Any]:
         "locations": [], "include_titles": [], "stack_words": []}
     return {"base": "", "can_undo": False, "done": steps, "values": values,
             "have": [] if steps["resume"] else [p.name for p in _made(home) if p.is_file()],
+            "limits": _limits(home) if steps["resume"] and not steps["sources"] else None,
             "senders": Profile().sources["email_alerts"]["senders"]}
+
+
+def _limits(home: Path) -> dict[str, Any] | None:
+    """What to recommend after the resume, until the user has chosen: how many bullets each company may have."""
+    if "most" in model.read_toml(bullets_path(home)):
+        return None
+    bank, track = model.load_bullets(bullets_path(home)), load_profile(home).tracks[0].name
+    found = bulletedit.limits(home, bank).get(track)
+    if not found or not found["fits"]:
+        return None
+    return {"companies": [{"name": r, "fits": n, "have": sum(b.role == r for b in bank)} for r, n in found["fits"].items()]}
 
 
 # ---------------------------------------------------------------- step 1: the profile
@@ -540,6 +552,21 @@ def _checked(home: Path, profile_text: str, new: dict[Path, str]) -> list[str]:
     return [m for level, m in lines if level == "warn"]
 
 
+def _choose_limits(home: Path, value: Any, now: datetime) -> str:
+    """The most bullets of each company: {company: number, or None}. An empty table says that it was asked."""
+    profile, path = load_profile(home), bullets_path(home)
+    fileedit.check_no_open_step(home, profile, now)
+    raw, track = fileedit.read(path), profile.tracks[0].name
+    text = raw.decode("utf-8")
+    if "most" in tomllib.loads(text):
+        raise JobInTheBagError("the bullet limits are set already. Change them on the Bullets tab")
+    _need(isinstance(value, dict), "the app could not read the limits")
+    text = tomledit.add_table(text, ("most", track), {}, bulletedit.MOST_COMMENT)
+    text = bulletedit.set_most(text, path, {track: value}, gapwrite.track_roles(home))[0]
+    fileedit.replace(home, path, raw, text)
+    return "saved how many bullets each company can have"
+
+
 # ---------------------------------------------------------------- step 3: where jobs come from
 
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -599,11 +626,11 @@ def _sources(home: Path, value: Any, now: datetime) -> str:
     return "saved where your jobs come from"
 
 
-_STEPS = {"create": _create, "resume": _resume, "sources": _sources}
+_STEPS = {"create": _create, "resume": _resume, "limits": _choose_limits, "sources": _sources}
 
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
-    """Finish one step: {"create": preferences}, {"resume": the confirmed draft} or {"sources": the choices}."""
+    """Finish one step: {"create": preferences}, {"resume": the confirmed draft}, {"limits": the most bullets of each company} or {"sources": the choices}."""
     if not isinstance(changes, dict) or len(changes) != 1 or next(iter(changes)) not in _STEPS:
         raise JobInTheBagError("send one setup step at a time")
     (step, value), = changes.items()

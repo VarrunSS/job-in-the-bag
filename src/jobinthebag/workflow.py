@@ -7,7 +7,7 @@ import re
 import shutil
 import sqlite3
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -1262,6 +1262,7 @@ class TailorData:
     template: rtemplate.Template | None = None   # the track's DOCX template, when it has one and is allowed
     template_error: str = ""                     # why it cannot be used (changed since import, unreadable)
     template_sha: str = ""                       # SHA-256 of the DOCX file when a template is in use, else ""
+    most: dict[str, int] = field(default_factory=dict)   # the most bullets of each company on a resume
 
 
 def _track_file(home: Path, profile: Profile, track_name: str) -> Path:
@@ -1284,7 +1285,8 @@ def _load_tailor_data(home: Path, profile: Profile, track_name: str, plan_in: Pa
             error = str(e)
     bank = rmodel.load_bullets(bullets_path(home))
     return TailorData(tr.name, tfile, rmodel.load_track(tfile), picked.bank_for(plan_in, bank) if plan_in else bank,
-                      rmodel.load_facts(facts_path(home)), template, error, sha)
+                      rmodel.load_facts(facts_path(home)), template, error, sha,
+                      rmodel.load_most(bullets_path(home)).get(tr.name, {}))
 
 
 def _evaluate(profile: Profile, data: TailorData, plan_file: Path,
@@ -1299,7 +1301,7 @@ def _evaluate(profile: Profile, data: TailorData, plan_file: Path,
         rep.add("FAIL", "plan", str(e))
         return None, rep
     rep = tracer.run_checks(data.track, plan, data.bullets, data.facts, pages=pages,
-                            paper=profile.export.paper, track_name=data.track_name, require_top=new_plan,
+                            paper=profile.export.paper, track_name=data.track_name, require_top=new_plan, most=data.most if new_plan else None,
                             template_lines=data.template.fixed_lines() if data.template else None)
     if data.template_error:
         rep.add("FAIL", "template", data.template_error)
@@ -1392,7 +1394,7 @@ def _start_tailoring(conn: sqlite3.Connection, home: Path, profile: Profile, rid
     (wd / "issues.json").unlink(missing_ok=True)
     payload = {"key": key, "company": _clean_text(job["company"]), "role": _clean_text(job["role"]), "track": data.track_name,
                "jd_path": str(Path(home) / job["jd_path"]), "track_path": str(data.track_file),
-               "bullets_path": str(bullets_path(home)), "facts_path": str(facts_path(home)),
+               "bullets_path": str(bullets_path(home)), "facts_path": str(facts_path(home)), "most": data.most,
                "plan_out": str(wd / "plan.json"), "attempt": 1, "max_attempts": MAX_TRIES,
                "check_fails": [], "_hashes": _data_hashes(home, profile, data.track_name)}
     db.set_status(conn, key, TAILORING, "manual tailor" if manual else "tailor action issued", rid, now,
@@ -1621,6 +1623,7 @@ def _submit_review(kind: str, conn, home, profile, action, payload, result, now,
             "key": key, "company": _clean_text(job["company"]), "role": _clean_text(job["role"]), "track": payload.get("track") or job["track"],
             "jd_path": payload["jd_path"], "track_path": str(_track_file(home, profile, payload.get("track") or job["track"])),
             "bullets_path": str(bullets_path(home)), "facts_path": payload["facts_path"],
+            "most": rmodel.load_most(bullets_path(home)).get(payload.get("track") or job["track"], {}),
             "plan_path": str(wd / "plan.json"), "critique_path": payload["critique_out"],
             "plan_out": str(wd / "plan-fix.json"), "fixes": fixes, "gaps": [_gap_text(g) for g in saved["gaps"]],
             "pages": rmodel.read_json(wd / "check.json").get("pages"),

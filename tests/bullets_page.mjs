@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { openPage, runTests } from "./page_dom.mjs";
 
 function open() {
-  const { id, list, sent } = openPage();
+  const { id, list, sent, on, parent } = openPage();
   const buttons = t => list.all().filter(n => n.tag === "button" && n.textContent === t);
-  return { id, list, buttons, press: t => buttons(t)[0].onclick(),
+  return { id, list, on, parent, buttons, press: t => buttons(t)[0].onclick(),
     set: (i, v) => { id(i).value = v; id(i).on.input(); },
     saved: () => sent.filter(m => m.type === "save").at(-1)?.data.changes };
 }
@@ -61,6 +61,26 @@ const tests = {
   "wordings stay in sight while a delete question is open"() {
     const p = open(); p.press("Show all"); p.buttons("Delete").find(n => /RabbitMQ/.test(n.attrs["aria-label"])).onclick();
     assert.equal(p.buttons("Hide")[0].disabled, true);
+  },
+  "each company has a menu that saves at once"() {
+    const p = open(), menu = p.list.all().find(n => n.tag === "select" && /^Most bullets of Examplecorp/.test(n.attrs["aria-label"]));
+    assert.equal(menu.value, ""); assert.match(menu.textContent, /No limit.*\(recommended\)/);
+    menu.value = "3"; menu.on.change();
+    assert.deepEqual(p.saved(), { most: { A: { Examplecorp: 3 } } });
+  },
+  "what fits 2 pages is set with one click"() {
+    const p = open(); assert.match(p.list.textContent, /To stay within 2 pages, keep at most this many bullets: Examplecorp \d/);
+    p.press("Use recommended");
+    assert.deepEqual(Object.keys(p.saved().most.A).sort(), ["Examplecorp", "Samplesoft", "Testco"]);
+  },
+  "a refused limit says so and shows the old one"() {
+    const p = open(); p.press("Use recommended");
+    p.on.message({ source: p.parent, data: { jitb: 1, type: "saved", ok: false, error: "a run is going on" } });
+    assert.match(p.list.textContent, /Not saved: a run is going on/);
+  },
+  "limits wait while a bullet is being edited"() {
+    const p = open(); p.press("Edit");
+    assert.ok(p.list.all().filter(n => n.tag === "select" && /^Most bullets/.test(n.attrs["aria-label"])).every(n => n.disabled));
   },
   "an empty bullet is not saved"() {
     const p = open(); p.press("Merge"); p.set("f-text", " "); p.press("Save as one bullet");

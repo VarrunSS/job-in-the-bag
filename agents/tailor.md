@@ -13,6 +13,7 @@ The brief gives you file paths:
 - `track_path`: the base resume, in JSON Resume format;
 - `bullets_path`: the approved bullet bank;
 - `facts_path`: what is true about the user;
+- `most`: the most bullets the user allows for each company on one resume. A company that is not in it has no limit;
 - `plan_out`: where to write.
 
 In fix mode, the brief also gives `plan_path` (the current plan), `critique_path`, `fixes` and `pages` (the length of the current resume; the limit is 2). Start from that plan.
@@ -64,6 +65,7 @@ Check the plan against its shape: `track`, `top` (2 to 4 entries), `headline`, `
 
 ## Rules
 - **Every bullet is a bank `id` for that role.**
+  - Never pick more for a company than `most` allows; the engine refuses the plan. To add one at the limit, drop the one that helps this job least.
   - Pick the 4 to 6 that best evidence the JD's must-haves for recent roles, and fewer for old roles.
   - Order them most relevant first.
   - Tell each achievement once. Two bank bullets that are wordings of the same work count as one: pick the one that fits this job best. The engine refuses a plan with both.
@@ -93,7 +95,7 @@ Check the plan against its shape: `track`, `top` (2 to 4 entries), `headline`, `
   - A gap stays a gap: never paper over it.
 - **Do not touch fixed fields:** name, contact, right to work, dates, positions, role summaries, section labels, education and projects.
 - **Bullet ids are unique.** Never use the same id twice in a plan.
-- **A role you leave out of `roles` keeps its base bullets.**
+- **A role you leave out of `roles` keeps its base bullets.** They count towards `most`, so when it has more, list the role and pick.
 - No en or em dashes. Follow `[wording]` in the facts file.
 
 ## Fix mode
