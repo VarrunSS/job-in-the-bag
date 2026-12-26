@@ -16,7 +16,6 @@ class SentenceTest(unittest.TestCase):
         self.yes("- Cut order time by 40% with\nKotlin and event-\ndriven code\n- Next", "Cut order time by 40% with Kotlin and event-driven code")
         self.yes("Built it. Ran the team. Left.", "Ran the team.")
         self.yes("\u2022 Built A \u2022 Built B", "Built A")
-        self.yes("schema-diff: A tool that compares schemas.", "A tool that compares schemas.")
         self.yes("\uf0b7 De\ufb01ned the \u201cone\u201d plan", 'Defined the "one" plan')
 
     def test_parts_of_a_sentence_are_not_the_sentence(self):
@@ -33,11 +32,45 @@ class SentenceTest(unittest.TestCase):
         self.no("Saved 10-20 hours", "Saved 1020 hours")
 
 
+    def test_two_numbers_are_not_one(self):
+        self.no("Led 3 \u2013 5 engineers.", "Led 35 engineers.")
+        self.no("Ran a 1 2-person team.", "Ran a 12-person team.")
+        self.no("Cut costs by 1.5 million.", "Cut costs by 1.")
+        self.yes("Held from 2019 \u2013 2021.", "Held from 2019-2021.")
+
+    def test_what_goes_on_is_not_whole(self):
+        self.no("\u2022 Assisted with: migrating payments to Go.", "Migrating payments to Go.")
+        self.no("\u2022 Migrated 14 services to AWS\n(as part of a team of 9)", "Migrated 14 services to AWS")
+        self.no("\u2022 Cut the cost of services by\n40% in a team", "Cut the cost of services by")
+        self.no("\u2022 Supported the team delivering\nAWS migration for 40 services.", "AWS migration for 40 services.")
+        self.no("Supported the whole team delivering the\nAWS migration for 40 services.", "AWS migration for 40 services.")
+        self.yes("Summary: Builds things.", "Builds things.")
+        self.assertTrue(Source("Moon tool: Finds moons.").says("Finds moons.", after="Moon tool"))
+        self.assertFalse(Source("Moon tool: Finds moons.").says("Finds moons."))
+
+    def test_bullet_marks_of_every_kind(self):
+        for mark in ("o", "\u27a2", "\u2713", "\u25ba", "\u2666", "\u2756", "\u2192", "1)", "2.", "\uf0fc", "\uf0d8", "-", "\u2013", "\u2022"):
+            with self.subTest(mark=mark):
+                source = f"Examplecorp\n{mark} led the team\n{mark} Built a service;\n{mark} cut cost\nTestco, 2019"
+                for t in ("led the team", "Built a service", "cut cost"):
+                    self.yes(source, t)
+                self.assertEqual(clean(f"{mark} led the team"), "led the team")
+        self.yes("\u2022\nled the team\n\u2022\ncut cost", "led the team")
+
+
 class WordsTest(unittest.TestCase):
     def test_names(self):
         s = Source("Unmanaged servers. Jos\u00e9 N\u00fa\u00f1ez, Senior Engineer at Examplecorp")
         self.assertTrue(s.names("Senior Engineer") and s.names("jos\u00e9 n\u00fa\u00f1ez") and s.names("Examplecorp"))
         self.assertFalse(s.names("managed servers") or s.names("Example") or s.names(""))
+
+    def test_a_title_is_the_whole_title(self):
+        s = Source("Assistant Manager | Examplecorp\nVice President of Sales, Testco\nSamplesoft Senior Engineer  Mar 2021\nLead at Foo")
+        for t in ("Assistant Manager", "Vice President of Sales", "Testco", "Lead", "Foo"):
+            self.assertTrue(s.titled(t), t)
+        for t in ("Manager", "President of Sales", "Engineer", "Senior Engineer"):
+            self.assertFalse(s.titled(t), t)
+        self.assertTrue(s.titled("Senior Engineer", "Samplesoft") and s.titled("Samplesoft", "Senior Engineer"))
 
     def test_skills(self):
         s = Source("JavaScript, MySQL, C++, REST\nAPIs and research")
@@ -62,7 +95,18 @@ class DateTest(unittest.TestCase):
             self.assertTrue(s.dated(d), d)
         for d in ("2021-04", "2005", "2020", "Summer 2019"):
             self.assertFalse(s.dated(d), d)
-        self.assertEqual(s.current, 1)
+
+    def test_more_forms_in_the_resume(self):
+        s = Source("Mar \u2013 Sep 2021; Jan '19 to 04-2020; 03/18 - 05/18; 03/15/2016")
+        for d in ("2021-03", "2021-09", "2019-01", "2020-04", "2018-03", "2018-05", "2016-03"):
+            self.assertTrue(s.dated(d), d)
+
+    def test_only_a_range_that_is_open_means_now(self):
+        for text in ("Mar 2021 - Present", "03/2021 to now", "since March 2021", "2021-03 \u2013\nCurrent", "Mar 2021 -\n"):
+            self.assertTrue(Source(text).open_since("2021-03"), text)
+            self.assertTrue(Source(text).open_since("2021"), text)
+        for text in ("Currently seeking a new role. Mar 2021 - Dec 2022", "Mar 2021 - Dec 2022\nPresent address: York", "Apr 2021 - Present", "Mar 2021"):
+            self.assertFalse(Source(text).open_since("2021-03"), text)
 
 
 class CleanTest(unittest.TestCase):

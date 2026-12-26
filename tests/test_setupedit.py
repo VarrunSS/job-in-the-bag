@@ -1,8 +1,10 @@
 """First-time setup: a profile, a resume Claude sorted and the user confirmed, and where jobs come from."""
 import base64
 import copy
+import io
 import tempfile
 import unittest
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -209,14 +211,14 @@ class ResumeTest(SetupTest):
             answer["work"][1]["end"] = answer["education"][0]["end"] = end
             d = setupedit.draft({"text": TEXT, "answer": answer})
             self.assertEqual((d["work"][1]["end"], d["education"][0]["end"]), (want, want))
-            self.assertIn("end", d["work"][1]["unsure"], end)   # the resume says 2021, and "now" only once
+            self.assertIn("end", d["work"][1]["unsure"], end)   # the resume says 2021
         d["work"][1]["ok"] = {"end": True}
         self.refused("write the dates of Testco", resume=self.confirmed() | {"work": d["work"]})
 
     def test_a_missing_end_must_be_confirmed(self):
         d = self.confirmed()
         d["work"][1]["end"] = ""
-        self.refused("add when you left Examplecorp, or confirm", resume=d)
+        self.refused("add when you left Testco, or confirm", resume=d)
         d["education"][0]["start"] = "2016"
         for w in d["work"]:
             w["ok"] = {"end": True}
@@ -277,6 +279,19 @@ class ResumeTest(SetupTest):
         with mock.patch.object(setupedit.fileedit, "check_no_open_step", side_effect=JobInTheBagError("a run is open")):
             self.refused("a run is open", resume=self.confirmed())
 
+    def test_word_lists_get_a_bullet_mark(self):
+        w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        body = "".join(f"<w:p><w:pPr>{ppr}</w:pPr><w:r><w:t>{t}</w:t></w:r></w:p>" for ppr, t in (
+            ("", "Examplecorp"), ("<w:numPr><w:numId w:val='1'/></w:numPr>", "led the team"), ("<w:pStyle w:val='ListBullet'/>", "cut cost")))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("word/document.xml", f"<w:document xmlns:w='{w}'><w:body>{body}</w:body></w:document>")
+        self.assertEqual(setupedit.docx_text(buf.getvalue()), "Examplecorp\n\u2022 led the team\n\u2022 cut cost")
+
+    def test_a_file_that_cannot_be_written_says_so(self):
+        with mock.patch("builtins.open", side_effect=PermissionError("denied")), self.assertRaisesRegex(JobInTheBagError, "could not write"):
+            setupedit._create_file(self.home / "x.toml", b"")
+
     def test_a_failed_save_leaves_everything_as_it_was(self):
         main = self.home / "tracks" / "main.txt"
         for text in ("My old resume\n", None):
@@ -313,7 +328,7 @@ class ResumeTest(SetupTest):
                 self.refused(why, resume=self.confirmed() | change)
         d = self.confirmed()
         d["work"][0]["start"] = "Spring 2021"
-        d["work"][0]["ok"] = {"start": True}
+        d["work"][0]["ok"] = {"start": True, "end": True}
         self.refused("2022-03", resume=d)
         d["work"][0]["start"] = ""
         self.refused("start date", resume=d)

@@ -100,12 +100,17 @@ class RulesTests(unittest.TestCase):
         self.p.search.contracts_ok = False
         for role in ("FTC Compliance Analyst", "Contractor Portal Engineer", "Freelance Marketplace Engineer", "Smart-Contract Engineer",
                      "Contract Lifecycle Engineer", "Data Contract Engineer", "Backend Engineer (No contractors)",
-                     "Engineer - Permanent or Contract", "Engineer (Perm / Contract)"):
+                     "Engineer - Permanent or Contract", "Engineer (Perm / Contract)", "Contract/Vendor Manager",
+                     "Contract, Commercial and Procurement Lead", "Fixed Term Deposits Developer", "IR35 Product Engineer",
+                     "Freelance Software Platform Lead", "Developer (Contract Management)"):
             with self.subTest(role=role):
                 self.assertNotEqual(self.rules(job(role=role))[1], "contract roles not wanted")
+        self.assertEqual(self.rules(job(salary_text="up to \u00a3600pd"))[1], "contract roles not wanted")
         for role in ("Senior C# Engineer - Contract", "Contract: Java Developer", "Java Developer | 6 month contract", "Engineer (12-month FTC)",
                      "Java Developer Contract", "Freelance Java Developer", "Senior Contract Java Developer", "Developer up to \u00a3600pd",
-                     "Contract Java Engineer", "Developer (Contract, Inside IR35)", "Fixed Term Contract Developer"):
+                     "Contract Java Engineer", "Developer (Contract, Inside IR35)", "Fixed Term Contract Developer",
+                     "Developer (Contract Role)", "Developer (Remote Contract)", "Developer (Contract, not permanent)",
+                     "Developer - Contract Outside", "Developer (Fixed Term)", "Developer, IR35"):
             with self.subTest(role=role):
                 self.assertEqual(self.rules(job(role=role))[1], "contract roles not wanted")
 

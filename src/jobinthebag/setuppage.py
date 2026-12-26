@@ -122,7 +122,8 @@ function add(){
     p('Your resume text goes to Claude on your own account and counts towards your usage. The app asks before the first time.','hint'),
     acts([button('Read my resume',read,'primary'),back(),later()])];
 }
-function back(){return draft?button('Back to the review',function(){go('review');}):null;}
+var made=null;   /* the text and pictures the review came from; what is saved is checked against them */
+function back(){return draft?button('Back to the review',function(){source=made.text;pictures=made.pictures;go('review');}):null;}
 function check(){
   if(pictures&&!source.trim())return [h('h2',{tabindex:'-1',text:'This PDF has no text in it'}),
     p('It looks scanned. Claude can read pictures of its '+(pictures===1?'page':'first '+pictures+' pages')+' instead. Nothing can be checked word for word then, so you will be asked to confirm each bullet.'),
@@ -154,7 +155,10 @@ function claim(o,key,label,id,hint,area){
     var now=key==='end'&&!o.end;
     look=mark(now?'No end date found.':notFound(),now?'I work here now':'This is right',function(){return !!o.ok[key];},function(on){o.ok[key]=on;});
   }
-  var node=text(label,id,o[key],hint,function(x){o[key]=x;o.ok[key]=true;if(look)look.typed();},area);
+  var node=text(label,id,o[key],hint,function(x){
+    o[key]=x;o.ok[key]=true;if(look)look.typed();
+    if(key==='start'&&o.unsure.indexOf('end')<0)o.ok.end=true;   /* "Present" was found beside the old start */
+  },area);
   if(look)node.appendChild(look.node);
   return node;
 }
@@ -262,7 +266,7 @@ function draw(){
 window.addEventListener('message',function(e){
   var m=e.data;if(e.source!==parent||!m||m.jitb!==1||step!=='resume'||phase!=='wait')return;
   if(m.type==='text'){source=String(m.text||'');pictures=Number(m.pictures)||0;touch();go('text');}
-  else if(m.type==='draft'){draft=m.draft;go('review');}
+  else if(m.type==='draft'){draft=m.draft;made={text:source,pictures:pictures};go('review');}
   else if(m.type==='failed'){if(m.stuck){waiting=String(m.error||'');go('stuck');}else failed(String(m.error||'Something went wrong.'));}
 });
 """.replace("MAX_TEXT", str(MAX_TEXT))

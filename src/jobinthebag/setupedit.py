@@ -157,6 +157,14 @@ def _create(home: Path, value: Any, now: datetime) -> str:
 
 # ---------------------------------------------------------------- step 2: read the resume
 
+def _word_line(p: Any) -> str:
+    """One paragraph. Word draws the bullet of a list item itself, so the text gets one here."""
+    text, w = docx_template.para_text(p).strip(), docx_template.W
+    style = p.find(f"{w}pPr/{w}pStyle")
+    listed = p.find(f"{w}pPr/{w}numPr") is not None or style is not None and re.search("list|bullet", style.get(f"{w}val", ""), re.I)
+    return f"\u2022 {text}" if text and listed else text
+
+
 def docx_text(data: bytes) -> str:
     """The text of a Word file, one line per paragraph, headers first."""
     if len(data) > MAX_DOCX:
@@ -169,7 +177,7 @@ def docx_text(data: bytes) -> str:
             roots = [docx_template.parse_xml(z.read(n)) for n in names]
     except (zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError, docx_template.TemplateError) as e:
         raise JobInTheBagError("that is not a Word file (.docx)") from e
-    lines = [docx_template.para_text(p).strip() for root in roots for p in root.iter(docx_template.W + "p")]
+    lines = [_word_line(p) for root in roots for p in root.iter(docx_template.W + "p")]
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
@@ -213,22 +221,22 @@ def _read(value: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _mark(data: dict[str, Any], source: Source) -> None:
     """Note what is not in the resume as written: `unsure` lists the fields, `sure` is about a whole entry."""
-    data["unsure"] = [k for k in _TOP if data[k] and not (source.says if k == "summary" else source.names)(data[k])]
-    open_jobs = sum(not w["end"] for w in data["work"])
-    open_all = open_jobs + sum(bool(e["start"]) and not e["end"] for e in data["education"])
+    look = {"summary": source.says, "headline": source.titled}
+    data["unsure"] = [k for k in _TOP if data[k] and not look.get(k, source.names)(data[k])]
     for w in data["work"]:
         company = re.sub(r" \(\d+\)$", "", w["company"])   # the year `draft` adds to tell two jobs apart
-        bad = [k for k, t in (("company", company), ("position", w["position"]), ("location", w["location"])) if t and not source.names(t)]
+        bad = [k for k, ok in (("company", source.titled(company, w["position"])), ("position", source.titled(w["position"], company)),
+                               ("location", source.names(w["location"]))) if w[k] and not ok]
         bad += [k for k in ("start", "end") if w[k] and not source.dated(w[k])]
-        if not w["end"] and open_jobs > source.current:   # an empty end reads as a job you still have
+        if not w["end"] and not source.open_since(w["start"]):   # an empty end reads as a job you still have
             bad.append("end")
         w["unsure"] = bad
     for p in data["projects"]:
-        p["sure"] = source.names(p["name"]) and all(source.says(t) for t in (p["description"], *p["bullets"]) if t)
+        p["sure"] = source.names(p["name"]) and all(source.says(t, p["name"]) for t in (p["description"], *p["bullets"]) if t)
     for e in data["education"]:
         dates = [d for d in (e["start"], e["end"]) if d]
         e["sure"] = (all(source.names(e[k]) for k in ("institution", "degree", "subject") if e[k]) and all(map(source.dated, dates))
-                     and not (e["start"] and not e["end"] and open_all > source.current))
+                     and (bool(e["end"]) or not e["start"] or source.open_since(e["start"])))
 
 
 def _said(data: dict[str, Any], bullets: Iterable[str]) -> list[str]:
@@ -472,16 +480,20 @@ def _resume(home: Path, value: Any, now: datetime) -> str:
 
 
 def _create_file(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
         f = open(path, "xb")
     except FileExistsError as e:
         raise JobInTheBagError(f"{path.name} was made by something else just now, so nothing was saved") from e
+    except OSError as e:
+        raise JobInTheBagError(f"could not write {path.name}, so nothing was saved: {e.strerror or e}") from e
     try:
         with f:
             f.write(data)
-    except BaseException:
+    except BaseException as e:
         path.unlink(missing_ok=True)
+        if isinstance(e, OSError):
+            raise JobInTheBagError(f"could not write {path.name}, so nothing was saved: {e.strerror or e}") from e
         raise
 
 

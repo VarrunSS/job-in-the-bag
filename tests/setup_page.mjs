@@ -81,6 +81,17 @@ await runTests({
     const p = review(); assert.match(p.list.textContent, /also has Certifications/);
     p.type("d-city", "York"); p.click("Back"); p.click("Back to the review"); assert.equal(p.id("d-city").value, "York");
   },
+  "the review keeps the text it was made from"() {
+    const p = review(); p.click("Back"); p.click("Choose another file"); p.type("f-text", "Someone else. ".repeat(20));
+    p.click("Back to the review"); p.click("Save to my profile");
+    assert.equal(saved(p).text, "A resume. ".repeat(20));
+  },
+  "a new start date does not bring back a question about the end"() {
+    let p = review(); p.type("w0-start", "2019"); p.click("Save to my profile");
+    assert.deepEqual(saved(p).work[0].ok, { end: true, start: true });
+    p = review(d => { d.work[0].unsure = ["end"]; }); p.type("w0-start", "2019"); p.click("Save to my profile");
+    assert.deepEqual(saved(p).work[0].ok, { start: true });   // that one was asked, and is still open
+  },
   "a late message does not take the review away"() {
     const p = review(); p.tell({ type: "failed", error: "late" });   // not waiting any more
     assert.match(p.list.textContent, /Check what Claude found/);
