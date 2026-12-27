@@ -887,11 +887,12 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
     with contextlib.suppress(JobInTheBagError, OSError, sqlite3.Error):
         mydata.tidy(home, now)      # puts right a clear or restore that was stopped half way
     done, more = setupedit.done(home), {}
+    has_resume = done["resume"] or bullets_path(home).is_file() and facts_path(home).is_file()
     if view == "setup" or not done["preferences"]:
         kept = [] if done["preferences"] else mydata.backups(home)
         view, page = "setup", setuppage.render(setupedit.current(home) | {"backups": kept})
         more = {"profile": done["preferences"], "prompt": setupedit.PROMPT}
-    elif view in ("bullets", "facts", "gaps") and not done["resume"] and not (bullets_path(home).is_file() and facts_path(home).is_file()):
+    elif view in ("bullets", "facts", "gaps") and not has_resume:
         page = setuppage.first(view)
     elif view == "preferences":
         from jobinthebag import prefspage, profileedit
@@ -911,11 +912,14 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
         try:
             note = mydata.other_resume(conn) and ('<p class="muted small" id="other-resume">Some jobs here were scored against another resume, '
                                                   "not the one you have now. Their scores may be off.</p>")
-            page = render(collect(conn, home, profile, now), app=True, setup=setuppage.checklist(done) + (note or ""))
+            data = collect(conn, home, profile, now)
+            if not has_resume:
+                data["gaps"]["show"] = False
+            page = render(data, app=True, setup=setuppage.checklist(done) + (note or ""))
         finally:
             conn.close()
     if view != "setup":
-        more["gaps"] = _open_gaps(home)
+        more["gaps"] = _open_gaps(home) if has_resume else 0   # without a resume there is nothing to close them in
     return {"version": 1, "view": view, "html": page, "out_dir": str(out_dir(home)), **more}
 
 

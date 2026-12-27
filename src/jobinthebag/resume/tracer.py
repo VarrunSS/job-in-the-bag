@@ -366,6 +366,8 @@ def estimate_pages(resume: dict[str, Any], paper: str = "A4") -> float:
                            for p in resume["projects"])
     if resume.get("education"):
         lines += 2.0 + 1.6 * len(resume["education"])
+    for s in resume.get("sections", []):
+        lines += 2.0 + sum(rows(t, 105) for t in s["lines"])
     return lines / LINES_PER_PAGE.get(paper, 72.0)
 
 
@@ -780,6 +782,8 @@ def _check_skills(rep: Report, segs: list[Seg], matcher: SkillMatcher, facts: Fa
     for key in ("projects", "education"):
         for item in track.get(key, []):
             vocab |= _keys(" ".join(str(v) for v in item.values() if isinstance(v, str)))
+    for item in track.get("sections", []):
+        vocab |= _keys(" ".join([item["name"], *item["lines"]]))
     for s in segs:
         if s.kind == "bullet":
             vocab |= _keys(s.source or "")
@@ -1113,7 +1117,7 @@ def _check_fixed(rep: Report, resume: dict[str, Any], track: dict[str, Any]) -> 
     if diff:
         rep.add("FAIL", "fixed-fields", "changed from the track: " + _list(diff))
     else:
-        rep.add("PASS", "fixed-fields", "name, contact, roles, dates, projects and education match the track")
+        rep.add("PASS", "fixed-fields", "name, contact, roles, dates, projects, education and other sections match the track")
 
 
 def source_text_problems(text: str, facts: Facts, role: str, extra_known: str = "") -> list[str]:

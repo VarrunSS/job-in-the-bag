@@ -97,6 +97,19 @@ class HtmlTests(RenderCase):
         self.assertIn("Backend: C#, .NET 8", t)
         self.assertNotIn("\u2014", t)
 
+    def test_other_sections_print_last_in_every_format(self):
+        track, bullets, _, plan, _ = load_example()
+        track["sections"] = [{"name": "Awards & more", "lines": ["Best <b>tool</b>", "Second"]}]
+        r = build.build_resume(track, plan, bullets)
+        self.assertRegex(render.render_html(r), r"(?s)<h2>Education.*<h2>Awards &amp; more</h2>\n<p>Best &lt;b&gt;tool&lt;/b&gt;</p>\n<p>Second</p>")
+        self.assertTrue(render.render_text(r).endswith("\n\nAWARDS & MORE\nBest <b>tool</b>\nSecond\n"))
+        self.assertIn('#"Awards & more"', render.render_typst(r))
+        self.assertIn('#"Best <b>tool</b>"', render.render_typst(r))
+        self.assertGreater(tracer.estimate_pages(r), tracer.estimate_pages(self.resume))
+        changed = copy.deepcopy(r)
+        changed["sections"][0]["lines"].pop()
+        self.assertNotEqual(tracer.fixed_parts(changed), tracer.fixed_parts(track))   # a plan cannot change them
+
     def test_file_stem_is_name_resume_without_company_or_role(self):
         self.assertEqual(render.file_stem(self.resume), "SamExample_Resume")
         self.assertEqual(render.file_stem({"basics": {"name": "Jane Q Doe"}}), "JaneQDoe_Resume")

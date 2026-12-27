@@ -258,6 +258,11 @@ def cmd_setup_draft(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_setup_keep(args: argparse.Namespace) -> int:
+    setupedit.keep(get_home(), _json_arg(args))
+    return 0
+
+
 def cmd_setup_set(args: argparse.Namespace) -> int:
     home = get_home()
     print(setupedit.save(home, *_base_and_changes(args, "setup"), db.utcnow()))
@@ -685,6 +690,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name, func, about in (
             ("docx", cmd_setup_docx, 'print the text of a Word file: {"docx": "<base64>"}'),
             ("draft", cmd_setup_draft, 'check what Claude read against the resume: {"text": "...", "answer": {...}}'),
+            ("keep", cmd_setup_keep, "remember how far the review of the resume is"),
             ("set", cmd_setup_set, 'finish one step: {"base": "", "changes": {"create": {...}}}, or "resume" or "sources"')):
         s = ssub.add_parser(name, help=about)
         x = s.add_mutually_exclusive_group(required=True)

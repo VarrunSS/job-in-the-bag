@@ -116,7 +116,7 @@ class ReadTest(SetupTest):
         answer["work"][0]["bullets"].append("Led a team of 12 engineers.")
         d = setupedit.draft({"text": TEXT, "answer": answer})
         self.assertEqual([b["sure"] for b in d["work"][0]["bullets"]], [True, True, False])
-        self.assertEqual(d["work"][1]["bullets"], [{"text": "Built a booking screen in Angular.", "sure": True}])
+        self.assertEqual(d["work"][1]["bullets"], [{"text": "Built a booking screen in Angular.", "sure": True, "skills": ["Angular"]}])
         self.assertEqual((d["unsure"], d["work"][0]["unsure"], d["education"][0]["sure"]), ([], [], True))
 
     def test_a_changed_number_is_not_word_for_word(self):
@@ -143,6 +143,26 @@ class ReadTest(SetupTest):
         d = setupedit.draft({"text": "", "answer": ANSWER})
         self.assertFalse(any(b["sure"] for w in d["work"] for b in w["bullets"]))
         self.assertIn("name", d["unsure"])
+
+    def test_other_sections_are_kept_as_written(self):
+        text = TEXT + "\nWork Authorization\nCitizen of Exampleland, no sponsorship needed.\nCertifications\n\u2022 Cloud Developer, 2024\nLanguages\nEnglish, Spanish"
+        d = setupedit.draft({"text": text, "answer": ANSWER | {
+            "work_authorization": "Citizen of Exampleland, no sponsorship needed.",
+            "sections": [{"heading": "Certifications", "lines": ["\u2022 Cloud Developer, 2024"]}, {"heading": "Languages", "lines": ["English", "Klingon"]},
+                         {"heading": "Empty", "lines": []}, "x"]}})
+        self.assertEqual((d["authorization"], d["unsure"]), ("Citizen of Exampleland, no sponsorship needed.", []))
+        self.assertEqual(d["sections"], [{"name": "Certifications", "lines": ["Cloud Developer, 2024"], "sure": True},
+                                         {"name": "Languages", "lines": ["English", "Klingon"], "sure": False}])
+
+    def test_every_place_a_number_stands_is_shown(self):
+        answer = copy.deepcopy(ANSWER)
+        answer["work"][1]["bullets"].append("Cut cost by 40%.")
+        d = setupedit.draft({"text": TEXT, "answer": answer})
+        self.assertEqual(sum(n["number"] == "40%" for n in d["numbers"]), 2)
+
+    def test_draft_names_the_skills_of_a_bullet(self):
+        d = setupedit.draft({"text": TEXT, "answer": ANSWER})
+        self.assertEqual(sorted(d["work"][0]["bullets"][0]["skills"]), ["Kafka", "Kotlin"])
 
     def test_a_strange_answer_is_refused_or_cleaned(self):
         for answer in (None, [], {}, {"work": "x"}, {"work": [1, None]}):
@@ -175,6 +195,10 @@ class ResumeTest(SetupTest):
     def test_a_working_skill_in_a_bullet_is_reported(self):
         self.assertRegex(self.save(resume=self.confirmed(Angular="working")), r"\nwarning: 1 of your bullets names")
 
+    def test_a_bullet_with_two_such_skills_is_counted_once(self):
+        line = self.save(resume=self.confirmed(Kafka="working", Kotlin="working"))
+        self.assertRegex(line, r"\nwarning: 1 of your bullets names")
+
     def test_not_true_goes_to_never_claim(self):
         d = self.confirmed(Kafka="no")
         self.refused("marked Kafka as not true, but your resume says", resume=d)
@@ -204,6 +228,49 @@ class ResumeTest(SetupTest):
 
     def test_unconfirmed_project_is_refused(self):
         self.refused("not in your resume as written", resume=self.confirmed() | {"projects": [{"name": "Moon rocket", "description": "", "bullets": []}]})
+
+    def test_other_sections_and_own_projects_reach_the_resume(self):
+        d = self.confirmed() | {"authorization": "Citizen of Exampleland", "ok": {"authorization": True},
+                                "sections": [{"name": "Languages", "lines": ["English", " "], "ok": True}],
+                                "projects": [{"name": "Tool", "description": "A planner", "bullets": ["Used by 30 people."], "ok": True}]}
+        self.save(resume=d)
+        track = model.load_track(self.home / "tracks" / "main.json")
+        self.assertEqual(track["basics"]["rightToWork"], "Citizen of Exampleland")
+        self.assertEqual(track["sections"], [{"name": "Languages", "lines": ["English"]}])
+        self.assertEqual(track["projects"], [{"name": "Tool", "description": "A planner", "highlights": ["Used by 30 people."]}])
+        self.assertIn("30", model.load_facts(self.home / "facts.toml").numbers_allowed)   # the user's own words
+
+    def test_other_sections_need_a_yes_too(self):
+        self.refused("your right to work is not in your resume as written", resume=self.confirmed() | {"authorization": "Citizen of Mars"})
+        self.refused("Languages is not in your resume as written", resume=self.confirmed() | {"sections": [{"name": "Languages", "lines": ["Klingon"]}]})
+        d = self.confirmed() | {"sections": [{"name": "Certifications", "lines": ["Rust Developer"], "ok": True}]}
+        d["skills"].append({"name": "Rust", "depth": "no"})
+        self.refused("marked Rust as not true", resume=d)
+
+    def test_progress_is_kept_until_the_resume_is_saved(self):
+        page = {"v": setupedit.KEPT, "text": TEXT, "pictures": 0, "at": "skills", "draft": self.confirmed()}
+        setupedit.keep(self.home, page)
+        self.assertEqual(setupedit.current(self.home)["kept"], page)
+        setupedit.keep(self.home, page | {"at": "numbers"})
+        self.assertEqual(setupedit.current(self.home)["kept"]["at"], "numbers")
+        self.save(resume=self.confirmed())
+        self.assertFalse((self.home / "setup-draft.json").exists())
+        self.assertIsNone(setupedit.current(self.home)["kept"])
+        setupedit.keep(self.home, page)   # a late message
+        self.assertFalse((self.home / "setup-draft.json").exists())
+
+    def test_kept_progress_that_cannot_be_used_is_ignored(self):
+        path = self.home / "setup-draft.json"
+        for bad in ("{", "[]", '{"v": 0}', '{"v": 1, "text": "x", "at": "about", "pictures": 0, "draft": {"work": []}}', "\xff"):
+            path.write_bytes(bad.encode("latin-1"))
+            self.assertIsNone(setupedit.current(self.home)["kept"], bad)
+        for bad in (None, [], {"v": setupedit.KEPT}, {"v": setupedit.KEPT, "text": "x" * 3_000_000, "at": "", "pictures": 0, "draft": self.confirmed()}):
+            with self.assertRaises(JobInTheBagError):
+                setupedit.keep(self.home, bad)
+
+    def test_what_was_confirmed_is_counted(self):
+        self.save(resume=self.confirmed())
+        self.assertEqual(setupedit.current(self.home)["counts"], {"jobs": 2, "bullets": 3, "skills": 4})
 
     def test_a_date_that_cannot_be_read_is_never_current(self):
         for end, want in (("Dec 2022", "2022-12"), ("2022/12", "2022-12"), ("Present", ""), ("Winter 2022", "Winter 2022")):

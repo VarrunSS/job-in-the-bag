@@ -214,6 +214,7 @@ async function load(note, done, undo) {
   if (!saved.py || !saved.dir) { showWelcome(); return false; }
   say(note || "Loading...", "busy");
   if (shown !== view) $("loading").hidden = false;   // not the page of the tab before
+  if (keeping) await keeping;   // the setup page opens where the user left it
   const r = await engine(["dashboard", "--app", ...(view === "jobs" ? [] : ["--view", view])]);
   let payload = null;
   try { payload = JSON.parse(r.out); } catch {}
@@ -309,6 +310,7 @@ function openTab(name) {
 const saveIt = (args, isSave, input) => step(async () => {
   closeAsk();
   say(isSave ? "Saving..." : "Undoing...", "busy");
+  if (keeping) await keeping;
   const r = await engine(args, input);
   if (r.code !== 0) {
     if (isSave) { answer(reason(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
@@ -496,7 +498,19 @@ async function reading(act) {
   catch (e) { if (!mine.signal.aborted) tell({ type: "failed", error: e?.say || e?.message || "Something went wrong.", stuck: e?.stuck === true }); }
   finally { if (asking === mine) { asking = null; busy = false; } }
 }
+// The review of the resume is kept after each step, without a word unless it fails. One at a time, and only the latest.
+let keeping = null, latest = "";
+function keepReview(m) {
+  if (!m.page || typeof m.page !== "object") return;
+  const text = latest = JSON.stringify(m.page);
+  const mine = keeping = Promise.resolve(keeping).then(async () => {
+    if (text !== latest) return;
+    const r = await engine(["setup", "keep", "--file", "-"], text);
+    if (r.code !== 0) { dirty = view === "setup"; say("Could not keep your progress. " + reason(r), "bad"); }
+  }).finally(() => { if (keeping === mine) keeping = null; });
+}
 function setupMessage(m) {
+  if (m.type === "keep") { keepReview(m); return; }
   if (m.type === "stop") { stopAsking(); return; }
   if (m.type === "read") {
     reading(async signal => {
@@ -640,7 +654,7 @@ window.addEventListener("message", e => {
   }
   if (m.type === "data") { dataMessage(m); return; }
   if (m.type === "tab") { if (VIEWS.includes(m.view) || m.view === "setup") leaving(() => openTab(m.view)); return; }
-  if (["read", "ask", "stop"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
+  if (["read", "ask", "stop", "keep"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
   if (m.type === "open") { openPath(m.path).then(why => { if (why) say(why, "bad"); }); return; }
   if (m.type === "url") { const why = openUrl(m.url); if (why) say(why, "bad"); return; }
   if (!["run", "apply"].includes(m.type) || view !== "jobs") return;

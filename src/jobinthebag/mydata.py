@@ -35,7 +35,7 @@ from jobinthebag.errors import DBError, JobInTheBagError
 from jobinthebag.resume import docx_template, model
 
 KINDS = {"profile": "Profile only", "all": "Everything"}
-_PROFILE = ("profile.toml", "bullets.toml", "facts.toml", "setup.json", "tracks", "backups")
+_PROFILE = ("profile.toml", "bullets.toml", "facts.toml", "setup.json", "setup-draft.json", "tracks", "backups")
 _JOBS = ("jobinthebag.db", "jobinthebag.db-journal", "jobinthebag.db-wal", "jobinthebag.db-shm", "cache", "inbox", "work", "out")
 _ID = re.compile(r"\d{8}-\d{6}(?:-\d{1,3})?")
 _OTHER_RESUME = "other_resume"     # in the database's meta table: periods, as [after, until], when another resume was there

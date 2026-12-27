@@ -24,6 +24,7 @@ await runTests({
     p.next(); assert.deepEqual(p.saved(), { limits: { Examplecorp: 7, Testco: null } });
   },
   "it is part of the resume step"() {
-    assert.equal(start().list.all().find(n => n.attrs["aria-current"]).textContent, "\u2713 Your resume");
+    const at = start().list.all().filter(n => n.attrs["aria-current"]).map(n => n.textContent);
+    assert.deepEqual(at, ["\u2713 Your resume", "Length"]);
   },
 });

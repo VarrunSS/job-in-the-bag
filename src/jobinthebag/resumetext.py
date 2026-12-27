@@ -113,7 +113,7 @@ class Source:
 
     def says(self, text: str, after: str = "") -> bool:
         """As a whole sentence, line or bullet: nothing before or after it that could change what it says. `after` is a
-        name that may stand before it with a colon."""
+        name that may stand before it with a colon, or on the line above it."""
         return any(self._starts(a, after) and self._ends(b) for a, b in self._spans(text))
 
     def _starts(self, i: int, after: str) -> bool:
@@ -131,6 +131,8 @@ class Source:
             return not self._char(i).isdigit()
         if c != "\n":
             return False
+        if after and " ".join(above[-1].split()).casefold().rstrip(":") == clean(after).casefold():   # under its own heading
+            return True
         if not above[-1].strip() or above[-1].rstrip()[-1] in ".!?;":
             return True
         for line in reversed(above):   # a line under a bullet, with nothing between them, goes on with it

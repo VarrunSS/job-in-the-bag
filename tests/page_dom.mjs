@@ -9,6 +9,8 @@ export class Node {
   constructor(tag) { Object.assign(this, { tag, kids: [], attrs: {}, on: {}, text: "", val: undefined, hidden: false, style: {}, scrollTop: 0, disabled: false, checked: false }); }
   setAttribute(k, v) { this.attrs[k] = String(v); if (k === "value") this.val = String(v); }
   getAttribute(k) { return this.attrs[k]; }
+  get id() { return this.attrs.id ?? ""; }
+  set id(v) { this.attrs.id = String(v); }
   appendChild(c) { c.parent = this; this.kids.push(c); return c; }
   set textContent(t) { this.kids = []; this.text = String(t); if (this.tag === "select") this.val = undefined; }
   get textContent() { return this.text + this.kids.map(k => k.textContent).join(""); }
@@ -42,7 +44,7 @@ export function openPage(hash = "", change = null) {
   const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
   const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };
   new Function("document", "parent", "window", "CSS", "ResizeObserver", script)(document, parent,
-    { addEventListener(k, f) { on[k] = f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x }, ResizeObserver);
+    { addEventListener(k, f) { const was = on[k]; on[k] = was ? e => { was(e); f(e); } : f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x }, ResizeObserver);
   return { id, list, sent, on, parent, resized: () => observers.forEach(f => f()) };
 }
 

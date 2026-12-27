@@ -206,6 +206,20 @@ const tests = {
     app.say({ type: "save", what: "setup", data: { base: "", changes: { resume: { text: big } } } }); await app.settle();
     assert.deepEqual(app.calls[0], ["setup", "set", "--file", "-"]); assert.equal(JSON.parse(app.input[0]).changes.resume.text, big);
   },
+  async "progress is kept quietly, in order, and before the save"() {
+    const app = await setup(); app.state.hold = true;
+    for (const at of ["about", "job:0", "skills"]) app.say({ type: "keep", page: { at } });
+    app.say({ type: "save", what: "setup", data: { base: "", changes: { resume: {} } } }); await app.settle();
+    assert.deepEqual(app.calls, [["setup", "keep", "--file", "-"]]); await app.finish();
+    assert.deepEqual(app.input.slice(0, -1).map(t => JSON.parse(t).at), ["skills"]);
+    assert.deepEqual(app.calls.map(c => c.slice(0, 2).join(" ")), ["setup keep", "setup set", "dashboard --app"]);
+  },
+  async "progress that could not be kept is said, and asked about on leaving"() {
+    const app = await setup({ replies: { "setup keep": [{ code: 1, err: "error: disk full" }] } });
+    app.say({ type: "keep", page: { at: "about" } }); await app.settle();
+    assert.match(app.$("msg").textContent, /Could not keep your progress\. .*disk full/i);
+    app.tab("jobs"); await app.settle(); assert.equal(app.asking(), true);
+  },
   async "only the setup page can read files or ask Claude"() {
     const sample = asks({}); const app = await open({ sample }); app.calls.length = 0;
     app.say({ type: "ask", text: "x" }); app.say({ type: "read", name: "a.docx", data: new ArrayBuffer(2) }); app.say({ type: "tab", view: "nope" }); await app.settle();

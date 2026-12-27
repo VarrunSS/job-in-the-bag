@@ -180,6 +180,12 @@ def track_problems(data: Any) -> list[str]:
                     out.append(f"{key}[{i}].{need} is required")
                 elif not _text_list(it.get("highlights", [])):
                     out.append(f"{key}[{i}].highlights must be a list of text values")
+    sections = data.get("sections", [])
+    if not isinstance(sections, list):
+        return [*out, "sections must be a list"]
+    for i, s in enumerate(sections):
+        if not (isinstance(s, dict) and _is_text(s.get("name")) and s.get("lines") and _text_list(s["lines"]) and all(x.strip() for x in s["lines"])):
+            out.append(f"sections[{i}] needs a name and a list of lines")
     return out
 
 
@@ -403,4 +409,6 @@ def resume_plain_text(resume: dict[str, Any]) -> str:
         parts += [p.get("name", ""), p.get("description", ""), *p.get("highlights", [])]
     for e in resume.get("education", []):
         parts += [e.get("institution", ""), e.get("studyType", ""), e.get("area", "")]
+    for s in resume.get("sections", []):
+        parts += [s["name"], *s["lines"]]
     return "\n".join(x for x in parts if x)

@@ -154,6 +154,8 @@ def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
                 arts += f'<p class="meta">{_e(rng)}</p>\n'
             arts += "</article>\n"
         secs.append(f"<section>\n<h2>{lab('education')}</h2>\n{arts}</section>\n")
+    for s in resume.get("sections", []):   # certifications, languages and the like, printed as the user wrote them
+        secs.append(f"<section>\n<h2>{_e(s['name'])}</h2>\n" + "".join(f"<p>{_e(t)}</p>\n" for t in s["lines"]) + "</section>\n")
     title = f"Resume {b.get('name', '')}".strip()
     return Template((TEMPLATES / "resume.html").read_text(encoding="utf-8")).safe_substitute(
         title=_e(title), paper=_e(paper), name=_e(b.get("name", "")),
@@ -193,6 +195,9 @@ def render_text(resume: dict[str, Any]) -> str:
         out.append(up("education"))
         for ed in resume["education"]:
             out.append(f"{ed.get('studyType', '')} {ed.get('area', '')}, {ed['institution']}".strip())
+        out.append("")
+    for s in resume.get("sections", []):
+        out += [s["name"].upper(), *s["lines"], ""]
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -248,6 +253,8 @@ def render_typst(resume: dict[str, Any], paper: str = "A4") -> str:
             rng = date_range(ed, current_word="")
             if rng:
                 body.append(f"#{_ts(rng)}")
+    for s in resume.get("sections", []):
+        body += [f"#heading(level: 2)[#{_ts(s['name'])}]", *(f"#{_ts(t)}" for t in s["lines"])]
     return Template((TEMPLATES / "resume.typ").read_text(encoding="utf-8")).safe_substitute(
         doc_title=_ts(f"Resume {b.get('name', '')}".strip()), doc_author=_ts(b.get("name", "")),
         paper="us-letter" if paper == "Letter" else "a4", body="\n\n".join(body))

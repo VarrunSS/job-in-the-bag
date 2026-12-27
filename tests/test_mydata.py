@@ -81,6 +81,11 @@ class ClearTest(Base):
         self.assertEqual([t[2] for t in now["gap_topics"]], ["open", "merged", "open"])   # to ask again, against the new resume
         self.assertFalse(setupedit.done(self.home)["preferences"])
 
+    def test_an_unfinished_review_goes_too(self):
+        (self.home / "setup-draft.json").write_text("{}", encoding="utf-8")
+        mydata.clear(self.home, "profile", NOW)
+        self.assertNotIn("setup-draft.json", tree(self.home))
+
     def test_everything_leaves_only_what_is_not_ours(self):
         mydata.clear(self.home, "all", NOW)
         self.assertEqual((list(tree(self.home)), db_path(self.home).exists()), (["denylist.txt"], False))

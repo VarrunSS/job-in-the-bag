@@ -45,6 +45,8 @@ TEMPLATE = Path(__file__).parent / "data" / "profile.example.toml"
 PREFERENCES = ("locations", "remote_ok", "contracts_ok", "salary_floor", "currency", "include_titles", "stack_words")
 MAX_TEXT, MAX_DOCX, MAX_XML = 60_000, 10_000_000, 30_000_000
 MAX_JOBS, MAX_BULLETS, MAX_SKILLS = 40, 300, 150
+MAX_SECTIONS, MAX_LINES = 12, 40
+KEPT, MAX_KEPT = 1, 2_000_000   # the shape of the page's own notes; notes of another shape are not used
 BANNED = ("passionate", "results-driven", "proven track record", "leverage", "leveraging", "synergy", "dynamic")
 HELP = "/jobinthebag:setup"
 _PLACEHOLDER = "Paste the plain text of your {name} resume here.\n"
@@ -60,7 +62,9 @@ Reply with only this JSON object:
    "companies": ["each company whose own section names the skill"]}],
  "projects": [{"name": "", "description": "", "bullets": [""]}],
  "education": [{"institution": "", "degree": "", "subject": "", "start": "", "end": ""}],
- "left_out": ["the heading of each section that fits nowhere above, such as Certifications"]}
+ "work_authorization": "what the resume says about the right to work, a visa or sponsorship",
+ "sections": [{"heading": "", "lines": ["one entry each"]}]}
+sections takes each section that fits nowhere above, such as Certifications, Languages or Awards.
 headline is the line under the name that says what the person does. List jobs newest first.
 Give a single year in education as its end. Leave an end empty only when the resume says it goes on.
 In skills, name each technology once, on its own, as the resume spells it.
@@ -73,6 +77,41 @@ The resume:
 
 def _marker(home: Path) -> Path:
     return home / "setup.json"
+
+
+def _notes(home: Path) -> Path:
+    """The review as far as the user got. It holds their resume, so it goes away with the save."""
+    return home / "setup-draft.json"
+
+
+def _usable(page: Any) -> bool:
+    d = page.get("draft") if isinstance(page, dict) else None
+    return (isinstance(d, dict) and page.get("v") == KEPT and isinstance(page.get("text"), str) and isinstance(page.get("at"), str)
+            and type(page.get("pictures")) is int and bool(_dicts(d.get("work")))
+            and all(isinstance(d.get(k), list) for k in ("work", "skills", "projects", "education", "sections", "numbers", "unsure")))
+
+
+def keep(home: Path, page: Any) -> None:
+    """Remember the review between two steps of the page. Nothing in it is trusted later: the save checks it all."""
+    home = Path(home)
+    if not _usable(page) or len(text := json.dumps(page)) > MAX_KEPT:
+        raise JobInTheBagError("the app could not keep your progress")
+    steps = done(home)
+    if steps["preferences"] and not steps["resume"]:
+        fileedit._write(_notes(home), text.encode("utf-8"))
+
+
+def _kept(home: Path) -> dict[str, Any] | None:
+    try:
+        page = json.loads(_notes(home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return page if _usable(page) else None
+
+
+def _counts(home: Path) -> dict[str, int]:
+    jobs = model.load_track(track_json_path(home, load_profile(home).tracks[0]))["work"]
+    return {"jobs": len(jobs), "bullets": len(model.load_bullets(bullets_path(home))), "skills": len(model.load_facts(facts_path(home)).skills)}
 
 
 def _any_job(home: Path) -> bool:
@@ -114,6 +153,8 @@ def current(home: Path) -> dict[str, Any]:
     return {"base": "", "can_undo": False, "done": steps, "values": values,
             "have": [] if steps["resume"] else [p.name for p in _made(home) if p.is_file()],
             "limits": _limits(home) if steps["resume"] and not steps["sources"] else None,
+            "counts": _counts(home) if steps["resume"] and not steps["sources"] else None,
+            "kept": None if steps["resume"] else _kept(home),
             "senders": Profile().sources["email_alerts"]["senders"]}
 
 
@@ -215,7 +256,7 @@ def _lines(value: Any) -> list[str]:
 
 
 _TOP = {"name": "your name", "headline": "the headline", "summary": "the summary", "email": "the email address",
-        "phone": "the phone number", "city": "the city", "link": "the link"}
+        "phone": "the phone number", "city": "the city", "link": "the link", "authorization": "your right to work"}
 _JOB = {"company": "the company", "position": "the job title", "location": "the location", "start": "the start date",
         "end": "the end date"}
 
@@ -230,12 +271,18 @@ def _read(value: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
     out["education"] = [{k: clean(e.get(k)) for k in ("institution", "degree", "subject")}
                         | {"start": date(e.get("start")), "end": date(e.get("end"))}
                         for e in _dicts(value.get("education")) if clean(e.get("institution"))]
+    out["sections"] = [{"name": clean(s.get("name"))[:60], "lines": lines[:MAX_LINES]}
+                       for s in _dicts(value.get("sections"))[:MAX_SECTIONS] if clean(s.get("name")) and (lines := _lines(s.get("lines")))]
     return out
+
+
+_RIGHT = ("Work authorization", "Work authorisation", "Right to work", "Visa", "Visa status", "Eligibility", "Work eligibility")
 
 
 def _mark(data: dict[str, Any], source: Source) -> None:
     """Note what is not in the resume as written: `unsure` lists the fields, `sure` is about a whole entry."""
-    look = {"summary": source.says, "headline": source.titled}
+    look = {"summary": source.says, "headline": source.titled,
+            "authorization": lambda t: any(source.says(t, label) for label in _RIGHT)}
     data["unsure"] = [k for k in _TOP if data[k] and not look.get(k, source.names)(data[k])]
     for w in data["work"]:
         company = re.sub(r" \(\d+\)$", "", w["company"])   # the year `draft` adds to tell two jobs apart
@@ -247,6 +294,8 @@ def _mark(data: dict[str, Any], source: Source) -> None:
         w["unsure"] = bad
     for p in data["projects"]:
         p["sure"] = source.names(p["name"]) and all(source.says(t, p["name"]) for t in (p["description"], *p["bullets"]) if t)
+    for s in data["sections"]:
+        s["sure"] = source.names(s["name"]) and all(source.says(t, s["name"]) or source.titled(t) for t in s["lines"])
     for e in data["education"]:
         dates = [d for d in (e["start"], e["end"]) if d]
         e["sure"] = (all(source.names(e[k]) for k in ("institution", "degree", "subject") if e[k]) and all(map(source.dated, dates))
@@ -272,7 +321,8 @@ def draft(value: Any) -> dict[str, Any]:
     jobs = _dicts(answer.get("work"))[:MAX_JOBS]
     if not jobs:
         raise JobInTheBagError("Claude found no jobs in that text. Check that it is your resume, then try again")
-    out = _read(answer, jobs)
+    out = _read(answer | {"authorization": answer.get("work_authorization"),
+                          "sections": [s | {"name": s.get("heading")} for s in _dicts(answer.get("sections"))]}, jobs)
     _mark(out, source)
     taken: set[str] = set()
     for i, (job, raw) in enumerate(zip(out["work"], jobs, strict=True), 1):
@@ -298,8 +348,10 @@ def draft(value: Any) -> dict[str, Any]:
         job["renamed"] = job.pop("was") != job["company"]
     texts = _said(out, (b["text"] for w in out["work"] for b in w["bullets"]))
     matcher = _matcher(s["name"] for s in out["skills"])
-    out["numbers"] = [{"number": n, "text": t} for n, t in {n: t for t in reversed(texts) for n in sorted(numbers_in(t, matcher))}.items()]
-    out["left_out"] = [t[:60] for t in _lines(answer.get("left_out"))[:10]]
+    out["numbers"] = [{"number": n, "text": t} for t in dict.fromkeys(texts) for n in sorted(numbers_in(t, matcher), key=t.find)]
+    for job in out["work"]:
+        for b in job["bullets"]:
+            b["skills"] = [s.name for s in matcher.skills_in(b["text"])]
     return out
 
 
@@ -338,8 +390,8 @@ def _confirmed(value: dict[str, Any], source: Source) -> dict[str, Any]:
                   f"this bullet is not word for word in your resume, so confirm it or remove it: {_short(text)}")
             if text and text not in job["bullets"]:
                 job["bullets"].append(text)
-    for kind, first in (("projects", "name"), ("education", "institution")):
-        raws = [x for x in _dicts(value.get(kind)) if clean(x.get(first))]
+    for kind, first in (("projects", "name"), ("education", "institution"), ("sections", "name")):
+        raws = [x for x in _dicts(value.get(kind)) if clean(x.get(first)) and (kind != "sections" or _lines(x.get("lines")))]
         for raw, item in zip(raws, data[kind], strict=True):
             _need(raw.get("ok") is True or item["sure"], f"{_short(item[first])} is not in your resume as written, so confirm it or remove it")
     return data
@@ -351,6 +403,8 @@ def _track(data: dict[str, Any], skills: list[dict[str, Any]]) -> dict[str, Any]
                       ("summary", "a summary of a sentence or two")):
         _need(basics[key], f"add {what}")
     basics |= {name: data[key] for key, name in (("email", "email"), ("phone", "phone"), ("link", "url")) if data[key]}
+    if data["authorization"]:
+        basics["rightToWork"] = data["authorization"]
     if data["city"]:
         basics["location"] = {"city": data["city"]}
 
@@ -381,7 +435,7 @@ def _track(data: dict[str, Any], skills: list[dict[str, Any]]) -> dict[str, Any]
     projects = [{"name": p["name"], "description": p["description"], "highlights": p["bullets"]} for p in data["projects"]]
     education = [{"institution": e["institution"], "area": e["subject"], "studyType": e["degree"]} | dates(e, e["institution"])
                  for e in data["education"]]
-    for key, items in (("projects", projects), ("education", education)):
+    for key, items in (("projects", projects), ("education", education), ("sections", [{"name": s["name"], "lines": s["lines"]} for s in data["sections"]])):
         if items:
             out[key] = [{k: v for k, v in x.items() if v} for x in items]
     return out
@@ -440,9 +494,14 @@ def _facts_text(skills: list[dict[str, Any]], numbers: list[str], texts: list[st
     return "".join(out)
 
 
+def _printed(data: dict[str, Any]) -> list[str]:
+    """What goes on every resume as it stands."""
+    return [t for t in (data["authorization"], *(t for s in data["sections"] for t in (s["name"], *s["lines"]))) if t]
+
+
 def _check_denied(data: dict[str, Any], said: list[str], skills: list[dict[str, Any]], matcher: SkillMatcher, refused: list[str]) -> None:
     """Nothing the user said is not true may stay anywhere in the resume."""
-    texts = said + [w["position"] for w in data["work"]] + [t for e in data["education"] for t in (e["degree"], e["subject"]) if t]
+    texts = said + _printed(data) + [w["position"] for w in data["work"]] + [t for e in data["education"] for t in (e["degree"], e["subject"]) if t]
     for s in skills:
         hit = next((t for t in texts if claim_hit(t, s["name"])), None) if s["depth"] == "no" else None
         _need(hit is None, f"you marked {s['name']} as not true, but your resume says: {_short(hit or '')} Change or remove that first")
@@ -468,11 +527,13 @@ def _resume(home: Path, value: Any, now: datetime) -> str:
     _need(len(bank) <= MAX_BULLETS, f"setup can hold at most {MAX_BULLETS} bullets")
     said = _said(data, (t for _, _, t in bank))
     names = _matcher(s["name"] for s in skills)
+    asked = fileedit.words("Numbers", value.get("numbers", []))
     _check_denied(data, said, skills, names, fileedit.words("Numbers", value.get("refused", [])))
     there = {n for text in said for n in numbers_in(text, names)}
-    numbers = [n for n in fileedit.words("Numbers", value.get("numbers", [])) if n in there]   # not one that went with a removed bullet
+    # Not one that went with a removed bullet. One that was never asked about is in words the user typed or confirmed.
+    numbers = [n for n in asked if n in there] + sorted(there.difference(asked))
 
-    facts_text = _facts_text(skills, numbers, said, now)
+    facts_text = _facts_text(skills, numbers, said + _printed(data), now)
     facts = model.facts_from(tomllib.loads(facts_text), facts_file)
     matcher = SkillMatcher(facts)
     bank_text = (f"# Your approved bullets. Made by the first-time setup on {now:%Y-%m-%d}; the Bullets tab changes them.\n\n"
@@ -485,8 +546,9 @@ def _resume(home: Path, value: Any, now: datetime) -> str:
     warnings = _checked(home, ptext, new)
     plain = (source_text or model.resume_plain_text(resume)) + "\n"
     _write_new(home, new, track_path(home, track), plain, track.name, lambda: fileedit.replace(home, profile_path(home), raw, ptext))
+    _notes(home).unlink(missing_ok=True)
     line = f"saved your resume: {len(resume['work'])} jobs, {len(bank)} bullets, {len(facts.skills)} skills"
-    weak = sum("a working-knowledge skill" in w or "not confirmed for" in w for w in warnings)
+    weak = len({m[1] for w in warnings if (m := re.match(r"bullet (\S+) names .*(?:a working-knowledge skill|not confirmed for)", w))})
     if weak:
         line += (f"\nwarning: {weak} of your bullets {'names' if weak == 1 else 'name'} a skill you marked as working knowledge, "
                  "or did not confirm for that job, so they will not be used until you change that on the Facts tab")

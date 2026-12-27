@@ -8,7 +8,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from jobinthebag import dashboard, db, mydata, setupedit, setuppage
+from jobinthebag import dashboard, db, editkit, gaps, mydata, setupedit, setuppage
 from jobinthebag.config import db_path
 from tests.resume_fixtures import copy_home
 
@@ -59,6 +59,21 @@ class SetupPageTest(unittest.TestCase):
         self.assertNotIn("Finish setting up", html)
         self.assertIn(">Run scout</button>", html)
 
+    def test_no_gaps_are_counted_without_a_resume(self):
+        self.home = copy_home(self.home)
+        conn = db.connect(db_path(self.home))
+        db.insert_job(conn, {"key": "mn:j", "source": "manual", "company": "Testco", "role": "Engineer"}, NOW)
+        gaps.collect(conn, "mn:j", [{"topic": "RxJS", "text": "RxJS missing"}], NOW)
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.view("jobs")["gaps"], 1)
+        self.assertIn('id="gaps"', self.view("jobs")["html"])
+        mydata.clear(self.home, "profile", NOW)
+        setupedit.save(self.home, "", {"create": PREFS}, NOW)
+        for name in ("jobs", "gaps", "preferences"):
+            self.assertEqual(self.view(name)["gaps"], 0)
+        self.assertNotIn('id="gaps"', self.view("jobs")["html"])
+
     def test_browser_dashboard_has_no_setup(self):
         self.home = copy_home(self.home)
         self.assertNotIn("Finish setting up", dashboard.write(self.home, NOW).read_text(encoding="utf-8"))
@@ -104,6 +119,23 @@ class SetupPageTest(unittest.TestCase):
         for line in re.findall(r"^var (.*)", page, re.M):   # "var a=1,b=f(x);" names a and b
             names += re.findall(r"(?:^|,)([a-zA-Z_]\w*)=(?!=)", re.sub(r"\([^()]*\)|\{[^{}]*\}", "", line))
         self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
+
+    def test_no_style_is_shared_by_accident(self):
+        """The setup page is drawn with the Jobs tab's styles too. A name that both use once squeezed a job's fields into that tab's columns."""
+        def names(css):
+            return set(re.findall(r"\.([a-z][\w-]*)", re.sub(r"\{[^{}]*\}", " ", css)))
+        both = names(setuppage._CSS) & (names(dashboard._CSS) | names(editkit._CSS))
+        self.assertEqual(both - {"small", "acts", "body", "field"}, set())   # these are extended on purpose
+
+    def test_the_finish_of_the_resume_says_what_is_in(self):
+        setupedit.save(self.home, "", {"create": PREFS}, NOW)
+        state = setupedit.current(self.home) | {"backups": [], "counts": {"jobs": 1, "bullets": 3, "skills": 2}}
+        state["done"]["resume"] = True
+        r = subprocess.run([shutil.which("node"), "--input-type=module", "-e", (
+            f"const {{ openPage }} = await import({json.dumps(Path(__file__).with_name('page_dom.mjs').as_uri())});"
+            "const p=openPage(),t=p.list.textContent;p.list.all().find(n=>n.textContent==='Choose job sources'&&n.tag==='button').onclick();"
+            "console.log(t+'|'+p.list.textContent)")], input=setuppage.render(state), capture_output=True, encoding="utf-8", timeout=60)
+        self.assertRegex(r.stdout, r"1 job, 3 bullets and 2 skills, all confirmed by you.*\|.*Where should jobs come from", r.stderr)
 
     def test_state_is_json(self):
         block = re.search(r'id="state">(.*?)</script>', self.view("setup")["html"], re.S).group(1)

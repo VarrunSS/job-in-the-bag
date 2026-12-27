@@ -3,110 +3,203 @@ import assert from "node:assert/strict";
 import { openPage, runTests } from "./page_dom.mjs";
 
 const DRAFT = {
-  name: "Alex Sample", headline: "Developer", summary: "Builds things.", email: "", phone: "", city: "", link: "", unsure: [],
-  left_out: ["Certifications"],
-  work: [{ id: "j1", renamed: false, company: "Examplecorp", position: "Developer", start: "2020", end: "", location: "", tech: [], unsure: [],
-    bullets: [{ text: "Built 3 things in Go.", sure: true }, { text: "Led 12 people.", sure: false }] }],
-  skills: [{ name: "Go", group: "Backend", roles: ["j1"], sure: true }], projects: [], education: [],
+  name: "Alex Sample", headline: "Developer", summary: "Builds things.", email: "", phone: "", city: "", link: "", authorization: "", unsure: [],
+  work: [{ id: "j1", renamed: false, company: "Examplecorp", position: "Developer", start: "2020-02", end: "", location: "", tech: [], unsure: [],
+    bullets: [{ text: "Built 3 things in Go.", sure: true, skills: ["Go"] }, { text: "Led 12 people.", sure: true, skills: [] }] }],
+  skills: [{ name: "Go", group: "Backend", roles: ["j1"], sure: true }], projects: [], education: [], sections: [],
   numbers: [{ number: "3", text: "Built 3 things in Go." }, { number: "12", text: "Led 12 people." }],
 };
 // The script checks that a message comes from its parent window, which openPage passes in.
-function start() {
-  const p = openPage();
-  p.button = (text, n = 0) => p.list.all().filter(x => x.tag === "button" && x.textContent === text)[n];
+function start(change) {
+  const p = openPage("", change);
+  const named = b => b.attrs["aria-label"] ?? b.textContent;
+  p.button = (text, n = 0) => p.list.all().filter(x => x.tag === "button" && (x.textContent === text || named(x) === text))[n];
   p.click = (text, n) => { assert.ok(p.button(text, n), `no button ${text}`); p.button(text, n).onclick(); };
-  p.type = (id, v) => { p.id(id).value = v; p.id(id).on.input(); };
+  p.type = (id, v) => { assert.ok(p.id(id), `no field ${id}`); p.id(id).value = v; p.id(id).on.input(); };
+  p.box = (label, n = 0) => { const b = p.list.all().filter(x => x.tag === "label" && x.textContent === label)[n].kids[0]; b.checked = !b.checked; b.on.change(); };
   p.tell = m => p.on.message({ source: p.parent, data: { jitb: 1, ...m } });
   p.last = () => p.sent.at(-1);
+  p.h2 = () => p.id("now").textContent;
+  p.next = () => p.id("next").onclick();
+  p.kept = () => p.sent.filter(m => m.type === "keep").at(-1).page;
+  p.text = () => p.list.textContent;
+  p.to = name => { for (let i = 0; i < 12 && p.h2() !== name; i++) { const was = p.h2(); p.next(); assert.notEqual(p.h2(), was, `stuck at ${was}: ${p.id("savemsg").textContent}`); } assert.equal(p.h2(), name); };
+  p.save = () => { p.to("The rest of your resume"); p.click("Save my resume"); assert.equal(p.last().type, "save", p.id("savemsg").textContent); return p.last().data.changes.resume; };
   return p;
 }
+const RESUME = "A resume. ".repeat(20);
 function review(change = () => {}) {
   const p = start();
-  p.type("f-text", "A resume. ".repeat(20)); p.click("Read my resume");
+  p.type("f-text", RESUME); p.click("Read my resume");
   assert.equal(p.last().type, "ask");
   const draft = structuredClone(DRAFT); change(draft);
   p.tell({ type: "draft", draft });
   return p;
 }
-const saved = p => p.last().data.changes.resume;
+const SKILLS = "Which skills do you know well?", NUMBERS = "Can you explain these numbers?", REST = "The rest of your resume";
 
 await runTests({
   "a short text is not sent"() {
     const p = start(); p.type("f-text", "hello"); p.click("Read my resume");
-    assert.equal(p.sent.some(m => m.type === "ask"), false); assert.match(p.list.textContent, /too short/);
+    assert.equal(p.sent.some(m => m.type === "ask"), false); assert.match(p.text(), /too short/);
   },
-  "what the user confirmed is what is saved"() {
-    const p = review();
-    const depth = p.list.all().find(n => n.attrs["aria-label"] === "How well you know Go");
-    depth.value = "strong"; depth.on.change();
-    p.click("Remove", 1);
-    const twelve = p.list.all().filter(n => n.attrs.type === "checkbox").at(-1);   // the numbers come last
-    twelve.checked = false; twelve.on.change();
-    p.click("Save to my profile");
-    const r = saved(p);
-    assert.equal(r.skills[0].depth, "strong"); assert.equal(r.work[0].bullets.length, 1);
-    assert.deepEqual([r.numbers, r.refused], [["3"], ["12"]]);
+  "waiting shows what is going on and for how long"() {
+    const p = start(); p.type("f-text", RESUME); p.click("Read my resume");
+    assert.match(p.text(), /Your text is ready.*Claude is sorting your jobs.*0 seconds so far.*Check every line/); assert.doesNotMatch(p.text(), /%/);
   },
-  "a marked bullet is not confirmed until ticked or rewritten"() {
-    const p = review(); p.click("Save to my profile");
-    assert.equal(saved(p).work[0].bullets[1].ok, undefined);
-    const area = p.list.all().filter(n => n.tag === "textarea").at(-1);   // the marked one
-    area.value = "Led 2 people."; area.on.input(); p.click("Save to my profile");
-    assert.deepEqual([saved(p).work[0].bullets[1].text, saved(p).work[0].bullets[1].ok], ["Led 2 people.", true]);
+  "the review goes one step at a time and is kept after each"() {
+    const p = review(), seen = [];
+    assert.equal(p.kept().at, "about");   // at once: reading it again would cost the user
+    for (let i = 0; i < 5; i++) { seen.push([p.h2(), p.kept().at]); if (i < 4) p.next(); }
+    assert.deepEqual(seen, [["About you", "about"], ["Examplecorp", "job:0"], [SKILLS, "skills"], [NUMBERS, "numbers"], [REST, "rest"]]);
+    assert.match(p.text(), /Numbers are done/); p.click("Back"); assert.equal(p.h2(), NUMBERS);
+  },
+  "what is already right is saved as it was read"() {
+    const p = review(); p.to(SKILLS); p.click("Go");
+    const r = p.save();
+    assert.deepEqual([r.text, r.skills[0].depth, r.numbers, r.refused], [RESUME, "strong", ["3", "12"], []]);
+  },
+  "a review that was not finished goes on where it stopped"() {
+    const p = review(); p.to(SKILLS); p.click("Go"); p.next();
+    const page = JSON.parse(JSON.stringify(p.kept()));
+    const q = start(s => { s.kept = page; });
+    assert.equal(q.h2(), NUMBERS); assert.match(q.text(), /Welcome back/);
+    const r = q.save(); assert.deepEqual([r.text, r.skills[0].depth], [RESUME, "strong"]);
+  },
+  "finish later keeps what was typed first"() {
+    const p = review(); p.click("Add city"); p.type("d-city", "York"); p.click("Finish later");
+    assert.equal(p.last().type, "tab"); assert.equal(p.kept().draft.city, "York");
+  },
+  "a skill that is not picked is working knowledge, and says what that costs"() {
+    const p = review(d => { d.skills.push({ name: "Rust", group: "Backend", roles: ["j1"], sure: true }); });
+    p.to(SKILLS); assert.match(p.id("sum").textContent, /0 known well, 2 working knowledge\. 1 bullet names a skill you have not picked, so it will not be used: Go\./);
+    p.click("Go"); assert.equal(p.id("sum").textContent, "1 known well, 1 working knowledge.");
+    assert.deepEqual(p.save().skills.map(s => s.depth), ["strong", "working"]);
+  },
+  "a skill that is not in the resume is left out unless picked"() {
+    for (const pick of [false, true]) {
+      const p = review(d => { d.skills.push({ name: "Rust", group: "Backend", roles: ["j1"], sure: false }); });
+      p.to(SKILLS); if (pick) p.click("Rust");
+      assert.deepEqual(p.save().skills.map(s => [s.name, s.depth]), pick ? [["Go", "working"], ["Rust", "working"]] : [["Go", "working"]]);
+    }
+  },
+  "a skill can be marked not true, given years, or removed"() {
+    const p = review(d => { d.skills.push({ name: "Rust", group: "Backend", roles: ["j1"], sure: true }, { name: "Perl", group: "Backend", roles: ["j1"], sure: true }); });
+    p.to(SKILLS); p.click("Edit skills"); p.click("Edit Rust");
+    p.id("s1").value = "no"; p.id("s1").on.change(); p.click("Done"); p.click("Edit Perl"); p.click("Remove Perl");
+    p.click("Edit Go"); const y = p.list.all().find(n => n.attrs["aria-label"] === "Years of Go, optional"); y.value = "0"; y.on.input();
+    p.next(); assert.match(p.id("savemsg").textContent, /whole number/); y.value = "4"; y.on.input(); p.next();
+    assert.equal(p.h2(), SKILLS); assert.equal(p.button("Rust"), undefined);
+    assert.deepEqual(p.save().skills.map(s => [s.name, s.depth, s.years]), [["Go", "working", 4], ["Rust", "no", undefined]]);
+  },
+  "only skills without a job are asked about"() {
+    const p = review(d => { d.skills = []; });
+    p.to(SKILLS); p.next(); assert.match(p.id("savemsg").textContent, /at least one skill/);
+    p.id("f-skill").value = "Rust"; p.click("+ Add"); p.next(); assert.doesNotMatch(p.text(), /Skills are done/);
+    assert.equal(p.h2(), "Where did you use these?"); p.next(); assert.match(p.id("savemsg").textContent, /Tick at least one/);
+    p.box("Not tied to one job"); assert.deepEqual(p.save().skills.map(s => [s.name, s.roles]), [["Rust", ["*"]]]);
+  },
+  "a marked bullet stops the step until it is confirmed or rewritten"() {
+    for (const typed of [false, true]) {
+      const p = review(d => { d.work[0].bullets[1].sure = false; });
+      p.to("Examplecorp"); p.next(); assert.equal(p.h2(), "Examplecorp"); assert.match(p.id("savemsg").textContent, /marked questions/);
+      if (typed) { p.click("Edit bullet 2 of Examplecorp"); p.type("b0-1", "Led 2 people."); } else p.click("Yes, right");
+      const b = p.save().work[0].bullets[1]; assert.deepEqual([b.text, b.ok], [typed ? "Led 2 people." : "Led 12 people.", true]);
+    }
+  },
+  "bullets can be added and removed"() {
+    const p = review(); p.to("Examplecorp");
+    p.click("Edit bullet 1 of Examplecorp"); p.click("Remove bullet 1 of Examplecorp");
+    p.click("+ Add a bullet"); p.type("b0-1", "Ran a guild."); p.click("+ Add a bullet");   // the last one stays empty
+    assert.deepEqual(p.save().work[0].bullets.map(b => b.text), ["Led 12 people.", "Ran a guild."]);
+  },
+  "a job without what a resume needs is not passed"() {
+    const p = review(d => { d.work[0].start = "soon"; }); p.to("Examplecorp"); p.next();
+    assert.match(p.id("savemsg").textContent, /2022-03 or 2022/); p.type("w0-start", "2019");
+    assert.equal(p.save().work[0].start, "2019");
   },
   "renaming a company keeps its skills with it"() {
-    const p = review(); p.type("w0-company", "Testco"); p.click("Save to my profile");
-    assert.deepEqual([saved(p).work[0].company, saved(p).skills[0].roles], ["Testco", ["j1"]]);
+    const p = review(); p.to("Examplecorp"); p.click("Edit job"); p.type("w0-company", "Testco");
+    const r = p.save(); assert.deepEqual([r.work[0].company, r.skills[0].roles], ["Testco", ["j1"]]);
   },
-  "a marked field is confirmed by ticking or typing, and only then"() {
+  "a removed job takes its skills' ticks along"() {
+    const p = review(d => { d.work.push({ ...structuredClone(d.work[0]), id: "j2", company: "Testco" }); d.skills[0].roles = ["j1", "j2"]; });
+    p.to("Testco"); p.click("Edit job"); p.click("Remove this job"); assert.equal(p.h2(), "Examplecorp");
+    const r = p.save(); assert.deepEqual([r.work.length, r.skills[0].roles], [1, ["j1"]]);
+  },
+  "a marked field is confirmed by the button or by typing, and only then"() {
     const p = review(d => { d.unsure = ["headline", "city"]; d.city = "Mars"; d.work[0].unsure = ["end"]; });
-    p.click("Save to my profile");
-    assert.deepEqual([saved(p).ok, saved(p).work[0].ok], [{}, {}]);
-    assert.match(p.list.textContent, /No end date found\. I work here now/);
-    p.type("d-headline", "Lead"); p.type("w0-end", "2022"); p.click("Save to my profile");
-    assert.deepEqual([saved(p).ok, saved(p).work[0].ok], [{ headline: true }, { end: true }]);
+    p.next(); assert.equal(p.h2(), "About you");
+    p.click("Yes, right"); p.click("Edit city"); p.type("d-city", "York"); p.next();
+    assert.match(p.text(), /No end date found\./); p.next(); assert.equal(p.h2(), "Examplecorp");
+    p.click("I work here now"); const r = p.save();
+    assert.deepEqual([r.ok, r.work[0].ok], [{ headline: true, city: true }, { end: true }]);
   },
-  "skills can be added and removed, also when Claude found none"() {
-    const p = review(d => { d.skills = []; });
-    p.id("f-skill").value = "Rust"; p.click("+ Add");
-    p.click("Save to my profile");
-    assert.deepEqual(saved(p).skills.map(s => [s.name, s.roles]), [["Rust", []]]);
-    const any = p.list.all().find(n => n.tag === "label" && n.textContent === "Not tied to one job").kids[0];
-    any.checked = true; any.on.change(); p.click("Save to my profile");
-    assert.deepEqual(saved(p).skills[0].roles, ["*"]);
-    p.list.all().find(n => n.attrs["aria-label"] === "Remove Rust").onclick(); p.click("Save to my profile");
-    assert.deepEqual(saved(p).skills, []);
+  "a missing summary is asked for at once"() {
+    const p = review(d => { d.summary = ""; }); p.next(); assert.match(p.id("savemsg").textContent, /Add a summary/);
+    p.type("d-summary", "Builds."); assert.equal(p.save().summary, "Builds.");
   },
-  "sections that are left out are named, and Back keeps the review"() {
-    const p = review(); assert.match(p.list.textContent, /also has Certifications/);
-    p.type("d-city", "York"); p.click("Back"); p.click("Back to the review"); assert.equal(p.id("d-city").value, "York");
+  "a number that is taken out needs a new sentence"() {
+    const p = review(); p.to(NUMBERS); assert.match(p.text(), /Built 3 things in Go\..*3 things/);
+    p.click("I can explain 12 people"); p.next(); assert.equal(p.h2(), NUMBERS); assert.match(p.id("savemsg").textContent, /Reword/);
+    p.type("n1", "Led the team."); const r = p.save();
+    assert.deepEqual([r.work[0].bullets[1].text, r.numbers, r.refused], ["Led the team.", ["3"], ["12"]]);
+  },
+  "a number is found with its thousands comma"() {
+    const p = review(d => { d.work[0].bullets[1].text = "Served 1,200 people."; d.numbers[1] = { number: "1200", text: "Served 1,200 people." }; });
+    p.to(NUMBERS); p.click("I can explain 1,200 people"); p.type("n1", "Helped 1,200 people."); p.next();
+    assert.equal(p.h2(), NUMBERS); p.type("n1", "Helped 11,200 people."); p.next(); assert.equal(p.h2(), REST);
+  },
+  "a sentence that is gone is not asked about"() {
+    const p = review(); p.to("Examplecorp"); p.click("Edit bullet 2 of Examplecorp"); p.click("Remove bullet 2 of Examplecorp");
+    p.to(NUMBERS); assert.doesNotMatch(p.text(), /Led 12/);
+  },
+  "projects can be added, also when the resume has none"() {
+    const p = review(); p.to(REST); p.click("+ Add a project"); p.type("projects0-1", "A planner"); p.next();
+    assert.match(p.id("savemsg").textContent, /project a name/);
+    p.type("projects0-0", "Tool"); p.type("projects0-2", "Used by 30 people.\n\n Free. "); p.click("+ Add a project");   // the second stays empty
+    const r = p.save(); assert.equal(r.projects.length, 1); const x = r.projects[0];
+    assert.deepEqual([x.name, x.description, x.bullets, x.ok], ["Tool", "A planner", ["Used by 30 people.", "Free."], true]);
+  },
+  "other sections are printed unless turned off"() {
+    const change = d => {
+      Object.assign(d, { authorization: "Citizen", sections: [{ name: "Languages", lines: ["English"], sure: true }, { name: "Awards", lines: ["Best"], sure: false }],
+        projects: [{ name: "Tool", description: "", bullets: [], sure: true }] }); };
+    let p = review(change); p.to(REST); p.next(); assert.match(p.id("savemsg").textContent, /marked questions/);
+    p.click("Print Awards on your resumes"); let r = p.save();
+    assert.deepEqual([r.authorization, r.sections.map(s => s.name), r.projects.length], ["Citizen", ["Languages"], 1]);
+    p = review(change); p.to(REST); p.click("Yes, right"); p.click("Print work authorization on your resumes"); p.click("Print Tool on your resumes"); r = p.save();
+    assert.deepEqual([r.authorization, r.sections.map(s => s.name), r.projects.length], ["", ["Languages", "Awards"], 0]);
   },
   "the review keeps the text it was made from"() {
     const p = review(); p.click("Back"); p.click("Choose another file"); p.type("f-text", "Someone else. ".repeat(20));
-    p.click("Back to the review"); p.click("Save to my profile");
-    assert.equal(saved(p).text, "A resume. ".repeat(20));
+    p.click("Back to the review"); assert.equal(p.save().text, RESUME);
   },
   "a new start date does not bring back a question about the end"() {
-    let p = review(); p.type("w0-start", "2019"); p.click("Save to my profile");
-    assert.deepEqual(saved(p).work[0].ok, { end: true, start: true });
-    p = review(d => { d.work[0].unsure = ["end"]; }); p.type("w0-start", "2019"); p.click("Save to my profile");
-    assert.deepEqual(saved(p).work[0].ok, { start: true });   // that one was asked, and is still open
+    let p = review(); p.to("Examplecorp"); p.click("Edit job"); p.type("w0-start", "2019");
+    assert.deepEqual(p.save().work[0].ok, { end: true, start: true });
+    p = review(d => { d.work[0].unsure = ["end"]; }); p.to("Examplecorp"); p.type("w0-start", "2019"); p.next();
+    assert.equal(p.h2(), "Examplecorp");   // that one was asked, and is still open
+  },
+  "a refused save says why and keeps the step"() {
+    const p = review(); p.save(); p.tell({ type: "saved", ok: false, error: "a run is open" });
+    assert.match(p.id("savemsg").textContent, /Not saved: a run is open/); assert.equal(p.h2(), REST);
   },
   "a backup is offered only when there is one"() {
-    const p = start(); assert.doesNotMatch(p.list.textContent, /You have a backup/);
+    const p = start(); assert.doesNotMatch(p.text(), /You have a backup/);
   },
   "a late message does not take the review away"() {
     const p = review(); p.tell({ type: "failed", error: "late" });   // not waiting any more
-    assert.match(p.list.textContent, /Check what Claude found/);
+    assert.equal(p.h2(), "About you");
   },
   "when Claude cannot be asked the command is offered"() {
-    const p = start(); p.type("f-text", "A resume. ".repeat(20)); p.click("Read my resume");
+    const p = start(); p.type("f-text", RESUME); p.click("Read my resume");
     p.tell({ type: "failed", error: "Not here.", stuck: true });
     p.click("Copy the command"); assert.deepEqual([p.last().type, p.last().text], ["copy", "/jobinthebag:setup"]);
   },
   "a failure keeps the text"() {
-    const p = start(), text = "A resume. ".repeat(20); p.type("f-text", text); p.click("Read my resume");
+    const p = start(); p.type("f-text", RESUME); p.click("Read my resume");
     p.tell({ type: "failed", error: "Try again later." });
-    assert.equal(p.id("f-text").value, text); assert.match(p.list.textContent, /Try again later/);
+    assert.equal(p.id("f-text").value, RESUME); assert.match(p.text(), /Try again later/);
   },
 });

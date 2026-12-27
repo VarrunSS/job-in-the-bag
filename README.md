@@ -158,7 +158,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 |---|---|
 | `status` | Lists your jobs and their state |
 | `dashboard` | Writes the dashboard, a single offline HTML page, and prints its path (`--app` prints it for the dashboard app instead) |
-| `setup show`, `docx`, `draft`, `set` | The steps of the first-time setup, as the dashboard app does them |
+| `setup show`, `docx`, `draft`, `keep`, `set` | The steps of the first-time setup, as the dashboard app does them |
 | `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
 | `bullets show`, `set`, `undo` | Reads your bullet bank, adds, edits or deletes one bullet, and restores it |
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |

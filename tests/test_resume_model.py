@@ -64,6 +64,11 @@ class TrackTests(ModelCase):
         t = self.track()
         t["education"] = [{"area": "x"}]
         self.assertTrackError(t, "education[0].institution")
+        t = self.track()
+        t["sections"] = {}
+        self.assertTrackError(t, "sections must be a list")
+        t["sections"] = [{"name": "Awards", "lines": ["x"]}, "x", {"name": "Awards"}, {"name": "Awards", "lines": [" "]}, {"lines": ["x"]}]
+        self.assertTrackError(t, *(f"sections[{i}] needs" for i in (1, 2, 3, 4)))
 
 
 class BulletTests(ModelCase):

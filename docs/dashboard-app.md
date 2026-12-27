@@ -18,10 +18,14 @@ The first time, the app takes you through three steps. **Finish later** keeps wh
 2. **Your resume:** choose a PDF or Word file, or paste the text.
    - You see the text first and can correct it. Two columns, for example, can come out mixed together.
    - Claude sorts it into jobs, bullets and skills, on your own account. The app asks before the first time.
+   - While Claude reads, the page shows which stage it is at and how long it has been.
+   - Then you check what it found in short steps: about you, one screen for each company, skills, numbers, the rest, and length. A bar shows how far you are.
+   - Your progress is kept after each step. If you choose **Finish later**, you carry on where you stopped, and Claude does not read the resume again.
    - The engine compares every bullet, name, title and date with your resume. Anything that is not there as written is marked, and is saved only after you confirm, change or remove it.
    - An empty end date means you still work there. If your resume does not say so, you are asked.
-   - You say how well you know each skill and where you used it, and which numbers you can stand behind. A skill marked **Not true** goes on your never-claim list; **Remove** only leaves it out. You can add skills too.
-   - Sections with no place in JobInTheBag, such as certifications, are named and left out.
+   - Tap the skills you know well. The others stay working knowledge: they go on the skills line, never in a bullet. You are asked where you used a skill only when your resume does not say. Under **Edit skills**, a skill marked **Not true** goes on your never-claim list, and **Remove** only leaves it out.
+   - Each number is shown in its sentence. Tap one you could not explain, then reword the sentence.
+   - Your right to work, personal projects, education and other sections, such as certifications and languages, print on every resume. Turn off what you do not want, or add a project or section of your own. If you use your own Word file as the template, it keeps the sections already in it.
    - A scanned PDF has no text, so Claude reads pictures of its first 5 pages. Nothing can be compared then, and you confirm everything.
    - Then it recommends the most bullets for each company that keep a resume within 2 pages. Keep the numbers, change them, or choose **No limit**.
    - If the app cannot ask Claude, it gives you a command to finish this step in a Claude chat.
