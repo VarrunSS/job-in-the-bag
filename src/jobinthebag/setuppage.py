@@ -70,8 +70,7 @@ color:var(--text);resize:vertical}
 .limit .name{flex:1;min-width:0;overflow-wrap:anywhere}
 .limit p{margin:0}
 .limit select{width:176px}
-.used{display:flex;gap:4px 14px;flex-wrap:wrap;font-size:14px;margin:8px 0 0}
-.used label,.tick{display:flex;gap:6px;align-items:center}
+.tick{display:flex;gap:6px;align-items:center}
 .tick{margin:8px 0}
 .tick input{flex:none}
 code{overflow-wrap:anywhere}
@@ -88,7 +87,7 @@ var NAMES={preferences:'Your preferences',resume:'Your resume',sources:'Job sour
 var RUN='/jobinthebag:scout',HELP='/jobinthebag:setup';
 var before=state.have.length?null:state.kept;   /* a review that was not finished */
 var phase=state.have.length?'stuck':before?'review':'add',source=before?before.text:'',pictures=before?before.pictures:0,draft=before?before.draft:null;
-var note_='',touched=false,line=null,at=before?before.at:'about',won=before?'Welcome back. You can carry on where you stopped.':'';
+var note_='',touched=false,line=null,at=before?(before.at==='places'?'every':before.at):'about',won=before?'Welcome back. You can carry on where you stopped.':'';
 var opened={};   /* what is open for editing on this step */
 editor={changed:function(){return touched;}};   /* the app asks before leaving unsaved work */
 function touch(){if(!touched){touched=true;dirty();}}
@@ -293,7 +292,7 @@ function jobDone(i){
 }
 
 /* A skill that is not in the resume as written counts only once the user picks it. */
-function counted(s){return s.depth!=='no'&&(s.sure||!!pictures||!!s.depth);}
+function counted(s){return !s.out&&s.depth!=='no'&&(s.sure||!!pictures||!!s.depth);}
 function chosen(){return draft.skills.filter(counted);}
 function opt(label,isOn,flip,name){   /* a button that stays pressed */
   var b=button(label,function(){touch();flip();b.setAttribute('aria-pressed',String(isOn()));},'opt',name);
@@ -323,21 +322,33 @@ function skillsPage(){
   return kids.concat([h('p',{id:'sum',class:'muted small','aria-live':'polite'}),addSkill()]);
 }
 var DEPTHS=[['strong','I know it well'],['working','Working knowledge'],['no','Not true']];
-function usedAt(s,after){   /* a box for each job */
-  return h('div',{class:'used',role:'group','aria-label':'Where you used '+s.name},draft.work.concat([{id:'*',company:'Not tied to one job'}]).map(function(w){
-    return tick(w.company,s.roles.indexOf(w.id)>=0,function(yes){s.roles=s.roles.filter(function(r){return r!==w.id;});if(yes)s.roles.push(w.id);if(after)after();});}));
+var EVERY='*',OUTSIDE='-',PLACE={'*':'every job','-':'not at a job'};   /* as the engine takes them */
+function usedAt(s,before,after){   /* a button for each job. Every job, Not at a job and Leave out each stand alone */
+  var all=[];
+  function isOn(id){return id==='out'?!!s.out:s.roles.indexOf(id)>=0;}
+  function place(id,label,name){
+    var b=opt(label,function(){return isOn(id);},function(){
+      var was=isOn(id);delete s.out;
+      if(id==='out'||PLACE[id]){s.roles=was||id==='out'?[]:[id];if(id==='out'&&!was)s.out=true;}
+      else{s.roles=s.roles.filter(function(r){return r!==id&&!PLACE[r];});if(!was)s.roles.push(id);}
+      all.forEach(function(x){x[0].setAttribute('aria-pressed',String(isOn(x[1])));});
+    },name||s.name+': '+label);
+    all.push([b,id]);return b;
+  }
+  return h('div',{class:'opts',role:'group','aria-label':'Where you used '+s.name},(before?[place(EVERY,'Every job')]:[]).concat(draft.work.map(function(w){return place(w.id,w.company);}),
+    [place(OUTSIDE,'Not at a job')],after?[place('out','Leave out','Leave out '+s.name)]:[]));
 }
 function skillList(){
   return [title('Edit your skills'),p('Years are optional. A resume states them only when you give them.','muted'),rows(draft.skills.map(function(s,i){
-    var id='s'+i,where=s.roles.map(function(r){var w=draft.work.filter(function(x){return x.id===r;})[0];return w?w.company:'not tied to one job';});
+    var id='s'+i,where=s.roles.map(function(r){var w=draft.work.filter(function(x){return x.id===r;})[0];return w?w.company:PLACE[r];});
     if(!on(id))return item([h('strong',{text:s.name}),p([s.depth==='strong'?'Known well':s.depth==='no'?'Not true':counted(s)?'Working knowledge':'Left out',
       s.years?count(s.years,'year'):'',where.join(', ')].filter(Boolean).join('. '),'muted small')],[editButton(id,s.name,id)]);
     var pick=h('select',{id:id,'aria-label':'How well you know '+s.name},DEPTHS.map(function(d){return h('option',{value:d[0],text:d[1]});}));
     pick.value=s.depth||'working';pick.addEventListener('change',function(){touch();s.depth=pick.value;});
     var years=h('input',{type:'number',min:'1',max:'60',placeholder:'Years','aria-label':'Years of '+s.name+', optional'});years.value=s.years||'';
     years.addEventListener('input',function(){touch();s.years=years.value===''?null:Number(years.value);});
-    return h('div',{class:'entry'},[h('div',{class:'body'},[h('strong',{text:s.name}),h('div',{class:'two'},[pick,years]),usedAt(s),h('div',{class:'acts'},[
-      button('Done',function(){s.depth=pick.value;on(id,false);keepPlace('e-'+id);}),
+    return h('div',{class:'entry'},[h('div',{class:'body'},[h('strong',{text:s.name}),h('div',{class:'two'},[pick,years]),usedAt(s,draft.work.length>1||s.roles.indexOf(EVERY)>=0),h('div',{class:'acts'},[
+      button('Done',function(){s.depth=pick.value;delete s.out;on(id,false);keepPlace('e-'+id);}),
       button('Remove',function(){touch();on(id,false);draft.skills.splice(i,1);keepPlace('now');},'','Remove '+s.name)])])]);}))];
 }
 function addSkill(){
@@ -357,12 +368,29 @@ function skillsWhy(){
   if(!chosen().length)return 'Add at least one skill.';
   chosen().forEach(function(s){s.depth=s.depth||'working';});return '';
 }
-function unplaced(){return chosen().filter(function(s){return !s.roles.length||s.asked;});}   /* asked: it stays on the page once a box is ticked */
+function unplaced(){return draft.skills.filter(function(s){return s.asked&&s.out||counted(s)&&(!s.roles.length||s.asked);});}   /* asked: it stays on the page once it is answered */
+function everywhere(){return draft.work.length>1?EVERY:draft.work[0].id;}
+function inSome(){return unplaced().filter(function(s){return s.roles.indexOf(everywhere())<0;});}
+function everyPage(){   /* one tap for what was used in every job, so that only the others need a list of jobs */
+  var mine=unplaced(),id=everywhere(),n=draft.work.length;mine.forEach(function(s){s.asked=true;});
+  function set(yes,from){return function(){touch();mine.forEach(function(s){if(yes?!s.roles.length&&!s.out:s.roles.indexOf(id)>=0)s.roles=yes?[id]:[];});keepPlace(from);};}
+  var all=button('All of these',set(true,'every-all'),'plain'),none=button('Clear',set(false,'every-none'),'plain');all.id='every-all';none.id='every-none';
+  return [title(n>1?'Which of these did you use in every job?':'Did you use these at '+draft.work[0].company+'?'),
+    p('Your resume lists them without saying where. '+(n>1?'Tap the ones that are true for all '+n+' jobs. You are asked about the others next.':'Tap the ones you used there.'),'muted'),
+    mine.length>1?h('div',{class:'grp'},[all,none]):null,
+    h('div',{class:'opts',role:'group','aria-label':n>1?'Used in every job':'Used at '+draft.work[0].company},mine.map(function(s){
+      return opt(s.name,function(){return s.roles.indexOf(id)>=0;},function(){s.roles=s.roles.indexOf(id)>=0?[]:[id];delete s.out;});}))];
+}
 function places_(){
-  var mine=unplaced();mine.forEach(function(s){s.asked=true;});
-  return [title('Where did you use these?'),p('Your resume does not say. A resume names a skill only for the jobs you tick.','muted'),
-    mine.length>1?h('div',{class:'acts',style:'margin:0 0 16px'},[button('The rest are not tied to one job',function(){touch();mine.forEach(function(s){if(!s.roles.length)s.roles=['*'];});keepPlace('next');})]):null]
-    .concat(mine.map(function(s){return h('div',{class:'entry'},[h('div',{class:'body'},[h('strong',{text:s.name}),usedAt(s)])]);}));
+  var mine=inSome();
+  return [title('Where did you use '+(mine.length===1?mine[0].name:'the other '+mine.length)+'?'),
+    p('A resume names a skill only under the jobs you pick. One you learned outside a job goes on the skills line only.','muted')]
+    .concat(mine.map(function(s){return h('div',{class:'entry'},[h('div',{class:'body'},[h('strong',{text:s.name}),usedAt(s,false,true)])]);}));
+}
+function placesWhy(){
+  var left=inSome().filter(function(s){return !s.roles.length&&!s.out;}).map(function(s){return s.name;}),n=left.length;
+  if(n)return 'Choose a job for '+left.slice(0,3).join(', ')+(n>3?' and '+(n-3)+' more':'')+', or leave '+(n===1?'it':'them')+' out.';
+  return chosen().length?'':'Keep at least one skill.';
 }
 
 /* The sentences that hold a number, as they are now. `draft.reworded` remembers the new words by the old ones. */
@@ -467,39 +495,39 @@ function result(){   /* the draft as the engine takes it */
 
 /* ---- the order of the steps */
 function steps(){
-  return ['about'].concat(draft.work.map(function(_,i){return 'job:'+i;}),['skills'],unplaced().length?['places']:[],sentences().length?['numbers']:[],['rest']);
+  return ['about'].concat(draft.work.map(function(_,i){return 'job:'+i;}),['skills'],unplaced().length?['every']:[],inSome().length?['places']:[],sentences().length?['numbers']:[],['rest']);
 }
 function jobAt(){return at.indexOf('job:')?-1:Number(at.slice(4));}
 function onward(){
   var i=jobAt();
   if(at==='skills'&&on('skills')){var bad=skillsWhy();if(bad){refuse(bad);return;}opened={};keepPlace('now');return;}
-  var why=i>=0?jobDone(i):{about:aboutWhy,skills:skillsWhy,places:function(){return unplaced().some(function(s){return !s.roles.length;})?'Tick at least one box for each skill.':'';},
+  var why=i>=0?jobDone(i):{about:aboutWhy,skills:skillsWhy,every:function(){return '';},places:placesWhy,
     numbers:function(){return draft.numbers.some(function(x){return stillThere(x)&&sentences().some(function(s){return s.text===x.text;});})?'Reword each sentence with a number you took out, or empty it to remove it.':'';},rest:restWhy}[at]();
   if(why){refuse(why);return;}
   if(at==='rest'){save('resume',result());return;}
   var left=draft.work.length-1-i;
   won=i>=0?(left?draft.work[i].company+' is done. '+count(left,'job')+' to go.':(i?'All '+draft.work.length+' jobs are done. ':'Your job is done. ')+count(bulletCount(),'bullet')+(bulletCount()===1?' is':' are')+' ready for your resumes.')
-    :{about:'About you is done.',skills:'Skills are done. Over halfway.',places:'Skills are done. Over halfway.',numbers:'Numbers are done. Almost there.'}[at];
+    :{about:'About you is done.',skills:'Skills are done. Over halfway.',every:'Skills are done. Over halfway.',places:'Skills are done. Over halfway.',numbers:'Numbers are done. Almost there.'}[at];
   move(1);
 }
 function move(by){
   var all=steps(),to=all[all.indexOf(at)+by];
-  if(by>0&&at==='skills')draft.skills.forEach(function(s){delete s.asked;});
+  if(by>0&&at==='skills')draft.skills.forEach(function(s){delete s.asked;delete s.out;});
   if(by>0&&at==='skills')to=steps()[steps().indexOf('skills')+1];
   if(by<0)won='';
-  if(to==='places')won='Good. Now only where you used '+(unplaced().length===1?'one of them.':'some of them.');
+  if(by>0&&(to==='every'||to==='places'))won=to==='every'?'Good. Now where you used them.':'Good. Only '+count(inSome().length,'skill')+' left.';
   at=to||'about';opened={};go('review');keepIt();
 }
 function review(){
   if(steps().indexOf(at)<0)at='about';
-  var i=jobAt(),kids=i>=0?jobPage(i):{about:about,skills:skillsPage,places:places_,numbers:numbersPage,rest:rest}[at]();
+  var i=jobAt(),kids=i>=0?jobPage(i):{about:about,skills:skillsPage,every:everyPage,places:places_,numbers:numbersPage,rest:rest}[at]();
   var next=button(at==='rest'?'Save my resume':at==='skills'&&on('skills')?'Back to all skills':at==='about'?'Looks right':i>=0&&i<draft.work.length-1?'Next job: '+draft.work[i+1].company:'Continue',onward,'primary');next.id='next';
   return kids.concat([acts([next,at==='skills'&&on('skills')?null:button('Back',function(){if(at==='about')go(source?'text':'add');else move(-1);}),
     at==='skills'&&!on('skills')?button('Edit skills',function(){skillsWhy();opened={skills:true};keepPlace('now');}):null,later()]),p('Saved after each step.','hint')]);
 }
 var PARTS=['About you','Jobs','Skills','Numbers','The rest','Length'];
 function parts(){
-  var n=step==='limits'?5:jobAt()>=0?1:{about:0,skills:2,places:2,numbers:3,rest:4}[at];
+  var n=step==='limits'?5:jobAt()>=0?1:{about:0,skills:2,every:2,places:2,numbers:3,rest:4}[at];
   return h('ol',{class:'parts','aria-label':'Your resume, part '+(n+1)+' of 6'},PARTS.map(function(t,i){
     var a={class:i<n?'done':i===n?'now':'',text:(i<n?'\\u2713 ':'')+t};if(i===n)a['aria-current']='step';return h('li',a);}));
 }

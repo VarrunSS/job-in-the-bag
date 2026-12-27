@@ -36,6 +36,7 @@ function review(change = () => {}) {
   p.tell({ type: "draft", draft });
   return p;
 }
+const EVERY = "Which of these did you use in every job?";
 const SKILLS = "Which skills do you know well?", NUMBERS = "Can you explain these numbers?", REST = "The rest of your resume";
 
 await runTests({
@@ -92,12 +93,52 @@ await runTests({
     assert.equal(p.h2(), SKILLS); assert.equal(p.button("Rust"), undefined);
     assert.deepEqual(p.save().skills.map(s => [s.name, s.depth, s.years]), [["Go", "working", 4], ["Rust", "no", undefined]]);
   },
-  "only skills without a job are asked about"() {
+  "a skill used in every job takes one tap, and only the others ask for jobs"() {
+    const p = review(d => { d.work.push({ ...structuredClone(d.work[0]), id: "j2", company: "Testco" }); d.skills.push(...["OOP", "SOLID", "Rust"].map(name => ({ name, group: "Tools", roles: [], sure: true }))); });
+    const on = (text, n) => p.button(text, n).attrs["aria-pressed"];
+    p.to(EVERY); assert.match(p.text(), /true for all 2 jobs/); assert.equal(p.button("Go"), undefined);   // its job is known
+    assert.deepEqual(["OOP", "SOLID", "Rust"].map(x => on(x)), ["false", "false", "false"]);   // nothing is claimed for the user
+    p.click("All of these"); p.click("Rust"); assert.deepEqual([on("OOP"), on("Rust")], ["true", "false"]);
+    assert.doesNotMatch(p.text(), /Skills are done/); p.next();
+    assert.equal(p.h2(), "Where did you use Rust?"); assert.equal(p.button("OOP"), undefined);
+    p.next(); assert.match(p.id("savemsg").textContent, /Choose a job for Rust, or leave it out/);
+    p.click("Rust: Testco"); p.click("Rust: Examplecorp"); p.click("Rust: Examplecorp"); assert.equal(on("Rust: Testco"), "true"); assert.equal(on("Rust: Examplecorp"), "false");
+    p.click("Back"); assert.equal(p.h2(), EVERY); assert.equal(on("SOLID"), "true");
+    assert.deepEqual(p.save().skills.map(s => [s.name, s.roles]), [["Go", ["j1"]], ["OOP", ["*"]], ["SOLID", ["*"]], ["Rust", ["j2"]]]);
+  },
+  "a review kept on the old list of jobs goes on with the new question"() {
+    const p = review(d => { d.work.push({ ...structuredClone(d.work[0]), id: "j2", company: "Testco" }); d.skills[0].roles = []; }); p.to(EVERY);
+    const page = JSON.parse(JSON.stringify(p.kept())); page.at = "places"; page.draft.skills[0].asked = true;
+    assert.equal(start(s => { s.kept = page; }).h2(), EVERY);
+  },
+  "when all were used in every job nothing more is asked"() {
+    const p = review(d => { d.work.push({ ...structuredClone(d.work[0]), id: "j2", company: "Testco" }); d.skills[0].roles = []; });
+    p.to(EVERY); p.click("Go"); p.next(); assert.equal(p.h2(), NUMBERS);
+  },
+  "a skill can be from outside a job, or left out"() {
+    const p = review(d => { d.work.push({ ...structuredClone(d.work[0]), id: "j2", company: "Testco" }); d.skills.push({ name: "Rust", group: "Tools", roles: [], sure: true }, { name: "Perl", group: "Tools", roles: [], sure: true }); });
+    p.to("Where did you use the other 2?"); p.click("Rust: Testco"); p.click("Rust: Not at a job"); assert.equal(p.button("Rust: Testco").attrs["aria-pressed"], "false");
+    p.click("Leave out Perl");
+    assert.deepEqual(p.save().skills.map(s => [s.name, s.roles]), [["Go", ["j1"]], ["Rust", ["-"]]]);
+    p.to(REST); while (p.h2() !== SKILLS) p.click("Back");
+    p.to("Where did you use Perl?");   // asked again, as nothing is left out for good by going back
+  },
+  "at least one skill stays"() {
+    const p = review(d => { d.skills[0].roles = []; });
+    p.to("Did you use these at Examplecorp?"); p.next(); p.click("Leave out Go"); p.next(); assert.match(p.id("savemsg").textContent, /Keep at least one skill/);
+  },
+  "with one job it is asked by name"() {
     const p = review(d => { d.skills = []; });
     p.to(SKILLS); p.next(); assert.match(p.id("savemsg").textContent, /at least one skill/);
-    p.id("f-skill").value = "Rust"; p.click("+ Add"); p.next(); assert.doesNotMatch(p.text(), /Skills are done/);
-    assert.equal(p.h2(), "Where did you use these?"); p.next(); assert.match(p.id("savemsg").textContent, /Tick at least one/);
-    p.box("Not tied to one job"); assert.deepEqual(p.save().skills.map(s => [s.name, s.roles]), [["Rust", ["*"]]]);
+    p.id("f-skill").value = "Rust"; p.click("+ Add"); p.next();
+    assert.equal(p.h2(), "Did you use these at Examplecorp?"); p.click("Rust");
+    assert.deepEqual(p.save().skills.map(s => [s.name, s.roles]), [["Rust", ["j1"]]]);
+  },
+  "where a skill was used can be changed later"() {
+    const p = review(d => { d.work.push({ ...structuredClone(d.work[0]), id: "j2", company: "Testco" }); });
+    p.to(SKILLS); p.click("Edit skills"); p.click("Edit Go"); p.click("Go: Every job");
+    assert.equal(p.button("Go: Examplecorp").attrs["aria-pressed"], "false"); p.click("Done"); assert.match(p.text(), /Working knowledge\. every job/);
+    p.next(); assert.deepEqual(p.save().skills[0].roles, ["*"]);
   },
   "a marked bullet stops the step until it is confirmed or rewritten"() {
     for (const typed of [false, true]) {

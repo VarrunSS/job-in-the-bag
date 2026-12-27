@@ -441,7 +441,7 @@ def _track(data: dict[str, Any], skills: list[dict[str, Any]]) -> dict[str, Any]
     return out
 
 
-ANY_JOB = "*"
+ANY_JOB, NO_JOB = "*", "-"   # used in every job; learned outside one, so it is for the skills line only
 
 
 def _skills(value: Any, jobs: dict[str, str]) -> list[dict[str, Any]]:
@@ -456,10 +456,11 @@ def _skills(value: Any, jobs: dict[str, str]) -> list[dict[str, Any]]:
         chosen = s.get("roles") if isinstance(s.get("roles"), list) else []
         ids = [i for i in jobs if i in chosen]
         roles = [ANY_JOB] if ANY_JOB in chosen else [jobs[i] for i in ids]
-        _need(roles or depth == "no", f"choose the job where you used {name}, or Not tied to one job")
+        outside = not roles and NO_JOB in chosen
+        _need(roles or outside or depth == "no", f"choose the job where you used {name}, or Every job")
         years = s.get("years")
         _need(years is None or (type(years) is int and 1 <= years <= 60), f"the years for {name} must be a whole number from 1 to 60")
-        out.append({"name": name, "depth": depth, "roles": roles, "jobs": ids, "years": years, "group": clean(s.get("group"))[:40] or "Skills"})
+        out.append({"name": name, "depth": depth, "roles": [ANY_JOB] if outside else roles, "outside": outside, "jobs": ids, "years": years, "group": clean(s.get("group"))[:40] or "Skills"})
     _need(any(s["depth"] != "no" for s in out), "add or confirm at least one skill")
     return out
 
@@ -485,7 +486,7 @@ def _facts_text(skills: list[dict[str, Any]], numbers: list[str], texts: list[st
            "# See examples/sam-example/facts.toml in the plugin folder for every option.\n\n"]
     for s in skills:
         if s["depth"] != "no":
-            values = {"depth": s["depth"], "roles": s["roles"]} | ({"years": s["years"]} if s["years"] else {})
+            values = {"depth": s["depth"], "roles": s["roles"]} | ({"years": s["years"]} if s["years"] else {}) | ({"placement": ["skills"]} if s["outside"] else {})
             out.append(_table(f"[skills.{tomledit._key(s['name'])}]", values))
     out.append(_table("[numbers]", {"allowed": numbers}))
     banned = [b for b in BANNED if not any(claim_hit(t, b) for t in texts)]   # never a word the user's own resume uses
@@ -548,7 +549,7 @@ def _resume(home: Path, value: Any, now: datetime) -> str:
     _write_new(home, new, track_path(home, track), plain, track.name, lambda: fileedit.replace(home, profile_path(home), raw, ptext))
     _notes(home).unlink(missing_ok=True)
     line = f"saved your resume: {len(resume['work'])} jobs, {len(bank)} bullets, {len(facts.skills)} skills"
-    weak = len({m[1] for w in warnings if (m := re.match(r"bullet (\S+) names .*(?:a working-knowledge skill|not confirmed for)", w))})
+    weak = len({m[1] for w in warnings if (m := re.match(r"bullet (\S+) names .*(?:a working-knowledge skill|not confirmed for|which facts\.toml limits)", w))})
     if weak:
         line += (f"\nwarning: {weak} of your bullets {'names' if weak == 1 else 'name'} a skill you marked as working knowledge, "
                  "or did not confirm for that job, so they will not be used until you change that on the Facts tab")

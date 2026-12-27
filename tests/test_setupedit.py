@@ -389,6 +389,23 @@ class ResumeTest(SetupTest):
         d["skills"][0]["roles"] = []
         self.refused("choose the job where you used Kotlin", resume=d)
 
+    def test_every_job_and_not_at_a_job(self):
+        d = self.confirmed()
+        d["skills"][0]["roles"], d["skills"][1]["roles"] = ["*"], ["-"]
+        first, second = d["skills"][0]["name"], d["skills"][1]["name"]
+        self.save(resume=d)
+        skills = model.load_facts(self.home / "facts.toml").skills
+        self.assertEqual((skills[first].roles, skills[first].placement), (["*"], []))
+        self.assertEqual((skills[second].roles, skills[second].placement), (["*"], ["skills"]))   # the skills line only
+        track = model.load_track(self.home / "tracks" / "main.json")
+        self.assertFalse(any(second in w.get("techStack", []) for w in track["work"]))
+        self.assertEqual([m for level, m in validate_profile_data(self.home) if level == "FAIL"], [])
+
+    def test_a_bullet_that_names_a_skill_from_outside_a_job_is_reported(self):
+        d = self.confirmed()
+        next(s for s in d["skills"] if s["name"] == "Angular")["roles"] = ["-"]
+        self.assertRegex(self.save(resume=d), r"\nwarning: 1 of your bullets names")
+
     def test_missing_parts_are_named(self):
         for change, why in (({"name": ""}, "your name"), ({"headline": ""}, "headline"), ({"summary": " "}, "summary"), ({"work": []}, "confirm at least|one job|choose the job")):
             with self.subTest(change=change):
