@@ -8,7 +8,7 @@ It is optional. `jobinthebag dashboard` writes the same page as a file you can o
 
 1. Ask Claude to set it up (`/jobinthebag:setup` offers it), or create a private artifact from `app/dashboard-app.html` yourself and give it the `desktop` capability, and `sample` with images so its setup can ask Claude to sort your resume.
 2. Open it in the Claude desktop app, click the **⋯** menu and choose **Install as app (beta)**.
-3. In the app, choose **Start setup** and allow full access when asked. The app needs it to run JobInTheBag on your computer. It finds Python and the plugin folder itself; if it cannot, enter them under **Settings** (for example `py -3`).
+3. In the app, choose **Start setup** and allow full access when asked. The app needs it to run JobInTheBag on your computer. After an update to the app Claude asks again: choose **Allow and open**. It finds Python and the plugin folder itself; if it cannot, it says what is missing, and you can enter it under **Settings** (for example `py -3`).
 
 ## Set up your profile
 

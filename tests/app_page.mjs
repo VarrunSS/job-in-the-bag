@@ -18,7 +18,7 @@ function element(id) {
 }
 
 // Opens the app. `hold` keeps engine calls waiting until `finish()`.
-async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D:\\app" }, sample = null, plugins = null, exists = async () => true, access = "granted" } = {}) {
+async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D:\\app" }, sample = null, plugins = null, exists = async () => true, access = "granted", python = true, install = null } = {}) {
   const els = {}, calls = [], waiting = [], sent = [], opened = [], input = [], kept = [];
   const $ = id => {
     if (!els[id]) { const e = els[id] = element(id); e.classList.of = () => e.className; }
@@ -35,7 +35,7 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     const on = { out: [], err: [], close: [] };
     const view = engineArgs.includes("--view") ? engineArgs.at(-1) : "jobs";
     const reply = replies[engineArgs.slice(0, 2).join(" ")]?.shift()
-      ?? (engineArgs[0] === "dashboard"
+      ?? (args.includes("-c") ? { code: python ? 0 : 1 } : engineArgs[0] === "dashboard"
         ? { out: JSON.stringify({ version: 1, view, html: `<html lang="en">${view}`, out_dir: "D:\\out", gaps: 3 }) } : { out: "done" });
     const go = () => {
       on.out.forEach(f => f(reply.out ?? "")); on.err.forEach(f => f(reply.err ?? "")); on.close.forEach(f => f(reply.code ?? 0));
@@ -50,6 +50,7 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     fs: { exists, readFile: async () => JSON.stringify({ plugins }) },
     shell: { openPath: async p => { opened.push(p); } }, childProcess: { spawn },
   };
+  if (install) { desktop.install = install; delete desktop.fs; }   // the page in a browser tab, not the app
   const document = {
     getElementById: $, createElement: () => element("new"), documentElement: element("root"),
     querySelectorAll: s => (assert.equal(s, "#tabs button"), tabs),
@@ -65,6 +66,7 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     tab: v => $("tabs").onclick({ target: tabs.find(t => t.dataset.view === v) }),
     current: () => tabs.find(t => t.getAttribute("aria-current"))?.dataset.view,
     front, shown: () => front().srcdoc?.replace(/<[^>]*>/, ""),
+    head: () => $("hero").hidden ? "" : $("herohead").textContent, grant: v => { access = v; },
     asking: () => !$("confirm").hidden,
     edited: () => app.say({ type: "dirty", value: true }),
     save: (changes = { tailor: 80 }) => app.say({ type: "save", what: "preferences", data: { base: "b", changes } }),
@@ -133,27 +135,90 @@ const tests = {
     app.say({ type: "data", act: "restore", id: "20261226-205000" }); app.$("confirmyes").onclick(); await app.settle();
     assert.deepEqual(app.calls, [["data", "restore", "20261226-205000"], ["dashboard", "--app"]]); assert.equal(app.shown(), "jobs");
   },
-  async "a new user sees the welcome page and nothing runs yet"() {
-    const app = await open({ saved: null });
-    assert.equal(app.$("welcome").hidden, false); assert.deepEqual(app.calls, []);
+  async "a new user is told what the setup needs and nothing runs yet"() {
+    const app = await open({ saved: null, access: "prompt" });
+    assert.equal(app.head(), "Get your resume in the bag"); assert.deepEqual(app.calls, []);
+    assert.equal(app.$("plan").hidden, false); assert.equal(app.$("uses").hidden, true); assert.match(app.$("heronote").textContent, /full access/);
+    assert.equal(app.$("herogo").textContent, "Start setup"); assert.equal(app.$("heroalt").textContent, "I already have a profile");
   },
   async "start setup finds python and the plugin, then opens the setup"() {
     const app = await open({ saved: null, plugins: PLUGINS, replies: { "dashboard --app": [setupPage(false)] } });
-    app.$("begin").onclick(); await app.settle(); await app.settle();
+    app.$("herogo").onclick(); await app.settle(); await app.settle();
     assert.deepEqual(app.kept.at(-1).dir, "D:\\new"); assert.equal(app.kept.at(-1).py, "py -3");
-    assert.equal(app.shown(), "setup"); assert.equal(app.$("welcome").hidden, true);
+    assert.equal(app.shown(), "setup"); assert.equal(app.head(), "");
     assert.equal(app.tabs.every(t => t.disabled), true);   // no profile, so the tabs have nothing to show
+    assert.equal(app.$("msg").textContent, "");
   },
-  async "when the plugin is not found the settings say so"() {
+  async "someone who has no profile after all is told why the setup opens"() {
+    const app = await open({ saved: null, plugins: PLUGINS, replies: { "dashboard --app": [setupPage(false)] } });
+    app.$("heroalt").onclick(); await app.settle(); await app.settle();
+    assert.match(app.$("msg").textContent, /no profile on this computer yet/); assert.equal(app.head(), "");
+  },
+  async "when the plugin is not found the page says what to do"() {
     const app = await open({ saved: null, plugins: {} });
-    app.$("begin").onclick(); await app.settle();
-    assert.equal(app.$("settings").hidden, false); assert.match(app.$("setnote").textContent, /could not find the JobInTheBag folder/);
-    assert.equal(app.$("py").value, "py -3");
+    app.$("herogo").onclick(); await app.settle();
+    assert.equal(app.head(), "JobInTheBag was not found"); assert.equal(app.$("fixfolder").hidden, false); assert.equal(app.$("fixpython").hidden, true);
+    assert.equal(app.$("settings").hidden, true);
+    app.$("heroalt").onclick();
+    assert.equal(app.head(), ""); assert.equal(app.$("settings").hidden, false); assert.equal(app.$("py").value, "py -3");
+    app.$("setcancel").onclick(); assert.equal(app.head(), "JobInTheBag was not found");
+  },
+  async "when python is missing the page says so"() {
+    const app = await open({ saved: null, plugins: PLUGINS, python: false });
+    app.$("herogo").onclick(); await app.settle();
+    assert.equal(app.head(), "Python was not found"); assert.equal(app.$("fixpython").hidden, false);
+  },
+  async "look again finds a plugin that was added meanwhile"() {
+    const plugins = {}, app = await open({ saved: null, plugins });
+    app.$("herogo").onclick(); await app.settle();
+    Object.assign(plugins, PLUGINS); assert.equal(app.$("herogo").textContent, "Look again");
+    app.$("herogo").onclick(); await app.settle(); await app.settle();
+    assert.equal(app.shown(), "jobs"); assert.equal(app.head(), "");
   },
   async "nothing is looked for without access"() {
     const app = await open({ saved: null, plugins: PLUGINS, access: "denied" });
-    app.$("begin").onclick(); await app.settle();
-    assert.deepEqual(app.calls, []); assert.match(app.$("welcomemsg").textContent, /needs full access/); assert.equal(app.$("welcome").hidden, false);
+    app.$("herogo").onclick(); await app.settle();
+    assert.deepEqual(app.calls, []); assert.match(app.$("heromsg").textContent, /Access was not allowed/); assert.equal(app.head(), "Get your resume in the bag");
+  },
+  async "coming back after an update says why it asks, and the resume goes in the bag"() {
+    const app = await open({ access: "prompt", hold: true });
+    assert.equal(app.head(), "Open your job search"); assert.deepEqual(app.calls, []); assert.equal(app.$("uses").hidden, false);
+    assert.match(app.$("herolead").textContent, /has been updated/); assert.match(app.$("heronote").textContent, /all your files/);
+    app.grant("granted"); app.$("herogo").onclick(); app.$("herogo").onclick(); await app.settle();
+    assert.equal(app.$("hero").className, "in"); assert.equal(app.head(), "Open your job search");   // until the jobs are there
+    assert.equal(app.calls.length, 1); await app.finish();
+    assert.equal(app.shown(), "jobs"); assert.equal(app.head(), "");
+  },
+  async "access that is off can be turned on"() {
+    const app = await open({ access: "denied" });
+    assert.equal(app.head(), "Access is turned off"); assert.equal(app.$("herogo").textContent, "Turn on access");
+    app.$("herogo").onclick(); await app.settle();
+    assert.deepEqual(app.calls, []); assert.match(app.$("heromsg").textContent, /Access was not allowed/); assert.equal(app.$("hero").className, "");
+    app.grant("granted"); app.$("herogo").onclick(); await app.settle(); assert.equal(app.shown(), "jobs");
+  },
+  async "with access the jobs open at once"() {
+    const app = await open({ hold: true }); assert.equal(app.head(), "");   // at once, not after the page is there
+    await app.finish(); assert.equal(app.shown(), "jobs");
+  },
+  async "a page that cannot load does not stay behind the opening screen"() {
+    const app = await open({ access: "prompt", replies: { "dashboard --app": [{ code: 1, err: "error: profile.toml is broken" }] } });
+    app.grant("granted"); app.$("herogo").onclick(); await app.settle();
+    assert.equal(app.head(), ""); assert.match(app.$("msg").textContent, /Profile.toml is broken/);
+  },
+  async "a plugin that is gone is said on the opening screen"() {
+    const app = await open({ plugins: {}, exists: async () => false, replies: { "dashboard --app": [{ code: 2, err: "can't open file" }] } });
+    assert.equal(app.head(), "JobInTheBag was not found"); assert.equal(app.$("msg").textContent, ""); assert.equal(app.$("output").hidden, true);
+    app.$("heroalt").onclick(); app.$("setcancel").onclick(); assert.equal(app.head(), "JobInTheBag was not found");
+  },
+  async "outside the app the page offers to install or open it"() {
+    const asked = [];
+    let app = await open({ install: { state: async () => "available", request: async () => { asked.push("request"); return "declined"; } } });
+    assert.equal(app.$("herogo").textContent, "Install as app"); assert.equal(app.$("heroalt").hidden, true); assert.equal(app.$("uses").hidden, true);
+    app.$("herogo").onclick(); await app.settle(); assert.deepEqual(asked, ["request"]); assert.match(app.$("heromsg").textContent, /not installed/);
+    app = await open({ install: { state: async () => "installed", open: async () => { asked.push("open"); return "opened"; } } });
+    assert.equal(app.$("herogo").textContent, "Open app"); app.$("herogo").onclick(); await app.settle(); assert.equal(asked.at(-1), "open");
+    app = await open({ install: { state: async () => "unsupported" } });
+    assert.equal(app.$("herogo").hidden, true); assert.match(app.$("herolead").textContent, /Claude desktop app/);
   },
   async "a plugin that moved after an update is found again"() {
     const app = await open({ plugins: PLUGINS, exists: async p => p.startsWith("D:\\new"), replies: { "dashboard --app": [{ code: 2, err: "can't open file" }] } });
