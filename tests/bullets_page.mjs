@@ -33,6 +33,19 @@ function noted(open = adding) {
 }
 
 const tests = {
+  "the switch asks the app for the other views"() {
+    const p = openPage(); assert.deepEqual(p.tabs.map(b => b.attrs["data-view"]), ["resume", "facts"]);
+    p.tabs[0].onclick(); assert.deepEqual(p.sent.at(-1), { type: "tab", view: "resume", jitb: 1 });
+  },
+  "a new bullet from My resume opens the form for its company, with the text as unsaved"() {
+    const p = openPage("n=Testco&t=Ran%20the%20desk.", null, CLAUDE), h = hands(p);
+    assert.equal(p.id("f-role").value, "Testco"); assert.equal(p.id("f-text").value, "Ran the desk.");
+    h.reply({ type: "shown" }); assert.equal(h.last("dirty").value, true);
+    p.on.message({ source: p.parent, data: { jitb: 1, type: "shown" } });
+    h.press("Save bullet"); assert.deepEqual([h.saved().add.role, h.saved().add.text], ["Testco", "Ran the desk."]);
+    const empty = openPage("n=Testco"); assert.equal(empty.id("f-role").value, "Testco"); assert.equal(empty.id("f-text").value, "");
+    assert.equal(openPage("n=Nowhere&t=x").id("f-text"), null);
+  },
   "a missing skill is a question, and yes sends both"() {
     const { p, h } = refused([KIBANA]);
     assert.match(h.text(), /Have you used Kibana at Testco\?/); assert.doesNotMatch(h.text(), /facts\.toml/); assert.equal(h.has("Save bullet"), false);

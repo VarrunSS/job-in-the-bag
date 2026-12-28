@@ -1,4 +1,4 @@
-"""What the Bullets, Facts and Gaps pages of the desktop app share: the page around the list, and the script that opens
+"""What the My resume, Bullets, Facts and Gaps pages of the desktop app share: the page around the list, and the script that opens
 one editor or one delete question at a time, sends a change to the parent window and shows why it was refused.
 
 A page's own script goes after `_SCRIPT`, in the same function. It defines draw(), which rebuilds the list."""
@@ -11,10 +11,14 @@ from jobinthebag.dashboard import esc
 from jobinthebag.fileedit import MAX_ITEM_LENGTH
 from jobinthebag.prefspage import _CSS as _FORM_CSS
 
+RESUME_VIEWS = ("resume", "bullets", "facts")
+
 _CSS = """
 .top{display:flex;gap:8px;flex-wrap:wrap}
 .sections{display:inline-flex;gap:2px;margin:18px 0 0;padding:3px;border-radius:12px;background:var(--mute-bg)}
 .sections button{border:0;background:none;color:var(--muted);padding:6px 16px;border-radius:9px}
+/* an app from before this view does not know it */
+:root:not([data-resume]) .sections button[data-view=resume]:not([aria-current]){display:none}
 .sections button[aria-current]{background:var(--card);color:var(--text);cursor:default}
 .sections .n{font-weight:400;color:var(--muted)}
 .bar{margin:18px 0 14px}
@@ -161,36 +165,38 @@ function changes(was,now){
   return h('p',{},[].concat.apply([],out.map(function(x){return [h(x[0],{text:x[1].join(' ')}),h('span',{text:' '})];})));
 }
 
-/* The questions about skills a bullet names that the facts do not confirm, one at a time. yes(learn) saves them all. */
+/* The questions about skills a bullet names that the facts do not confirm, one at a time. yes(learn) saves them all. A question
+   about the headline or summary has no role, and `roles` instead: at least one of them is ticked. */
 function asker(asks,yes,no){
   var box=h('div',{class:'asker',role:'group',tabindex:'-1','aria-label':'A skill to confirm'}),got=[];
   function next(){
-    var a=asks[got.length],last=got.length===asks.length-1,isNew=a.kind==='new',end=last?' and save':'';
+    var a=asks[got.length],last=got.length===asks.length-1,isNew=a.kind==='new',end=last?' and save':'',top=!a.role,it=top?'text':'bullet';
     var name=h('input',{type:'text',id:'a-name',maxlength:'@ITEM@',autocomplete:'off'});name.value=a.name;
     var big=h('p',{class:'big'}),why=h('p',{class:'bad',role:'status'}),others=[],known=a.at.filter(function(r){return r!=='*';});
     function took(answer){got.push(answer);if(got.length<asks.length)next();else yes(got);}
     var go=button('',function(){
       if(!name.value.trim()){why.textContent='Name the skill first.';name.focus();return;}
+      if(top&&!others.some(function(o){return o.on.checked;})){why.textContent='Tick where you used it first.';return;}
       took({word:a.word,name:name.value.trim(),roles:others.filter(function(o){return o.on.checked;}).map(function(o){return o.role;})});},'primary');
     function say(){
       var n=name.value.trim();
-      big.textContent=isNew?'Have you used '+(n||'it')+' at '+a.role+'?':a.kind==='role'?'Did you use '+a.name+' at '+a.role+' too?':'Do you know '+a.name+' well from '+a.role+'?';
+      big.textContent=top?(isNew?'Have you used '+(n||'it')+'?':'Do you know '+a.name+' well?'):isNew?'Have you used '+(n||'it')+' at '+a.role+'?':a.kind==='role'?'Did you use '+a.name+' at '+a.role+' too?':'Do you know '+a.name+' well from '+a.role+'?';
       go.textContent=isNew?'Yes, add '+(n||'it')+end:a.kind==='role'?'Yes, add '+a.role+end:'Yes, make it strong'+end;}
     name.addEventListener('input',function(){why.textContent='';say();});say();
-    if(isNew)others=state.roles.map(function(r){return r.name||r;}).filter(function(r){return r!==a.role;}).map(function(r,i){
-      return {role:r,on:h('input',{type:'checkbox',id:'a-r'+i})};});
+    if(isNew||top)others=(top?a.roles:state.roles.map(function(r){return r.name||r;}).filter(function(r){return r!==a.role;})).map(function(r,i){
+      var on=h('input',{type:'checkbox',id:'a-r'+i});on.checked=top&&a.at.indexOf(r)>=0;return {role:r,on:on};});
     box.textContent='';
     [asks.length>1?h('p',{class:'hint',text:'Skill '+(got.length+1)+' of '+asks.length}):null,big,
-      h('p',{class:'hint',text:isNew?'It is not in your skills yet, and a bullet can only name skills that are.'
-        :a.kind==='role'?(known.length?'Your skills list it at '+known.join(', ')+' only.':'Your skills list it outside your jobs only.')
+      h('p',{class:'hint',text:isNew?'It is not in your skills yet, and '+(top?'your resume':'a bullet')+' can only name skills that are.'
+        :top?'Your skills say working knowledge, and this needs a skill you know well.':a.kind==='role'?(known.length?'Your skills list it at '+known.join(', ')+' only.':'Your skills list it outside your jobs only.')
         :'Your skills say working knowledge there, and a bullet needs a skill you know well.'}),
       isNew?field('How it should read','a-name',[name]):null,
-      others.length?h('div',{class:'field',role:'group','aria-label':'Other companies'},[h('label',{text:'Used it anywhere else?'}),
+      others.length?h('div',{class:'field',role:'group','aria-label':top?'Companies':'Other companies'},[h('label',{text:top?'Where did you use it?':'Used it anywhere else?'}),
         h('div',{class:'checks'},others.map(function(o){return h('label',{},[o.on,h('span',{text:o.role})]);}))]):null,
       h('p',{class:'hint',text:'Say yes only if you could talk about it in an interview. It is saved as a strong skill.'}),why,
       h('div',{class:'acts'},[go,a.can_skip?button(a.word+' is not a skill',function(){took({word:a.word,skill:false});}):null,
-        button('No, change the bullet',function(){no(a.word);})]),
-      a.can_skip?h('p',{class:'hint',text:'If it is not a skill, the bullet keeps it as you wrote it, and '+a.word+' is not asked about again.'}):null].forEach(function(n){if(n)box.appendChild(n);});
+        button('No, change the '+it,function(){no(a.word);})]),
+      a.can_skip?h('p',{class:'hint',text:'If it is not a skill, the '+it+' keeps it as you wrote it, and '+a.word+' is not asked about again.'}):null].forEach(function(n){if(n)box.appendChild(n);});
     if(got.length)shown();
   }
   function shown(){box.focus({preventScroll:true});box.scrollIntoView({block:'nearest'});}   /* not on the yes: Enter must not add a skill */
@@ -296,10 +302,10 @@ function edit(o){
   draw();o.first.focus();node.scrollIntoView({block:'nearest'});
   return function(){drop();save.disabled=!isChanged()&&!o.ready;dirty();};
 }
-function sure(question,hint,changes,back){   /* the question in place of a row's buttons */
+function sure(question,hint,changes,back,verb){   /* the question in place of a row's buttons */
   var msg=h('p',{class:'bad',role:'status'});
-  var yes=button('Delete',function(){
-    ask(changes,function(why){msg.textContent='Not deleted: '+why;yes.focus();});},'danger');
+  var yes=button(verb||'Delete',function(){
+    ask(changes,function(why){msg.textContent='Not '+(verb||'Delete').toLowerCase()+'d: '+why;yes.focus();});},'danger');
   yes.id='sure';
   return h('div',{class:'sure',role:'group','aria-label':question},[h('strong',{text:question}),
     hint?h('p',{class:'hint',text:hint}):null,
@@ -316,8 +322,11 @@ window.addEventListener('message',function(e){
   var refused=saving;saving=null;document.body.inert=false;
   if(e.data.ok===false)refused(String(e.data.error||'something went wrong.'),Array.isArray(e.data.ask)&&e.data.ask.length?e.data.ask:null);
 });
-var other=document.getElementById('other');   /* the other half of the Resume tab */
-if(other)other.onclick=function(){send({type:'tab',view:other.getAttribute('data-view')});};
+[].forEach.call(document.querySelectorAll('.sections button:not([aria-current])'),function(b){   /* the other views of the Resume tab */
+  b.onclick=function(){send({type:'tab',view:b.getAttribute('data-view')});};});
+window.addEventListener('message',function(e){   /* a page made ready out of sight was not heard until now */
+  if(e.source===parent&&e.data&&e.data.jitb===1&&e.data.type==='shown')dirty();
+});
 if(undo)undo.onclick=function(){send({type:'undo',what:WHAT,label:state.last_save});};
 
 /* The app keeps each tab's place: a few filters, and how far down the page and its lists were. */
@@ -347,19 +356,19 @@ function matches(terms,parts){var hay=parts.join(' ').toLowerCase();return terms
 
 
 def _sections(what: str, counts: dict[str, int]) -> str:
-    """Bullets and facts are the two halves of the Resume tab. The switch goes through the parent window, which asks
-    first when there are unsaved edits."""
+    """The main resume, bullets and facts are the three views of the Resume tab. The switch goes through the parent window,
+    which asks first when there are unsaved edits."""
     out = []
-    for name in ("bullets", "facts"):
-        label = name.capitalize() + (f' <span class="n">{counts[name]}</span>' if name in counts else "")
-        out.append(f'<button type="button" {"aria-current=page" if name == what else "id=other"} data-view="{name}">{label}</button>')
+    for name in RESUME_VIEWS:
+        label = ("My resume" if name == "resume" else name.capitalize()) + (f' <span class="n">{counts[name]}</span>' if name in counts else "")
+        out.append(f'<button type="button"{" aria-current=page" if name == what else ""} data-view="{name}">{label}</button>')
     return f'<nav class="sections" aria-label="Resume">{"".join(out)}</nav>'
 
 
 def page(what: str, title: str, about: str, state: dict[str, Any], buttons: str, bar: str, css: str, script: str,
          counts: dict[str, int] | None = None) -> str:
     """The whole page. `state` reaches it as JSON and is set as text, never as HTML. `counts` is how many bullets and
-    facts there are, for the switch between the two."""
+    facts there are, for the switch between the views."""
     undo = '<button type="button" id="undo">Undo last save</button>' if state["can_undo"] else ""
     data = dashboard._json_block({k: v for k, v in state.items() if k != "can_undo"})
     return f"""<!DOCTYPE html>
@@ -377,7 +386,7 @@ def page(what: str, title: str, about: str, state: dict[str, Any], buttons: str,
 <header><div><h1>{esc(title)}</h1>
 <div class="muted small">{esc(about)}</div></div>
 <div class="top">{undo}{buttons}</div></header>
-{_sections(what, counts or {}) if what in ("bullets", "facts") else ""}
+{_sections(what, counts or {}) if what in RESUME_VIEWS else ""}
 {bar and f'<div class="bar">{bar}</div>'}
 <div id="list"></div>
 </main>

@@ -856,7 +856,7 @@ def build(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetime)
     return render(collect(conn, home, profile, now))
 
 
-APP_VIEWS = ("jobs", "bullets", "facts", "gaps", "preferences")   # bullets and facts share the Resume tab; the first-time setup is a view of its own
+APP_VIEWS = ("jobs", "resume", "bullets", "facts", "gaps", "preferences")   # resume, bullets and facts share the Resume tab; the first-time setup is a view of its own
 
 
 def _resume_counts(home: Path) -> dict[str, int]:
@@ -892,11 +892,17 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
         kept = [] if done["preferences"] else mydata.backups(home)
         view, page = "setup", setuppage.render(setupedit.current(home) | {"backups": kept})
         more = {"profile": done["preferences"], "prompt": setupedit.PROMPT}
-    elif view in ("bullets", "facts", "gaps") and not has_resume:
+    elif view in ("resume", "bullets", "facts", "gaps") and not has_resume:
         page = setuppage.first(view)
     elif view == "preferences":
         from jobinthebag import prefspage, profileedit
         page = prefspage.render(profileedit.current(home), mydata.current(home, now))
+    elif view == "resume":
+        from jobinthebag import resumeedit, resumepage
+        try:
+            page = resumepage.render(resumeedit.current(home), _resume_counts(home))
+        except JobInTheBagError as e:
+            page = resumepage.unreadable(str(e), _resume_counts(home))
     elif view == "bullets":
         from jobinthebag import bulletedit, bulletspage
         page = bulletspage.render(bulletedit.current(home), _resume_counts(home))

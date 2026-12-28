@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("../app/dashboard-app.html", import.meta.url), "utf-8");
 const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+const FRAMES = ["frame", "frame2", "frame3"];
 const tick = () => new Promise(r => setImmediate(r));
 
 function element(id) {
@@ -24,10 +25,10 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     if (!els[id]) { const e = els[id] = element(id); e.classList.of = () => e.className; }
     return els[id];
   };
-  const tabs = ["jobs", "bullets", "gaps", "preferences"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
-  for (const f of ["frame", "frame2"]) $(f).contentWindow = { postMessage: m => sent.push(m) };
-  $("frame2").className = "back";
-  const front = () => $($("frame").className ? "frame2" : "frame");
+  const tabs = ["jobs", "resume", "gaps", "preferences"].map(v => { const b = element("tab-" + v); b.dataset.view = v; b.closest = () => b; return b; });
+  for (const f of FRAMES) $(f).contentWindow = { postMessage: m => sent.push(m) };
+  for (const f of FRAMES.slice(1)) $(f).className = "back";
+  const front = () => $(FRAMES.find(f => $(f).className !== "back"));
   const listeners = [];
   const spawn = (cmd, args) => {
     const engineArgs = args.slice(args.findIndex(a => a.endsWith("jobinthebag.py")) + 1);
@@ -63,7 +64,9 @@ async function open({ hold = false, replies = {}, saved = { py: "py -3", dir: "D
     settle: async () => { for (let i = 0; i < 12; i++) await tick(); },
     finish: async () => { while (waiting.length) { waiting.shift()(); await app.settle(); } },
     say: (data, source = front().contentWindow) => listeners.forEach(f => f({ source, data: { jitb: 1, ...data } })),
-    tab: v => $("tabs").onclick({ target: tabs.find(t => t.dataset.view === v) }),
+    tab: v => { const target = tabs.find(t => t.dataset.view === v); if (target) $("tabs").onclick({ target }); else app.go(v); },   // Bullets and Facts have no tab of their own
+    laid: () => FRAMES.map($).filter(f => f.className === "back" && f.srcdoc).forEach(f => f.onload()),   // the hidden pages are laid out
+    go: view => app.say({ type: "tab", view }),
     current: () => tabs.find(t => t.getAttribute("aria-current"))?.dataset.view,
     front, shown: () => front().srcdoc?.replace(/<[^>]*>/, ""),
     head: () => $("hero").hidden ? "" : $("herohead").textContent, grant: v => { access = v; },
@@ -396,9 +399,9 @@ const tests = {
     app.save(); await app.settle(); assert.deepEqual(app.calls, []);   // Preferences is not the open tab
     app.say({ type: "save", what: "bullets", data: { base: "b", changes: { delete: "x" } } }); await app.settle();
     app.say({ type: "undo", what: "bullets" }); app.$("confirmyes").onclick(); await app.settle();
-    const page = ["dashboard", "--app", "--view", "bullets"], other = ["dashboard", "--app", "--view", "facts"];
-    assert.deepEqual(app.calls, [["bullets", "set", "--json", '{"base":"b","changes":{"delete":"x"}}'], page, other,
-      ["bullets", "undo"], page, other]);
+    const [page, one, two] = ["bullets", "resume", "facts"].map(v => ["dashboard", "--app", "--view", v]);
+    assert.deepEqual(app.calls, [["bullets", "set", "--json", '{"base":"b","changes":{"delete":"x"}}'], page, one, two,
+      ["bullets", "undo"], page, one, two]);
     app.calls.length = 0;
     for (const what of ["constructor", "toString", "__proto__"]) {
       app.say({ type: "save", what, data: { base: "b", changes: {} } }); app.say({ type: "undo", what });
@@ -541,43 +544,86 @@ const tests = {
     app.say({ type: "apply", key: "--force", url: "https://example.com/", path: "" }); await app.settle();
     assert.deepEqual(app.calls, []); assert.equal(app.$("toast").className, "bad");
   },
-  async "resume is one tab that keeps the half that was open"() {
+  async "the resume tab opens on the resume and keeps the view that was open"() {
     const app = await open();
-    app.tab("bullets"); await app.settle(); assert.equal(app.shown(), "bullets");
-    app.$("frame2").onload();
-    app.say({ type: "tab", view: "facts" }); await app.settle();
-    assert.equal(app.shown(), "facts"); assert.equal(app.current(), "bullets");
-    app.calls.length = 0; app.tab("bullets"); await app.settle(); assert.deepEqual(app.calls, []);   // already there
-    app.tab("jobs"); await app.settle(); app.tab("bullets"); await app.settle();
+    app.tab("resume"); await app.settle(); assert.equal(app.shown(), "resume"); app.laid();
+    app.go("facts"); assert.equal(app.shown(), "facts"); assert.equal(app.current(), "resume");
+    app.calls.length = 0; app.tab("resume"); await app.settle(); assert.deepEqual(app.calls, []);   // already there
+    app.tab("jobs"); await app.settle(); app.tab("resume"); await app.settle();
     assert.equal(app.shown(), "facts");
   },
-  async "bullets and facts swap without a reload, and a save makes the other one afresh"() {
+  async "each of the three views is made ready once, and switching runs nothing"() {
     const app = await open();
-    app.tab("bullets"); await app.settle();
-    assert.deepEqual(app.calls.slice(-2).map(c => c.at(-1)), ["bullets", "facts"]);
-    app.$("frame").onload(); await new Promise(r => setTimeout(r, 200));
-    assert.equal(app.shown(), "bullets"); app.$("frame2").onload(); app.calls.length = 0;
-    app.say({ type: "tab", view: "facts" }); assert.equal(app.shown(), "facts"); assert.equal(app.$("loading").hidden, true);
-    app.say({ type: "tab", view: "facts" }, app.$("frame").contentWindow); assert.equal(app.shown(), "facts");   // the hidden half is not heard
-    app.say({ type: "tab", view: "bullets" }); await app.settle();
-    assert.equal(app.shown(), "bullets"); assert.deepEqual(app.calls, []);
-    app.say({ type: "save", what: "bullets", data: { base: "b", changes: {} } }); await app.settle();
-    assert.deepEqual(app.calls.map(c => c.slice(0, 4).join(" ")).slice(1), ["dashboard --app --view bullets", "dashboard --app --view facts"]);
-    app.say({ type: "tab", view: "facts" }); assert.equal(app.shown(), "bullets");   // the old facts are not shown
-    app.$("frame2").onload(); assert.equal(app.shown(), "facts");
+    app.tab("resume"); await app.settle();
+    assert.deepEqual(app.calls.slice(-3).map(c => c.at(-1)), ["resume", "bullets", "facts"]);
+    app.front().onload(); await new Promise(r => setTimeout(r, 200)); app.laid(); app.calls.length = 0;
+    for (const v of ["bullets", "facts", "resume", "facts", "bullets", "resume"]) {
+      app.go(v); assert.equal(app.shown(), v); assert.equal(app.$("loading").hidden, true);
+      assert.equal(FRAMES.filter(f => app.$(f).className === "").length, 1);
+    }
+    await app.settle(); assert.deepEqual(app.calls, []);
+    const hidden = app.$(FRAMES.find(f => app.$(f).className === "back"));
+    app.say({ type: "tab", view: "facts" }, hidden.contentWindow); assert.equal(app.shown(), "resume");   // a hidden view is not heard
+  },
+  async "a save makes the other views afresh, and the old ones are not shown"() {
+    const app = await open();
+    app.tab("resume"); await app.settle(); app.laid(); app.calls.length = 0;
+    app.say({ type: "save", what: "resume", data: { base: "b", changes: { headline: "x" } } }); await app.settle();
+    assert.deepEqual(app.calls.map(c => c.join(" ")), ['resume set --json {"base":"b","changes":{"headline":"x"}}',
+      "dashboard --app --view resume", "dashboard --app --view bullets", "dashboard --app --view facts"]);
+    app.go("facts"); assert.equal(app.shown(), "resume");
+    app.laid(); assert.equal(app.shown(), "facts");
+    app.go("resume"); app.calls.length = 0;
+    app.say({ type: "undo", what: "resume" }); app.$("confirmyes").onclick(); await app.settle();
+    assert.deepEqual(app.calls[0], ["resume", "undo"]);
   },
   async "edits discarded at the switch are gone on the way back"() {
     const app = await open();
-    app.tab("bullets"); await app.settle(); app.$("frame2").onload();
-    app.edited(); app.say({ type: "tab", view: "facts" }); assert.equal(app.asking(), true); assert.equal(app.shown(), "bullets");
+    app.tab("resume"); await app.settle(); app.laid();
+    app.edited(); app.go("facts"); assert.equal(app.asking(), true); assert.equal(app.shown(), "resume");
     app.calls.length = 0; app.$("confirmyes").onclick(); assert.equal(app.shown(), "facts"); await app.settle();
-    assert.deepEqual(app.calls, [["dashboard", "--app", "--view", "bullets"]]);
+    assert.deepEqual(app.calls, [["dashboard", "--app", "--view", "resume"]]);
+    app.go("bullets"); assert.equal(app.shown(), "bullets");   // the third one was not touched
   },
-  async "a half that cannot be made ready is loaded in the ordinary way"() {
+  async "discarding is asked once, also when the view is not ready yet"() {
+    const app = await open({ hold: true }); await app.finish();
+    app.tab("resume"); await app.settle(); app.state.hold = false; await app.finish();
+    app.edited(); app.go("facts"); app.$("confirmyes").onclick(); assert.equal(app.shown(), "resume");
+    app.laid(); assert.equal(app.asking(), false); assert.equal(app.shown(), "facts");
+    app.tab("jobs"); await app.settle(); app.tab("resume"); await app.settle();
+    app.go("bullets"); app.edited(); app.laid(); assert.equal(app.asking(), true); assert.equal(app.shown(), "facts");   // typed while waiting
+  },
+  async "a view that cannot be made ready is loaded in the ordinary way"() {
     const app = await open({ replies: { "dashboard --app": [undefined, undefined, { code: 1, err: "error: busy\n" }] } });
-    app.tab("bullets"); app.settle(); await app.settle();
-    app.say({ type: "tab", view: "facts" }); await app.settle();
-    assert.equal(app.shown(), "facts"); assert.equal(app.$("frame").className, "");
+    app.tab("resume"); await app.settle();
+    app.go("bullets"); await app.settle();
+    assert.equal(app.shown(), "bullets"); assert.equal(app.$("frame").className, "");
+  },
+  async "a link to one bullet opens it there without asking the engine, once"() {
+    const app = await open();
+    app.tab("resume"); await app.settle(); app.laid(); app.calls.length = 0;
+    app.say({ type: "tab", view: "bullets", at: "ex-1" }); assert.equal(app.shown(), "resume");
+    app.laid(); assert.equal(app.shown(), "bullets"); assert.match(app.front().srcdoc, / data-hash="b=ex-1"/);
+    assert.deepEqual(app.calls, []);
+    app.tab("jobs"); await app.settle(); app.tab("resume"); await app.settle();
+    assert.equal(app.shown(), "bullets"); assert.doesNotMatch(app.front().srcdoc, /data-hash/);
+    app.say({ type: "tab", view: "bullets", at: "ex-1\"><b>" }); assert.doesNotMatch(app.front().srcdoc, /<b>/);
+  },
+  async "a new bullet opens the form with its company and text, which a long one leaves out"() {
+    const app = await open();
+    const fresh = async (role, text) => {
+      app.go("resume"); await app.settle(); app.laid(); app.laid();
+      app.say({ type: "tab", view: "bullets", fresh: { role, text } }); app.laid(); assert.equal(app.shown(), "bullets");
+      return app.front().srcdoc.match(/data-hash="([^"]*)"/)?.[1];
+    };
+    app.tab("resume"); await app.settle(); app.laid();
+    assert.equal(await fresh("R&D (Ltd)", "Cut \"x\" by 5%."), "n=R%26D%20%28Ltd%29&t=Cut%20%22x%22%20by%205%25.");
+    assert.equal(app.sent.at(-1).type, "shown");   // so that the page says that it holds unsaved text
+    assert.equal(await fresh("Testco", "\u20ac".repeat(900)), "n=Testco");
+    for (const bad of [{ role: 3, text: "x" }, "x", null]) {
+      const other = await open(); other.tab("resume"); await other.settle(); other.laid(); other.say({ type: "tab", view: "bullets", fresh: bad });
+      assert.equal(other.shown(), "bullets"); assert.doesNotMatch(other.front().srcdoc, /data-hash/);
+    }
   },
   async "the gaps tab shows how many are open"() {
     const app = await open();

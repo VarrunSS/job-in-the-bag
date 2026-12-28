@@ -219,6 +219,9 @@ pick.appendChild(h('option',{value:'',text:'All roles'}));
 state.roles.forEach(function(r){pick.appendChild(h('option',{value:r.name,text:r.name}));});
 var was=remembered();search.value=(was.q||'').slice(0,100);if(role(was.r))pick.value=was.r;
 if(byId[was.b]){aim=was.b;delete kept.b;arrive=function(){var n=list.querySelectorAll('.aimed')[0];if(n)n.scrollIntoView({block:'center'});};}
+if(was.n){   /* My resume asked for a new bullet of this company */
+  delete kept.n;delete kept.t;
+  if(role(was.n)&&role(was.n).tracks.length)arrive=function(){open(null,{role:was.n,text:was.t||''});};}
 search.addEventListener('input',filter);pick.addEventListener('change',filter);
 add.onclick=function(){open(null);};
 """.replace("@TEXT@", str(MAX_TEXT))

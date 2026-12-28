@@ -39,13 +39,14 @@ export function openPage(hash = "", change = null, attrs = {}) {
   const list = new Node("div"), root = new Node("html"), sent = [], on = {}, observers = [];
   class ResizeObserver { constructor(f) { observers.push(f); } observe() {} }
   Object.assign(root.attrs, { "data-hash": hash }, attrs);
-  const fixed = { state: { textContent: change ? changed(change) : state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button"), said: new Node("p"), prog: new Node("i"), undo: new Node("button") };
+  const fixed = { state: { textContent: change ? changed(change) : state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button"), said: new Node("p"), prog: new Node("i"), undo: new Node("button"), arrange: new Node("button") };
+  const tabs = [...html.matchAll(/<button type="button" data-view="(\w+)">/g)].map(m => { const b = new Node("button"); b.attrs["data-view"] = m[1]; return b; });   // the switch of the Resume tab
   const parent = { postMessage: m => sent.push(m) };
   const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
-  const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };
+  const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b"), querySelectorAll: () => tabs };
   new Function("document", "parent", "window", "CSS", "ResizeObserver", script)(document, parent,
     { addEventListener(k, f) { const was = on[k]; on[k] = was ? e => { was(e); f(e); } : f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x }, ResizeObserver);
-  return { id, list, sent, on, parent, resized: () => observers.forEach(f => f()) };
+  return { id, list, tabs, sent, on, parent, resized: () => observers.forEach(f => f()) };
 }
 
 /** What the tests of the skill question and the writing help do on either page. `p` is what openPage gave. */
