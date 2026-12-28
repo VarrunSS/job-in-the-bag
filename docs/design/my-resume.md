@@ -9,7 +9,7 @@ Every tailored resume starts as a copy of the user's main resume (`tracks/<name>
 - The **Resume** tab opens on **My resume**, the whole main resume as one page.
 - Each part is edited where it stands, and saved on its own.
 - Every resume made after a save starts from the edited version. Scoring reads the same version.
-- One place for a bullet: a bullet on My resume and in Bullets is the same bullet.
+- Bullets are written in one place, the Bullets view. My resume only chooses which of them it shows.
 
 ## Non-goals
 - Several saved versions. More resume tracks are a later step on the roadmap. With several tracks in `profile.toml`, the page shows the first and says so.
@@ -20,6 +20,7 @@ Every tailored resume starts as a copy of the user's main resume (`tracks/<name>
 ## Anti-goals
 - An edit that looks saved but does not reach the next resume.
 - An edit that changes a resume that is already tailored.
+- A second place to write bullets, which would have to be kept in step with the first.
 - A way round the honesty checks.
 
 ## Approaches considered
@@ -38,20 +39,23 @@ Pointing at a part, or reaching it with Tab, shows **Edit**. On a touch screen t
 | Headline, summary | the text | starting point, reworded for each job |
 | Skills | groups, their order, and the skills in them, picked from Facts | starting point, chosen for each job |
 | A job | title, place, dates, context lines, tech stack line | copied, except the tech stack line, which may be chosen for each job |
-| A job's bullets | which are shown, their order, their text; add a new one | picked and reworded for each job |
+| A job's bullets | which are shown, and their order; not their text | starting point: picked and reworded for each job |
 | Projects, education, other sections | everything; add, remove, reorder | copied as it is |
 
 The open part says which kind it is in one line. Jobs, projects, education entries and sections can be added and removed. Removing asks first, and at least one job stays.
 
 - **Jobs keep date order**, newest first. They cannot be moved by hand.
 - **Removing a job** also removes its bullets from Bullets, unless another track has that company, because a bullet without a job is an error to the engine. The question says how many. Facts stay as they are.
-- **A new job** can be saved without bullets. The page then offers **Add a bullet**.
+- **A new job** can be saved without bullets. The page then links to Bullets, to write its first one.
 
-## Bullets are shared
-- A job on the main resume lists bullets by id (`work[].bullets`), and the text always comes from `bullets.toml`. A change in either view shows in both.
+## Bullets come from Bullets
+- A job on the main resume lists bullets by id (`work[].bullets`), and the text always comes from `bullets.toml`. A change made in Bullets shows here.
+- Each bullet has **Switch**, which lists the other bullets of that company, with search. Choosing one puts it in the same place. A job also has **Add from Bullets**, and each bullet can be moved or taken off.
+- The list leaves out bullets that are already shown. Wordings of the same achievement are one entry that opens, as in Bullets, and one that is similar to a bullet already on the resume says so.
+- These changes are made to the job as a whole and saved together.
 - Taking a bullet off the main resume leaves it in Bullets. Deleting it in Bullets takes it off the main resume too: an id with no bullet is skipped, so undoing the delete brings it back in its place. Merging puts the merged bullet where the first of its wordings was.
-- Editing or adding a bullet uses the form, checks, skill question and writing help that Bullets has.
-- A main resume from before this has only text (`highlights`). A line that matches a bullet of that company counts as that bullet. A line that matches none is shown with "Not in your Bullets", and **Edit** saves it there as a new bullet. The ids are written at the first save on this page, and unmatched lines stay as text.
+- A bullet's text cannot be edited here. **Edit in Bullets** opens that bullet there, and **New bullet** opens an empty form there for that company. A new bullet is not put on the main resume by itself.
+- A main resume from before this has only text (`highlights`). A line that matches a bullet of that company counts as that bullet. A line that matches none is shown with "Not in your Bullets". It can be switched for one that is, taken off, or added to Bullets, which opens the form there with the text filled in. Until then it stays as it is. The ids are written at the first save on this page.
 
 ## Checks on a save
 - **Everywhere:** nothing from the never-claim list, and no broken or hidden characters.
@@ -59,7 +63,7 @@ The open part says which kind it is in one line. Jobs, projects, education entri
 - **A number that is not in Facts** is saved, with a message that tailored resumes cannot use it until it is added there.
 - **Text that did not change** never blocks a save. An old problem in it is a warning.
 - Saves use the shared file editing: checked in memory first, refused when the file changed since the page loaded or while a run is scoring or tailoring, and written all or none when several files change. A new name also changes `[candidate] name` in `profile.toml`.
-- **Undo last save** takes back the later of the last save here and the last save in Bullets, and its question says which.
+- **Undo last save** takes back the last save made here. A change to a bullet's text is undone in Bullets.
 
 ## Resumes that are already tailored stay as they are
 Today `export` builds a ready resume from the main resume as it is at that moment, so an edit would change a resume the critic has already approved, and removing a job would stop its export. So the main resume is kept beside each plan, as the picked bullets already are (`resume/picked.py`). Before the first change, every plan without a kept copy gets the version from before it. Export, render, check and fix read the kept copy, and the warning that the resume changed since the approval goes by it too. This is forward only, like bullets, and the page does not list older resumes.
@@ -89,7 +93,7 @@ An imported Word file has its own name, contact lines, job headings, education a
 1. Edit each kind of part, build a new resume, and find the new text in it.
 2. With a ready job: change a date, remove a job, then export. The file has the old content.
 3. The same for a job that was tailored before this feature.
-4. A bullet edited in either view shows in the other, and undo takes back one save.
+4. Switching a bullet leaves `bullets.toml` as it was, byte for byte. A bullet edited in Bullets shows its new text here.
 5. A main resume with lines that are not in Bullets opens, saves and loses nothing.
 6. After an edit, the scorer's text has the new words.
 7. With a Word file: a new phone number gives the built-in layout and the notice, and importing again ends both.
@@ -102,5 +106,5 @@ Wording of the messages, the spacing of the sheet, how reordering looks (it must
 1. Kept copies, filled-in bullets and scoring text in the engine.
 2. The page, read only.
 3. Editing the text parts: contact, headline, summary, skills, projects, education, sections.
-4. Jobs and their bullets.
+4. Jobs, and choosing their bullets.
 5. The Word file notice, docs and the app update.
