@@ -13,6 +13,7 @@ Every tailored resume starts as a copy of the user's main resume (`tracks/<name>
 - Bullets are written in one place, the Bullets view. My resume only chooses which of them it shows.
 
 ## Non-goals
+- Choosing projects for each job. Every project that is shown goes on every resume. A setting for this belongs with more tracks.
 - Several saved versions. More resume tracks are a later step on the roadmap. With several tracks in `profile.toml`, the page shows the first and says so.
 - Changing fonts or layout, or loading an edited Word file back in.
 - A PDF of the main resume.
@@ -48,6 +49,20 @@ The open part says which kind it is in one line. Jobs, projects, education entri
 - **Jobs keep date order**, newest first. They cannot be moved by hand.
 - **Removing a job** also removes its bullets from Bullets, unless another track has that company, because a bullet without a job is an error to the engine. The question says how many. Facts stay as they are.
 - **A new job** can be saved without bullets. The page then links to Bullets, to write its first one.
+
+## Arrange sections
+**Arrange sections**, at the top of the page, lists the sections in order. Each can be moved, by dragging or with the keyboard, and some have a **Show** switch. The resume below follows at once; one **Save** keeps it.
+
+| Section | Move | Hide |
+|---|---|---|
+| Name, headline and contact | no, always first | no |
+| Summary, skills, experience | yes | no: tailoring writes them for each job, and its checks need them |
+| Projects, education, other sections | yes | yes |
+
+- **Hidden is not deleted.** The text stays, and the page shows the section as one grey line with **Show**. To delete for good, remove the entries in the section itself.
+- **A hidden section is left out everywhere:** the resume, its length, the honesty checks, the critic's copy and the text for scoring. It is taken out where the main resume is filled in, so nothing after that has to know.
+- **Every new resume uses this order,** in the PDF, the HTML and the plain text. The order today is the default, so a resume that was never arranged does not change. It is kept in `meta`, and a section the order does not name goes last.
+- **A Word file has its own order.** Moving or hiding a section counts as a part that is out of step; see [A Word file as the design](#a-word-file-as-the-design).
 
 ## Bullets come from Bullets
 - A job on the main resume lists bullets by id (`work[].bullets`), and the text always comes from `bullets.toml`. A change made in Bullets shows here.
@@ -86,7 +101,7 @@ To use an edit in a resume that is waiting, the user tailors that job again.
 A track may point at a plain text file, which setup fills with the text of the original resume. That file would not follow an edit. Once a main resume has been edited here, the engine writes the text for a scoring step from the main resume and Bullets into that step's work folder, and the scorer reads that. The user's text file is not touched. Jobs that already have a score keep it.
 
 ## A Word file as the design
-An imported Word file has its own name, contact lines, job headings, education and other sections. An edit to those in the app does not change the file.
+An imported Word file has its own name, contact lines, job headings, education and other sections. It also has its own order of sections. An edit to those in the app does not change the file.
 
 - The save goes through, and the page then says which parts were changed here since the file was imported, and how to fix it: change the file, then `template import`. The engine remembers those parts at the save, since the file's own wording may have differed from the start.
 - Until then, new resumes use the built-in layout. A resume in a plainer design is better than one with an old phone number.
@@ -95,6 +110,7 @@ An imported Word file has its own name, contact lines, job headings, education a
 ## Parts of the code
 - `resumeedit.py`: `current`, `save` and `undo` for the main resume, on top of `fileedit.py`. Its backups must keep the `.json` ending apart from the `.toml` ones.
 - `resumepage.py`: the page, using `editkit.py`.
+- `render.py`: sections in the chosen order, in all three outputs.
 - `resume/`: one function that gives the main resume with its bullets filled in, used by the page, the scorer, the length estimate and the build; and the kept copy beside a plan.
 - `bulletedit.py`: a merge that keeps the bullet's place on the main resume.
 - `cli.py`: `resume show`, `resume set`, `resume undo`, and `dashboard --app --view resume`.
@@ -110,7 +126,8 @@ An imported Word file has its own name, contact lines, job headings, education a
 6. After an edit, the scorer's text has the new words.
 7. With a Word file: a new phone number gives the built-in layout and the notice, and importing again ends both.
 8. Start over, add a different resume, then restore: every file and gap answer is as it was, and the preferences, sources and jobs never changed. The same with a failure at each move.
-9. A failure halfway through a save of several files leaves all of them as they were.
+9. With skills moved below projects and education hidden, the PDF, the plain text and the scorer's text agree, and showing education again brings its text back.
+10. A failure halfway through a save of several files leaves all of them as they were.
 
 ## Left to the builder
 Wording of the messages, the spacing of the sheet, how reordering looks (it must work from the keyboard), and whether the kept copy is its own file or part of the kept bullets.
@@ -118,7 +135,7 @@ Wording of the messages, the spacing of the sheet, how reordering looks (it must
 ## Order of work
 1. Kept copies, filled-in bullets and scoring text in the engine.
 2. The page, read only.
-3. Editing the text parts: contact, headline, summary, skills, projects, education, sections.
+3. Editing the text parts: contact, headline, summary, skills, projects, education, sections. Then arranging them.
 4. Jobs, and choosing their bullets.
 5. Start over, and its restore.
 6. The Word file notice, docs and the app update.
