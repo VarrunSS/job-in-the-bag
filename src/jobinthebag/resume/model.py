@@ -16,6 +16,7 @@ from jobinthebag.errors import ResumeError
 DEPTHS = ("strong", "working")
 PLACEMENTS = ("tech_stack", "skills")      # where a skill with a `placement` list may appear
 LABEL_KEYS = ("summary", "skills", "experience", "projects", "education")
+ALWAYS_SHOWN = LABEL_KEYS[:3]     # a plan writes these, so they cannot be hidden
 DATE_RE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
 
 
@@ -29,6 +30,7 @@ class Bullet:
     tags: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     tracks: list[str] = field(default_factory=list)
+    merged: list[str] = field(default_factory=list)   # the ids of other wordings that were merged into this one
 
 
 @dataclass
@@ -155,6 +157,9 @@ def track_problems(data: Any) -> list[str]:
                 out.append(f"{where}.endDate must look like 2022 or 2022-03, or be left out for a current role")
             if not _text_list(w.get("highlights", [])):
                 out.append(f"{where}.highlights must be a list of text values")
+            if "bullets" in w and not (isinstance(w["bullets"], list) and all(
+                    _is_text(b) or (isinstance(b, dict) and set(b) == {"text"} and _is_text(b["text"])) for b in w["bullets"])):
+                out.append(f"{where}.bullets must be a list of bullet ids, or {{\"text\": ...}} for a line that is not in bullets.toml")
             if "summary" in w and not (_is_text(w["summary"]) or (
                     _text_list(w["summary"]) and w["summary"] and all(x.strip() for x in w["summary"]))):
                 out.append(f"{where}.summary must be text, or a non-empty list of text values")
@@ -195,12 +200,17 @@ def _meta_problems(meta: Any) -> list[str]:
         return []
     if not isinstance(meta, dict):
         return ["meta must be an object"]
+    out = [f"meta.{k} must be a list of section names" for k in ("order", "hidden") if k in meta and not _text_list(meta[k])]
+    if not out:
+        out += [f"meta.hidden cannot name {k}: every resume has it" for k in ALWAYS_SHOWN if k in meta.get("hidden", [])]
+    word = meta.get("word")
+    if word is not None and not (isinstance(word, dict) and _is_text(word.get("sha")) and _text_list(word.get("parts"))):
+        out.append("meta.word must be an object with sha and parts")
     labels = meta.get("labels")
     if labels is None:
-        return []
+        return out
     if not isinstance(labels, dict):
-        return ["meta.labels must be an object like {\"skills\": \"Core Skills\"}"]
-    out = []
+        return [*out, "meta.labels must be an object like {\"skills\": \"Core Skills\"}"]
     for k, v in labels.items():
         if k not in LABEL_KEYS:
             out.append(f"meta.labels.{k} is not a section (use one of {list(LABEL_KEYS)})")
@@ -236,10 +246,10 @@ def bullets_from(data: dict[str, Any], path: Path) -> list[Bullet]:
         for k in ("id", "role", "text"):
             if not _is_text(b.get(k)):
                 problems.append(f"{where}: {k} is required")
-        for k in ("tags", "skills", "tracks"):
+        for k in ("tags", "skills", "tracks", "merged"):
             if k in b and not _text_list(b[k]):
                 problems.append(f"{where}: {k} must be a list of text values")
-        unknown = sorted(set(b) - {"id", "role", "text", "tags", "skills", "tracks"})
+        unknown = sorted(set(b) - {"id", "role", "text", "tags", "skills", "tracks", "merged"})
         if unknown:
             problems.append(f"{where}: unknown keys {unknown}")
         if _is_text(b.get("id")):
@@ -249,7 +259,7 @@ def bullets_from(data: dict[str, Any], path: Path) -> list[Bullet]:
         if not any(p.startswith(where + ":") for p in problems):
             out.append(Bullet(id=b["id"].strip(), role=b["role"].strip(), text=b["text"].strip(),
                               tags=list(b.get("tags", [])), skills=list(b.get("skills", [])),
-                              tracks=list(b.get("tracks", []))))
+                              tracks=list(b.get("tracks", [])), merged=list(b.get("merged", []))))
     if not raw:
         problems.append("no [[bullet]] entries")
     if problems:

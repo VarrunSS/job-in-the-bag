@@ -202,8 +202,10 @@ def _merge(home: Path, text: str, bank: list[model.Bullet], value: Any, facts: m
         message += "\nwarning: it still has a problem it had before: " + "; ".join(dict.fromkeys(wording))
     for i in reversed(at[1:]):
         text = tomledit.remove_table(text, ("bullet", i), _OWN_COMMENTS)
+    # so that a main resume that shows one of the others goes on to show this one
+    new["merged"] = list(dict.fromkeys([*olds[0].merged, *(i for b in olds[1:] for i in (b.id, *b.merged))]))
     changes = {k: v for k, v in new.items() if v != getattr(olds[0], k)}
-    return (tomledit.set_table(text, ("bullet", at[0]), changes) if changes else text), message
+    return tomledit.set_table(text, ("bullet", at[0]), changes), message
 
 
 def set_most(text: str, path: Path, value: Any, tracks: dict[str, list[str]]) -> tuple[str, str]:

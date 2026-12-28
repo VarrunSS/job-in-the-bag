@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -274,9 +275,21 @@ class BulletEditTest(unittest.TestCase):
     def test_merge_keeping_the_first_wording(self):
         first, other = self.two_wordings()
         self.merge(other.id, first.id)
-        self.assertEqual(self.bank()[first.id], first)
+        self.assertEqual(self.bank()[first.id], replace(first, merged=[other.id]))
         self.assertNotIn(other.id, self.bank())
         self.assertNotIn("deleted", bulletedit.current(self.home)["last_save"])
+
+    def test_a_merge_remembers_the_old_ids(self):
+        first, other = self.two_wordings()
+        self.merge(first.id, other.id)
+        self.assertIn(f'merged = ["{other.id}"]', self.file.read_text(encoding="utf-8"))
+        self.save({"add": {"role": "Testco", "text": "Wrote the guide for new starters.", "skills": [], "tags": [], "tracks": ["A"]}})
+        third = next(b.id for b in self.bank().values() if b.text.startswith("Wrote the guide"))
+        before = self.file.read_bytes()
+        self.merge(first.id, third)
+        self.assertEqual(self.bank()[first.id].merged, [other.id, third])
+        bulletedit.undo(self.home, NOW)
+        self.assertEqual(self.file.read_bytes(), before)
 
     def test_merge_refusals(self):
         first, other = self.two_wordings()
