@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag import bulletedit, fileedit, gaps, gapwrite, workflow
-from jobinthebag.config import bullets_path, facts_path, load_profile, work_dir
+from jobinthebag.config import bullets_path, facts_path, load_profile
 from jobinthebag.errors import JobInTheBagError
-from jobinthebag.resume import model, picked
+from jobinthebag.resume import model
 from jobinthebag.resume.tracer import wordings
 
 SHOWN = 3   # gap texts for each topic
@@ -165,7 +165,7 @@ def undo(home: Path, now: datetime) -> str:
         if kept["wrote"]:
             fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
         if "bullets" in kept["wrote"]:
-            picked.keep_all(work_dir(home), bullets_path(home), model.load_bullets(bullets_path(home)))
+            workflow.keep_all(home)
         gaps.lock(conn)
         if gaps.last_answer(conn) != kept:
             raise JobInTheBagError("your answers changed just now. Refresh, then try again")

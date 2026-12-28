@@ -368,6 +368,8 @@ def record(home: Path, topic: str, result: Any, now: datetime) -> dict[str, Any]
     home = Path(home)
     if any(isinstance(b, dict) and "id" in b for b in result.get("bullets") or []):   # an open step may rest on that bullet
         fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
+    if result["answer"] == "yes" and result.get("bullets"):   # the bank may change
+        workflow.keep_all(home)
     conn = _connect(home)
     try:
         facts = _facts_or_none(home)

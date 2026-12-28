@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag import fileedit, skillask, tomledit
-from jobinthebag.config import bullets_path, facts_path, load_profile, track_json_path, work_dir
+from jobinthebag.config import bullets_path, facts_path, load_profile, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
-from jobinthebag.resume import model, picked
+from jobinthebag.resume import model
 from jobinthebag.resume.tracer import source_text_problems
 from jobinthebag.resume.validate import validate_profile_data
 from jobinthebag.skillask import find_skill, name_key, never_claim_clashes, squash_name
@@ -260,8 +260,6 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     after = [m for lvl, m in validate_profile_data(home, facts, new_bank) if lvl == "FAIL" and m not in before]
     if after:
         raise JobInTheBagError("the profile check fails after this answer: " + "; ".join(after))
-    if btext.encode("utf-8") != bullets_raw:
-        picked.keep_all(work_dir(home), bullets_path(home), bank)
     fileedit.replace_all(home, [(path, raw, text) for path, raw, text in ((ff, facts_raw, ftext), (bf, bullets_raw, btext))
                                 if text.encode("utf-8") != raw], BACKUPS)
     return out

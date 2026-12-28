@@ -52,11 +52,11 @@ from jobinthebag.models import (
     JDResult,
     RawJob,
 )
+from jobinthebag.resume import base, picked, tracer
 from jobinthebag.resume import build as rbuild
 from jobinthebag.resume import docx_convert as rconvert
 from jobinthebag.resume import docx_template as rtemplate
 from jobinthebag.resume import model as rmodel
-from jobinthebag.resume import picked, tracer
 from jobinthebag.resume import render as rrender
 
 ATS_PREFIXES = ("gh:", "lv:", "ab:")
@@ -1271,7 +1271,7 @@ def _track_file(home: Path, profile: Profile, track_name: str) -> Path:
 
 
 def _load_tailor_data(home: Path, profile: Profile, track_name: str, plan_in: Path | None = None) -> TailorData:
-    """The user's resume data for a track, with the bullets as the plan in the work folder `plan_in` picked them.
+    """The user's resume data for a track, with the main resume and the bullets as the plan in the work folder `plan_in` had them.
     Raises ResumeError naming the file that is wrong."""
     tr = next((t for t in profile.tracks if t.name == track_name), profile.tracks[0])
     tfile = track_json_path(home, tr)
@@ -1284,9 +1284,35 @@ def _load_tailor_data(home: Path, profile: Profile, track_name: str, plan_in: Pa
         except rtemplate.TemplateError as e:
             error = str(e)
     bank = rmodel.load_bullets(bullets_path(home))
-    return TailorData(tr.name, tfile, rmodel.load_track(tfile), picked.bank_for(plan_in, bank) if plan_in else bank,
+    kept = picked.base_for(plan_in) if plan_in else None
+    return TailorData(tr.name, tfile, kept or base.fill(rmodel.load_track(tfile), bank), picked.bank_for(plan_in, bank) if plan_in else bank,
                       rmodel.load_facts(facts_path(home)), template, error, sha,
                       rmodel.load_most(bullets_path(home)).get(tr.name, {}))
+
+
+def keep_all(home: Path) -> None:
+    """Before the bullet bank or a main resume changes: every tailored resume keeps what it was built from.
+    Not while the database is locked for an answer: this reads it."""
+    profile = load_profile(home)
+    bank = rmodel.load_bullets(bullets_path(home))
+    tracks: dict[str, str] = {}
+    if db_path(home).is_file():
+        conn = db.connect(db_path(home))
+        try:
+            tracks = {job_work_dir(home, r["key"]).name: r["track"] or "" for r in conn.execute("SELECT key, track FROM jobs")}
+        finally:
+            conn.close()
+
+    def main(work: Path) -> picked.Main:
+        file = _track_file(home, profile, tracks.get(work.name, ""))
+        return file, base.fill(rmodel.load_track(file), bank)
+    picked.keep_all(work_dir(home), bullets_path(home), bank, main)
+
+
+def _main_resume(wd: Path, track: dict[str, Any]) -> str:
+    """The main resume as a file for the tailor to read, with its bullets filled in. Returns its path."""
+    rbuild.write_json(wd / "main-resume.json", track)
+    return str(wd / "main-resume.json")
 
 
 def _evaluate(profile: Profile, data: TailorData, plan_file: Path,
@@ -1393,7 +1419,7 @@ def _start_tailoring(conn: sqlite3.Connection, home: Path, profile: Profile, rid
     wd.mkdir(parents=True, exist_ok=True)
     (wd / "issues.json").unlink(missing_ok=True)
     payload = {"key": key, "company": _clean_text(job["company"]), "role": _clean_text(job["role"]), "track": data.track_name,
-               "jd_path": str(Path(home) / job["jd_path"]), "track_path": str(data.track_file),
+               "jd_path": str(Path(home) / job["jd_path"]), "track_path": _main_resume(wd, data.track),
                "bullets_path": str(bullets_path(home)), "facts_path": str(facts_path(home)), "most": data.most,
                "plan_out": str(wd / "plan.json"), "attempt": 1, "max_attempts": MAX_TRIES,
                "check_fails": [], "_hashes": _data_hashes(home, profile, data.track_name)}
@@ -1501,6 +1527,7 @@ def _submit_plan(stage: str, conn, home, profile, action, payload, result, now, 
     canonical = wd / "plan.json"
     if plan_file.resolve() == canonical.resolve():
         picked.keep(wd, bullets_path(home), data.bullets)
+        picked.keep_base(wd, (data.track_file, data.track))
     if stage == "tailor" or rep.passed:
         _save_outputs(wd, resume, rep)
     else:
@@ -1521,6 +1548,7 @@ def _submit_plan(stage: str, conn, home, profile, action, payload, result, now, 
     if plan_file.resolve() != canonical.resolve():
         shutil.copyfile(plan_file, canonical)
         picked.keep(wd, bullets_path(home), data.bullets)
+        picked.keep_base(wd, (data.track_file, data.track))
     if stage == "tailor":
         db.bump(conn, rid, "tailored")
     if stage == "fix":
@@ -1621,7 +1649,7 @@ def _submit_review(kind: str, conn, home, profile, action, payload, result, now,
         db.set_status(conn, key, TAILORING, f"critique score {result['score']:g}: {len(fixes)} fix(es)", rid, now)
         _new_action(conn, rid, "fix", {
             "key": key, "company": _clean_text(job["company"]), "role": _clean_text(job["role"]), "track": payload.get("track") or job["track"],
-            "jd_path": payload["jd_path"], "track_path": str(_track_file(home, profile, payload.get("track") or job["track"])),
+            "jd_path": payload["jd_path"], "track_path": _main_resume(wd, _load_tailor_data(home, profile, payload.get("track") or job["track"]).track),
             "bullets_path": str(bullets_path(home)), "facts_path": payload["facts_path"],
             "most": rmodel.load_most(bullets_path(home)).get(payload.get("track") or job["track"], {}),
             "plan_path": str(wd / "plan.json"), "critique_path": payload["critique_out"],
@@ -1802,7 +1830,7 @@ def render_job(home: Path, key: str, plan_file: str | Path | None = None, track_
 
 def _approval_hashes(home: Path, data: TailorData, wd: Path) -> dict[str, str]:
     """SHA-256 of everything the critic's approval rests on: the plan and the data it was built from."""
-    return {"plan": _sha(wd / "plan.json"), "track": _sha(data.track_file),
+    return {"plan": _sha(wd / "plan.json"), "track": picked.track_sha(wd, data.track_file), "base": _sha(wd / picked.BASE),
             "picked": _sha(wd / picked.NAME), "facts": _sha(facts_path(home)), "template": data.template_sha}
 
 
@@ -1842,6 +1870,9 @@ def export_job(home: Path, key: str, force: bool = False, now: datetime | None =
                                     f"--force exports it); run `jobinthebag tailor {key}` to review it again")
             if approved.get("picked") and now_hashes["picked"] != approved["picked"]:
                 raise WorkflowError(f"{key}: the bullets kept with the plan differ from those the critic approved (not even "
+                                    f"--force exports it); run `jobinthebag tailor {key}` to review it again")
+            if approved.get("base") and now_hashes["base"] != approved["base"]:
+                raise WorkflowError(f"{key}: the main resume kept with the plan differs from the one the critic approved (not even "
                                     f"--force exports it); run `jobinthebag tailor {key}` to review it again")
             for name, label in (("track", data.track_file.name), ("facts", "facts.toml")):
                 if approved.get(name) and now_hashes[name] != approved[name]:

@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag import fileedit, gapwrite, skillask, tomledit, workflow
-from jobinthebag.config import bullets_path, facts_path, load_profile, track_docx_path, track_json_path, work_dir
+from jobinthebag.config import bullets_path, facts_path, load_profile, track_docx_path, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
-from jobinthebag.resume import fit, model, picked
+from jobinthebag.resume import fit, model
 from jobinthebag.resume.tracer import source_text_problems, wordings
 from jobinthebag.resume.validate import validate_profile_data
 
@@ -311,13 +311,13 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
         return message
     new = model.bullets_from(tomllib.loads(text), path)   # as every other command will read it
     if facts_after == facts_before:
-        picked.keep_all(work_dir(home), path, bank)
+        workflow.keep_all(home)
         fileedit.replace(home, path, raw, text)
         return message
     was = {m for level, m in validate_profile_data(home) if level == "FAIL"}
     facts = model.facts_from(tomllib.loads(facts_after), facts_path(home))
     skillask.refuse([m for level, m in validate_profile_data(home, facts, new) if level == "FAIL" and m not in was])
-    picked.keep_all(work_dir(home), path, bank)
+    workflow.keep_all(home)
     fileedit.replace_all(home, [(facts_path(home), facts_before.encode("utf-8"), facts_after), (path, raw, text)], PAIR)
     return message
 
@@ -336,7 +336,7 @@ def undo(home: Path, now: datetime) -> str:
     skillask.refuse(gapwrite.bullet_list_problems([vars(b) for b in back], facts, []))
     approved = " ".join(b.text for b in bank)
     wording = [p for b in back for p in source_text_problems(b.text, facts, b.role, approved)]
-    picked.keep_all(work_dir(home), path, bank)
+    workflow.keep_all(home)
     fileedit.put_all_back(files)
     return (f"undone: your bullets {'and facts ' if by else ''}are as they were before the last save"
             + (f"\nwarning: a bullet that came back has a problem: {'; '.join(dict.fromkeys(wording))}" if wording else ""))
