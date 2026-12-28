@@ -9,6 +9,7 @@
 | [Roadmap](roadmap.md) | What is next, later and only an idea |
 | [Tailoring design](design/tailoring.md) | Facts, plans and the honesty checks |
 | [Dashboard app design](design/desktop-app.md) | The dashboard as a Claude desktop app |
+| [My resume design](design/my-resume.md) | Seeing and editing the main resume in the app (proposed) |
 | [Decisions](decisions/) | Records of what was chosen, and what was rejected |
 
 Start with the [README](../README.md) for what JobInTheBag does and how to try it. See [CONTRIBUTING](../CONTRIBUTING.md) to help.
