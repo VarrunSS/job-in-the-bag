@@ -70,6 +70,7 @@ In Bullets, Facts and Gaps, a list of more than 10 items scrolls in its own box,
 - **Similar bullets are shown as one.** Several wordings of the same achievement in a role become one entry that says how many there are. **Show all** lists them, to edit or delete each. **Merge** turns them into one bullet: it starts from the fullest wording, marks what only the others say, and adds a detail with one click. Nothing is merged until you save, and you can keep the wordings apart.
 - **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, new text is checked in full; an old problem in a part you did not change gives a warning instead.
 - **A skill you have not listed is asked about.** If a bullet names one, the save stops and asks whether you used it at that company. Yes adds it to your facts as a strong skill and saves the bullet, both or neither. No takes you back to the text. It asks the same way when a skill is listed for another company only, or as working knowledge. A skill on your never-claim list is refused, not asked about.
+- **Not a skill?** The check goes by how a word looks, so a place or a client's name can be asked about too. **London is not a skill** saves the bullet as you wrote it and remembers the word. Known technologies, such as Kafka, do not have that button.
 - **Help me write it** turns rough notes into a bullet; see [Get help with the wording](#get-help-with-the-wording).
 - **The wording you changed last is shown first** in its entry.
 - **Most on a resume** sets how many bullets a company can have on one resume. It starts at **No limit**. The tailor picks the ones that suit the job best, and a new resume with too many is sent back to be redone. Only bullets count, not the tech stack line. With several resume tracks, each has its own menu.
@@ -101,6 +102,7 @@ In Bullets, Facts and Gaps, a list of more than 10 items scrolls in its own box,
 - **A skill cannot be on your never-claim list too.** Delete it from one before you add it to the other.
 - **Names are fixed.** To rename a skill, add the new one and delete the old one.
 - **Deleting asks first. Undo last save** says what it will undo and asks first. It does not take away a skill that a bullet now uses; the page names the bullet. Saving waits for a scout run, as in Preferences.
+- **Not skills** appears when you have marked a word as not a skill. **Remove** takes it off the list. A new bullet with it is then asked about again, unless another bullet still has it. A tailored resume cannot add these words by itself.
 
 Banned wording, and the rule that keeps a skill to tech stack or skills lines, are still set in `facts.toml`.
 

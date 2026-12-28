@@ -85,9 +85,11 @@ def _last_save(home: Path, base: str, bank: list[model.Bullet]) -> str:
     now, old = model.load_facts(path), model.load_facts(fileedit.last_text(home, path, workflow._sha(path), PAIR))
     new = [n for n in now.skills if n not in old.skills]
     changed = [n for n, s in now.skills.items() if n in old.skills and s != old.skills[n]]
+    plain = [w for w in now.not_skills if w not in old.not_skills]
     return (_undoes(fileedit.last_text(home, bullets_path(home), base, PAIR), bank)
             + (f" It also takes {', '.join(new)} out of your facts." if new else "")
-            + (f" It also puts {', '.join(changed)} back as it was in your facts." if changed else ""))
+            + (f" It also puts {', '.join(changed)} back as it was in your facts." if changed else "")
+            + (f" It also asks about {', '.join(plain)} again." if plain else ""))
 
 
 def _undoes(before: Path, bank: list[model.Bullet]) -> str:
@@ -266,17 +268,20 @@ def _with_skills(home: Path, kind: str, value: Any, learn: Any, text: str, bank:
                 _, more, _, one = learned(items)
                 act(home, text, bank, one, more, now)
             skillask.ask_or_refuse(e, asks, retry)
-    after, more, names, one = learned(skillask.check_learn(learn))
+    items = skillask.check_learn(learn)
+    after, more, names, one = learned(items)
     text, message = act(home, text, bank, one, more, now)
     first, *rest = message.split("\n")
-    said = ", ".join(names)
-    return text, "\n".join([f"{first}. Also added {said} to your skills", *rest]), before, after
+    said, plain = ", ".join(n for n in names if n), ", ".join(skillask.plain_words(items))
+    first += f". Also added {said} to your skills" if said else ""
+    first += f". {plain} will not be asked about again" if plain else ""
+    return text, "\n".join([first, *rest]), before, after
 
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     """Make one change: {"add": {...}}, {"edit": {"id", ...}}, {"merge": {"ids", ...}},
     {"delete": "<id>"} or {"most": {"<track>": {"<company>": number or None}}}. Beside add, edit and merge, "learn" may add skills the
-    bullet names (see `skillask`). Raises JobInTheBagError, leaving the files as they were, on any problem."""
+    bullet names, or words that are not skills (see `skillask`). Raises JobInTheBagError, leaving the files as they were, on any problem."""
     home = Path(home)
     learn = changes.get("learn") if isinstance(changes, dict) and set(changes) & set(_WITH_SKILLS) else None
     if learn is not None:

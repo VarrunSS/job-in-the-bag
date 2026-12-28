@@ -127,6 +127,12 @@ class FactsSchemaTests(ModelCase):
         self.assertEqual(f.never_claim, ["Kafka", "PhD"])
         self.assertEqual(f.never_claim_terms(), [("Kafka", []), ("PhD", [])])
 
+    def test_words_that_are_not_skills(self):
+        self.assertEqual(self.facts('[not_skills]\nitems = ["London", " "]\n').not_skills, ["London"])
+        for bad in ('not_skills = "x"\n', '[not_skills]\nitems = "x"\n'):
+            with self.assertRaisesRegex(model.ResumeError, "not_skills"):
+                self.facts(bad)
+
     def test_never_claim_entries_may_carry_aliases(self):
         f = self.facts('[never_claim]\nitems = ["Kafka", {name = "Kubernetes", aliases = ["K8s"]}]\n')
         self.assertEqual(f.never_claim, ["Kafka", "Kubernetes"])

@@ -66,6 +66,7 @@ class Facts:
     banned: list[str] = field(default_factory=list)
     never_claim: list[str] = field(default_factory=list)
     never_claim_aliases: dict[str, list[str]] = field(default_factory=dict)   # item -> other spellings
+    not_skills: list[str] = field(default_factory=list)   # words the user's own bullets may use, though they look like skills
 
     def never_claim_terms(self) -> list[tuple[str, list[str]]]:
         """Each never_claim item with its aliases."""
@@ -329,7 +330,12 @@ def facts_from(data: dict[str, Any], path: Path) -> Facts:
             problems.append("wording.banned must be a list of text values")
         else:
             facts.banned = [v for v in vals if v.strip()]
-    unknown = sorted(set(data) - {"skills", "numbers", "wording", "never_claim"})
+    plain = data.get("not_skills", {})
+    if not isinstance(plain, dict) or not _text_list(plain.get("items", [])):
+        problems.append("[not_skills] must be a table, and its items a list of text values")
+    else:
+        facts.not_skills = [w for w in plain.get("items", []) if w.strip()]
+    unknown = sorted(set(data) - {"skills", "numbers", "wording", "never_claim", "not_skills"})
     if unknown:
         problems.append(f"unknown sections {unknown}")
     if problems:

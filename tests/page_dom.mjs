@@ -27,7 +27,7 @@ export class Node {
   querySelector(s) { return this.all().slice(1).find(n => n.tag === s) ?? null; }
   querySelectorAll(s) { return this.all().filter(n => (n.attrs.class ?? "").split(" ").includes(s.slice(1))); }
   get children() { return this.kids; }
-  focus() {} scrollIntoView() {} closest() { return this; }
+  focus() { this.focused = true; } scrollIntoView() { this.inView = (this.inView ?? 0) + 1; } closest() { return this; }
   all() { return [this, ...this.kids.flatMap(k => k.all())]; }
 }
 

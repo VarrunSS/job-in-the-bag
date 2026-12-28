@@ -168,8 +168,8 @@ def _changed_bullets(items: list[dict], bank: list[model.Bullet], skills: list[s
 
 def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     """Validate a yes answer and write it, keeping both old files for one undo. An item of "bullets" is a new
-    bullet, or {"id", "text"} for one to change. "learn" has other skills the bullet names, as `skillask` reads them.
-    Returns {"skill", "roles_added", "learned", "bullets", "changed"}; raises JobInTheBagError (every problem, joined by
+    bullet, or {"id", "text"} for one to change. "learn" has other skills the bullet names, and words that are not skills, as `skillask` reads them.
+    Returns {"skill", "roles_added", "learned", "not_skills", "bullets", "changed"}; raises JobInTheBagError (every problem, joined by
     "; ") and leaves both files unchanged on any failure."""
     home = Path(home)
     if not isinstance(answer, dict):
@@ -194,7 +194,7 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
 
     comment = f"{OWN_COMMENT}{now:%Y-%m-%d}, topic {topic}"
     ftext, btext = facts_raw.decode("utf-8"), bullets_raw.decode("utf-8")
-    out: dict[str, Any] = {"skill": None, "roles_added": [], "learned": [], "bullets": [], "changed": []}
+    out: dict[str, Any] = {"skill": None, "roles_added": [], "learned": [], "not_skills": [], "bullets": [], "changed": []}
     if skill is not None:
         ftext, out["skill"], out["roles_added"] = _add_skill(ftext, facts, skill, comment)
         facts = model.facts_from(tomllib.loads(ftext), ff)
@@ -218,7 +218,8 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
         items = skillask.check_learn(answer["learn"])
         if len(every) != 1:
             raise JobInTheBagError("skills can be added with one bullet at a time")
-        ftext, facts, out["learned"], one = learned(every[0], items)
+        ftext, facts, names, one = learned(every[0], items)
+        out["learned"], out["not_skills"] = [n for n in names if n], skillask.plain_words(items)
         every = [one]
         if changed:
             changed = {i: model.Bullet(**one) for i in changed}

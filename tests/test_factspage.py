@@ -1,6 +1,8 @@
 """The Facts page of the desktop app: it lists the facts and asks its parent window to save."""
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -49,6 +51,12 @@ class FactsPageTest(unittest.TestCase):
         self.assertIn('<html lang="en">', html)
         self.assertIn(dashboard.CSP, html)
         self.assertIsNone(re.search("[\u2013\u2014]", html))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_script(self):
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("facts_page.mjs"))], input=self.page(),
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_payload(self):
         payload = dashboard.app_payload(self.home, NOW, view="facts")

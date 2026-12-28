@@ -57,7 +57,7 @@ class SkillAskTest(unittest.TestCase):
         self.assertEqual(self.read(), before)
 
     def test_an_unknown_skill_is_asked_about(self):
-        self.assertEqual(self.asked(self.add), [{"word": "kibana", "name": "Kibana", "kind": "new", "role": "Testco", "at": []}])
+        self.assertEqual(self.asked(self.add), [{"word": "kibana", "name": "Kibana", "kind": "new", "role": "Testco", "at": [], "can_skip": False}])
 
     def test_words_of_one_name_are_one_question(self):
         self.add("Cut PR review time for two teams.")   # saved, with nothing to ask
@@ -116,11 +116,59 @@ class SkillAskTest(unittest.TestCase):
 
     def test_a_bad_yes_is_refused(self):
         for learn, why in (([{**YES, "name": " "}], "name"), ([{**YES, "roles": ["Nowhere"]}], "Nowhere"), ("x", "skills to add"),
-                           ([{"word": "kibana"}], "skills to add"),
+                           ([{"word": "kibana"}], "skills to add"), ([{"word": "kibana", "skill": True}], "skills to add"),
                            ([{**YES, "name": self.facts().never_claim_terms()[0][0]}], "never-claim")):
             with self.subTest(learn=learn):
                 self.refused(lambda learn=learn: self.add(learn=learn), why)
         self.refused(lambda: self.save({"delete": "te-1", "learn": [YES]}), "send one")
+
+    NOT = {"word": "London", "skill": False}
+    PLACE = "Moved the booking site with the London team."
+
+    def test_only_a_word_that_is_no_known_technology_can_be_marked_as_not_a_skill(self):
+        got = self.asked(lambda: self.add("Moved Canary Wharf sites to kibana."))
+        self.assertEqual([(a["word"], a["can_skip"]) for a in got], [("Canary Wharf", True), ("kibana", False)])
+        self.refused(lambda: self.add(learn=[{"word": "kibana", "skill": False}]), "kibana is a known technology")
+        self.refused(lambda: self.add("Cached lookups in Redis.", [{"word": "Redis", "skill": False}]), "Redis")
+
+    def test_not_a_skill_saves_the_bullet_as_it_is_and_keeps_the_word(self):
+        skills = self.facts().skills
+        self.assertTrue(self.asked(lambda: self.add(self.PLACE))[0]["can_skip"])
+        said = self.add(self.PLACE, [self.NOT])
+        self.assertIn("London will not be asked about again", said)
+        self.assertNotIn("to your skills", said)
+        new = list(self.bank().values())[-1]
+        self.assertEqual((new.text, new.skills), (self.PLACE, []))
+        self.assertEqual((self.facts().not_skills, self.facts().skills), (["London"], skills))
+        self.save({"delete": new.id})
+        self.add("Trained the London team.")   # not in any bullet now, and still not asked about
+        self.assertEqual(self.facts().not_skills, ["London"])
+
+    def test_a_yes_and_not_a_skill_in_one_save(self):
+        self.add("Moved the London team to kibana.", [self.NOT, YES])
+        self.assertEqual(list(self.bank().values())[-1].skills, ["Kibana"])
+        self.assertEqual(self.facts().not_skills, ["London"])
+
+    def test_a_label_that_is_not_a_skill_is_left_out(self):
+        self.add("Traced production issues.", [{"word": "Teamwork", "skill": False}], skills=["Teamwork"])
+        self.assertEqual(list(self.bank().values())[-1].skills, [])
+
+    def test_undo_forgets_the_word_too(self):
+        before = self.read()
+        self.add(self.PLACE, [self.NOT])
+        self.assertIn("asks about London again", bulletedit.current(self.home)["last_save"])
+        bulletedit.undo(self.home, NOW)
+        self.assertEqual(self.read(), before)
+
+    def test_not_a_skill_in_a_gap_answer(self):
+        self.topic()
+        before = self.read()
+        said = self.gap({"role": "Testco", "text": "Built live search with RxJS for the London team."}, learn=[self.NOT])
+        self.assertIn("London marked as not a skill", said)
+        self.assertIn("London", gapsedit.current(self.home, NOW)["last_save"])
+        self.assertEqual((self.facts().not_skills, list(self.bank().values())[-1].skills), (["London"], ["RxJS"]))
+        gapsedit.undo(self.home, NOW + timedelta(minutes=1))
+        self.assertEqual(self.read(), before)
 
     def test_undo_takes_back_both(self):
         before = self.read()

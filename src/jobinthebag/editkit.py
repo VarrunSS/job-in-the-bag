@@ -45,6 +45,8 @@ textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .field .checks label{display:flex;gap:6px;align-items:center;margin:0;font-weight:400}
 [hidden]{display:none!important}
 .asker,.helper{margin:0 0 14px;padding:14px 16px;border-radius:12px;background:var(--accent-bg)}
+.asker:focus{outline:none}
+.asker .acts+.hint{margin-top:10px}
 .asker .field,.helper .field{margin:12px 0 0}
 .asker input[type=text]{max-width:320px}
 .asker p,.helper p{margin:0;overflow-wrap:anywhere}
@@ -161,15 +163,15 @@ function changes(was,now){
 
 /* The questions about skills a bullet names that the facts do not confirm, one at a time. yes(learn) saves them all. */
 function asker(asks,yes,no){
-  var box=h('div',{class:'asker',role:'group','aria-label':'A skill to confirm'}),got=[];
+  var box=h('div',{class:'asker',role:'group',tabindex:'-1','aria-label':'A skill to confirm'}),got=[];
   function next(){
     var a=asks[got.length],last=got.length===asks.length-1,isNew=a.kind==='new',end=last?' and save':'';
     var name=h('input',{type:'text',id:'a-name',maxlength:'@ITEM@',autocomplete:'off'});name.value=a.name;
     var big=h('p',{class:'big'}),why=h('p',{class:'bad',role:'status'}),others=[],known=a.at.filter(function(r){return r!=='*';});
+    function took(answer){got.push(answer);if(got.length<asks.length)next();else yes(got);}
     var go=button('',function(){
       if(!name.value.trim()){why.textContent='Name the skill first.';name.focus();return;}
-      got.push({word:a.word,name:name.value.trim(),roles:others.filter(function(o){return o.on.checked;}).map(function(o){return o.role;})});
-      if(got.length<asks.length)next();else yes(got);},'primary');
+      took({word:a.word,name:name.value.trim(),roles:others.filter(function(o){return o.on.checked;}).map(function(o){return o.role;})});},'primary');
     function say(){
       var n=name.value.trim();
       big.textContent=isNew?'Have you used '+(n||'it')+' at '+a.role+'?':a.kind==='role'?'Did you use '+a.name+' at '+a.role+' too?':'Do you know '+a.name+' well from '+a.role+'?';
@@ -186,9 +188,13 @@ function asker(asks,yes,no){
       others.length?h('div',{class:'field',role:'group','aria-label':'Other companies'},[h('label',{text:'Used it anywhere else?'}),
         h('div',{class:'checks'},others.map(function(o){return h('label',{},[o.on,h('span',{text:o.role})]);}))]):null,
       h('p',{class:'hint',text:'Say yes only if you could talk about it in an interview. It is saved as a strong skill.'}),why,
-      h('div',{class:'acts'},[go,button('No, change the bullet',function(){no(a.word);})])].forEach(function(n){if(n)box.appendChild(n);});
-    go.focus();
+      h('div',{class:'acts'},[go,a.can_skip?button(a.word+' is not a skill',function(){took({word:a.word,skill:false});}):null,
+        button('No, change the bullet',function(){no(a.word);})]),
+      a.can_skip?h('p',{class:'hint',text:'If it is not a skill, the bullet keeps it as you wrote it, and '+a.word+' is not asked about again.'}):null].forEach(function(n){if(n)box.appendChild(n);});
+    if(got.length)shown();
   }
+  function shown(){box.focus({preventScroll:true});box.scrollIntoView({block:'nearest'});}   /* not on the yes: Enter must not add a skill */
+  box.shown=shown;
   next();
   return box;
 }
@@ -276,9 +282,9 @@ function edit(o){
     ask(c,function(why,asks){
       drop();
       if(!asks){msg.textContent='Not saved: '+why;save.focus();return;}
-      acts.hidden=true;questions.appendChild(asker(asks,go,function(word){
+      acts.hidden=true;var q=questions.appendChild(asker(asks,go,function(word){
         drop();var t=o.text,i=t?t.value.toLowerCase().indexOf(word.toLowerCase()):-1;
-        if(t)t.focus();if(i>=0&&t.setSelectionRange)t.setSelectionRange(i,i+word.length);}));});
+        if(t)t.focus();if(i>=0&&t.setSelectionRange)t.setSelectionRange(i,i+word.length);}));q.shown();});
   }
   acts=h('div',{class:'acts'},[save,button(o.cancel||'Cancel',function(){stopHelp();editor=null;draw();dirty();o.back();}),msg]);
   var node=h('div',{class:'editor',role:'group','aria-label':o.label},[

@@ -75,7 +75,7 @@ The app page has four tabs: Jobs, Resume, Gaps and Preferences. The engine print
 
 ### Facts
 
-- **One change per save**, named by its key: `add_skill`, `edit_skill`, `delete_skill`, `numbers`, `add_never`, `edit_never` or `delete_never`, checked by `factsedit.py`.
+- **One change per save**, named by its key: `add_skill`, `edit_skill`, `delete_skill`, `numbers`, `add_never`, `edit_never`, `delete_never` or `delete_word`, checked by `factsedit.py`.
 - **Looser and stricter are treated differently.** A change that would leave a bullet without its skill is refused. A change that makes the facts stricter is always saved, since refusing it would keep a claim the user has just said is not true. The profile check runs before and after, and what is new comes back as a warning.
 - **An undo follows the same rules as a save**, in Facts and in Bullets, since the other file may have changed in between. It never leaves a bullet without its skill.
 - **Used by bullets** means the bullet lists the skill or its text names it, found the way the tracer finds it.

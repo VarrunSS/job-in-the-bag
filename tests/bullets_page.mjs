@@ -40,6 +40,10 @@ const tests = {
     assert.equal(h.saved().edit.text, "Tuned reports with kibana.");
     assert.deepEqual(h.saved().learn, [{ word: "kibana", name: "Elastic Kibana", roles: ["Examplecorp"] }]);
   },
+  "the question comes into view, and Enter does not say yes by itself"() {
+    const { p } = refused([KIBANA]); const box = p.list.all().find(n => n.attrs.class === "asker");
+    assert.equal(box.inView, 1); assert.equal(box.focused, true);
+  },
   "other companies start unticked, and the bullet's own is not listed"() {
     const { p, h } = refused([KIBANA]);
     assert.deepEqual(p.list.all().filter(n => n.attrs.id?.startsWith("a-r")).map(n => [n.checked, n.parent.textContent]), [[false, "Examplecorp"], [false, "Samplesoft"]]);
@@ -49,6 +53,19 @@ const tests = {
     const { p, h } = refused([KIBANA]); h.press("No, change the bullet");
     assert.equal(h.count("save"), 1); assert.doesNotMatch(h.text(), /Have you used/); assert.equal(h.has("Save bullet"), true);
     assert.equal(p.id("f-text").value, "Tuned reports with kibana.");
+  },
+  "a word that is not a skill is one click, and the bullet is sent as it is"() {
+    const { h } = refused([{ ...KIBANA, word: "London", name: "London", can_skip: true }]);
+    assert.match(h.text(), /London is not asked about again/); h.press("London is not a skill");
+    assert.deepEqual(h.saved().learn, [{ word: "London", skill: false }]); assert.equal(h.saved().edit.text, "Tuned reports with kibana.");
+  },
+  "a known technology has no such button"() {
+    const { h } = refused([{ ...KIBANA, can_skip: false }]); assert.equal(h.has("Kibana is not a skill"), false); assert.doesNotMatch(h.text(), /not asked about again/);
+  },
+  "a word that is not a skill, then a skill"() {
+    const { h } = refused([{ ...KIBANA, word: "London", name: "London", can_skip: true }, KIBANA]);
+    h.press("London is not a skill"); assert.equal(h.count("save"), 1); assert.match(h.text(), /Skill 2 of 2/);
+    h.press("Yes, add Kibana and save"); assert.deepEqual(h.saved().learn, [{ word: "London", skill: false }, { word: "kibana", name: "Kibana", roles: [] }]);
   },
   "two skills are asked one at a time and saved together"() {
     const { h } = refused([KIBANA, { word: "Redis", name: "Redis", kind: "role", role: "Testco", at: ["Examplecorp"] }]);

@@ -62,6 +62,8 @@ def _wrote(home: Path, out: dict[str, Any]) -> str:
         if ids:   # an answer kept by an older version has no "changed"
             roles = [b.role for b in model.load_bullets(bullets_path(home)) if b.id in ids]
             parts.append(f"{one if len(roles) == 1 else f'{len(roles)} {many}'} for {', '.join(dict.fromkeys(roles))}")
+    if out.get("not_skills"):
+        parts.append(f"{', '.join(out['not_skills'])} marked as not {'a skill' if len(out['not_skills']) == 1 else 'skills'}")
     return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
 
 

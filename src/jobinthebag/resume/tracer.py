@@ -604,6 +604,11 @@ def _tech_reason(word: str, sentence_start: bool) -> str:
     return ""
 
 
+def names_technology(name: str) -> bool:
+    """Is a word of it on the list of technology words, or written as only technology is (.NET, C#)?"""
+    return any(_tech_reason(w, False) == "a technology name" for w, _ in _subwords(fold(name)))
+
+
 def unknown_terms(text: str, known: set[str], matcher: SkillMatcher | None = None) -> list[str]:
     """Technology-like words of a text that are neither in `known` (the keys of the source text and the facts
     terms) nor a variant of a facts skill (those go through the role and working-skill checks instead)."""
@@ -1143,7 +1148,8 @@ def source_text_problems(text: str, facts: Facts, role: str, extra_known: str = 
     """The checks a new source bullet for `role` must pass before it joins the bullet bank: no en or em
     dash, no banned wording, no never_claim item, no invisible character or mixed-script word, every
     facts skill it names confirmed and strong for the role and free of placement limits, and no other
-    technology word unless facts.toml (or `extra_known`, text the user already approved) has it."""
+    technology word unless facts.toml (or `extra_known`, text the user already approved) has it. Words the user marked
+    as not a skill pass here only: a tailored text is not judged by them."""
     out: list[str] = []
     if any(d in text for d in DASHES):
         out.append("an en or em dash; use a comma, a colon or a hyphen")
@@ -1164,7 +1170,8 @@ def source_text_problems(text: str, facts: Facts, role: str, extra_known: str = 
             out.append(f"{sk.name} is working knowledge in {role}, so it cannot be in a bullet")
         if sk.placement:
             out.append(f"{sk.name} is limited to {_where(sk)}")
-    for word in unknown_terms(text, known_words(facts, extra_known), matcher):
+    plain = {k for w in facts.not_skills if not names_technology(w) for k in _keys(fold(w))}
+    for word in unknown_terms(text, known_words(facts, extra_known) | plain, matcher):
         out.append(f"{word!r} is not in facts.toml (add it as a skill first, only if it is true)")
     return out
 

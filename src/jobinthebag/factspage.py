@@ -136,6 +136,12 @@ function neverRow(n){
       function(){focusOn('data-delete',key);})
     :acts(key,n.name,function(){openNever(n);})]);
 }
+function wordRow(w){
+  var msg=h('p',{class:'bad',role:'status'});
+  var out=button('Remove',function(){ask({delete_word:w},function(why){msg.textContent='Not removed: '+why;out.focus();});},'','Remove '+w);
+  out.disabled=!!editor;
+  return h('div',{class:'row'},[h('div',{class:'body'},[h('p',{class:'name',text:w}),msg]),h('div',{class:'acts'},[out])]);
+}
 function numberRow(n){
   var key='#:'+n.scope;
   if(editor&&editor.key===key)return editor.node;
@@ -143,12 +149,12 @@ function numberRow(n){
     h('div',{class:'meta'},n.items.length?n.items.map(function(x){return tag(x);}):[h('span',{class:'muted',text:'None yet.'})])]),
     h('div',{class:'acts'},[opener('Edit',key,function(){openNumbers(n);},'Edit allowed numbers: '+scope(n))])]);
 }
-function card(title,hint,all,some,make,add,key){
+function card(title,hint,all,some,make,add,key,counted){
   var count=some.length===all.length?String(all.length):some.length+' of '+all.length;
   var news=add&&editor&&editor.key===key?editor.node:null;
   if(!some.length&&!news&&words(search).length)return null;
   return h('section',{class:'card'},[
-    h('div',{class:'cardhead'},[h('h2',{},[h('span',{text:title+' '}),add?h('span',{class:'muted',text:count}):null]),
+    h('div',{class:'cardhead'},[h('h2',{},[h('span',{text:title+' '}),counted?h('span',{class:'muted',text:count}):null]),
       add?opener(add[0],key,add[1],'','primary'):null]),
     hint?h('p',{class:'hint',text:hint}):null,news,rows(some.map(make))]);
 }
@@ -160,12 +166,14 @@ function draw(){
   [card('Skills',state.bank_ok?'What you can claim, and where. A resume can name only these.'
       :'Your bullet bank cannot be read, so this page cannot say which bullets use a skill, and none can be deleted.',state.skills,
       some(state.skills,'s:',function(s){return [s.name,DEPTH[s.depth]].concat(s.aliases,s.roles);}),skillRow,
-      ['+ Add skill',function(){openSkill(null);}],adds('skill')),
+      ['+ Add skill',function(){openSkill(null);}],adds('skill'),true),
     card('Never claim','Not true of you. Any of these on a resume stops it.',state.never,
       some(state.never,'n:',function(n){return [n.name].concat(n.aliases);}),neverRow,
-      ['+ Add entry',function(){openNever(null);}],adds('never')),
+      ['+ Add entry',function(){openNever(null);}],adds('never'),true),
     card('Allowed numbers','Numbers a summary or a reworded bullet may use. A bullet can always keep its own.',state.numbers,
-      state.numbers.filter(function(n){return editor&&editor.key==='#:'+n.scope||matches(terms,n.items);}),numberRow,null,'')
+      state.numbers.filter(function(n){return editor&&editor.key==='#:'+n.scope||matches(terms,n.items);}),numberRow,null,''),
+    state.words.length?card('Not skills','Your bullets can use these without a question. Remove one, and a new bullet with it is asked about again, unless another bullet has it.',
+      state.words,state.words.filter(function(w){return matches(terms,[w]);}),wordRow,null,'',true):null
   ].forEach(function(c){if(c)list.appendChild(c);});
   if(!list.children.length)list.appendChild(h('p',{class:'muted',text:'Nothing matches.'}));
   fit();
@@ -178,5 +186,5 @@ search.addEventListener('input',function(){asking=null;toTop();draw();note();rem
 def render(state: dict[str, Any], counts: dict[str, int] | None = None) -> str:
     """The page for `factsedit.current(home)`."""
     return editkit.page("facts", "Resume", "What is true about you. Every resume is checked against this.", state, "",
-                        '<input type="search" id="search" maxlength="100" placeholder="Search skills, never-claim and numbers" '
+                        '<input type="search" id="search" maxlength="100" placeholder="Search your facts" '
                         'aria-label="Search facts">', _CSS, _SCRIPT, counts)

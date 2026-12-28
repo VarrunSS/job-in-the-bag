@@ -1,4 +1,5 @@
-"""Change facts.toml one step at a time, for the dashboard app: skills, allowed numbers and the never-claim list.
+"""Change facts.toml one step at a time, for the dashboard app: skills, allowed numbers, the never-claim list and
+the words that are not skills.
 
 The honesty checks rest on this file. So a change that would leave a bullet without its skill is refused, and a
 change that makes the facts stricter is always allowed, with a warning about what it breaks."""
@@ -66,7 +67,7 @@ def current(home: Path) -> dict[str, Any]:
     return {"base": base, "roles": _roles(home), "skills": skills, "bank_ok": bank is not None,
             "numbers": [{"scope": k, "items": v} for k, v in {ANY_ROLE: facts.numbers_allowed, **facts.numbers_by_role}.items()],
             "never": [{"name": n, "aliases": a} for n, a in dict(facts.never_claim_terms()).items()],
-            "can_undo": fileedit.can_undo(home, path, base),
+            "words": facts.not_skills, "can_undo": fileedit.can_undo(home, path, base),
             "last_save": _last_save(fileedit.last_text(home, path, base), facts)}
 
 
@@ -93,6 +94,9 @@ def _last_save(before: Path, new: model.Facts) -> str:
             return f"This puts back the other spellings of {name} on your never-claim list."
     if (old.numbers_allowed, old.numbers_by_role) != (new.numbers_allowed, new.numbers_by_role):
         return "This puts back your allowed numbers."
+    gone = [w for w in old.not_skills if w not in new.not_skills]
+    if gone:
+        return f"This puts {', '.join(gone)} back on your list of words that are not skills."
     return "This puts your facts back as they were before it."
 
 
@@ -279,8 +283,17 @@ def _delete_never(home: Path, text: str, facts: model.Facts, value: Any, now: da
             f"deleted {value} from your never-claim list")
 
 
+def _delete_word(home: Path, text: str, facts: model.Facts, value: Any, now: datetime) -> tuple[str, str]:
+    items = tomllib.loads(text).get("not_skills", {}).get("items", [])
+    if not isinstance(value, str) or value not in items:
+        raise JobInTheBagError(f"{value} is not on your list of words that are not skills" if isinstance(value, str) else "name the word")
+    return (tomledit.set_entry(text, ("not_skills",), "items", items.index(value), None),
+            f"removed {value} from the words that are not skills")
+
+
 _CHANGES = {"add_skill": _add_skill, "edit_skill": _edit_skill, "delete_skill": _delete_skill, "numbers": _numbers,
-            "add_never": _add_never, "edit_never": _edit_never, "delete_never": _delete_never}
+            "add_never": _add_never, "edit_never": _edit_never, "delete_never": _delete_never,
+            "delete_word": _delete_word}
 
 
 def _broken(home: Path, before: model.Facts, after: model.Facts) -> list[str]:

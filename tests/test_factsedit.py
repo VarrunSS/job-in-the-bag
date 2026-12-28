@@ -151,6 +151,18 @@ class FactsEditTest(unittest.TestCase):
         self.save({"numbers": {"scope": "Testco", "items": ["80%", "5s"]}})
         self.assertEqual((self.facts().numbers_allowed, self.facts().numbers_by_role), (["9 years"], {"Testco": ["80%", "5s"]}))
 
+    def test_words_that_are_not_skills_can_be_removed(self):
+        self.file.write_text(self.file.read_text(encoding="utf-8") + '\n[not_skills]\nitems = ["London", "Canary Wharf"]\n', encoding="utf-8")
+        self.assertEqual(factsedit.current(self.home)["words"], ["London", "Canary Wharf"])
+        said = factsedit.save(self.home, factsedit.current(self.home)["base"], {"delete_word": "London"}, NOW)
+        self.assertEqual(said, "removed London from the words that are not skills")
+        now = factsedit.current(self.home)
+        self.assertEqual((now["words"], now["last_save"]), (["Canary Wharf"], "This puts London back on your list of words that are not skills."))
+        with self.assertRaisesRegex(JobInTheBagError, "Paris is not on"):
+            factsedit.save(self.home, now["base"], {"delete_word": "Paris"}, NOW)
+        factsedit.undo(self.home, NOW)
+        self.assertEqual(self.facts().not_skills, ["London", "Canary Wharf"])
+
     def test_never_claim(self):
         self.save({"add_never": {"name": "Rust", "aliases": []}})
         self.assertIn('\n  "Rust",\n]', self.file.read_text(encoding="utf-8"))

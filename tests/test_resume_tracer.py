@@ -237,6 +237,12 @@ class UnknownTechnologyRules(TracerCase):
         self.assertEqual(tracer.unknown_terms("Shipped fast. Then tuned queries.\nReviewed code.", set()), [])
         self.assertEqual(tracer.unknown_terms("Shipped with Scrum.", set()), ["Scrum"])
 
+    def test_a_word_marked_as_not_a_skill_is_for_the_users_bullets_only(self):
+        facts = model.Facts(not_skills=["London", "Kafka"])
+        self.assertEqual(tracer.source_text_problems("Moved the London team.", facts, "Testco"), [])
+        self.assertTrue(tracer.source_text_problems("Moved the team to Kafka.", facts, "Testco"))   # by hand in the file
+        self.assertNotIn("london", tracer.known_words(facts))   # what a tailored text is judged by
+
     def test_everyday_short_forms_are_not_skills(self):
         for word in ("PR", "PRs", "MRs", "PoC", "POCs", "MVPs", "SMEs", "RFP", "SOWs", "CFO", "EMEA", "GBP", "Q3", "H1", "P1", "PDFs", "IDs", "UI", "January"):
             self.assertEqual(tracer.unknown_terms(f"Reviewed the {word} with others.", set()), [], word)
