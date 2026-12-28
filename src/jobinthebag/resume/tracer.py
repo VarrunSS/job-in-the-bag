@@ -1150,19 +1150,7 @@ def source_text_problems(text: str, facts: Facts, role: str, extra_known: str = 
     facts skill it names confirmed and strong for the role and free of placement limits, and no other
     technology word unless facts.toml (or `extra_known`, text the user already approved) has it. Words the user marked
     as not a skill pass here only: a tailored text is not judged by them."""
-    out: list[str] = []
-    if any(d in text for d in DASHES):
-        out.append("an en or em dash; use a comma, a colon or a hyphen")
-    for p, aliases in [(b, []) for b in facts.banned] + facts.never_claim_terms():
-        if claim_hit(text, p, aliases):
-            out.append(f"{p!r} (banned wording or a never_claim item)")
-    chars = format_characters(text)
-    if chars:
-        out.append(f"invisible character {', '.join(chars)}")
-    mixed = mixed_script_words(text)
-    if mixed:
-        out.append(f"mixed-script word {mixed[0]!r}")
-    matcher = SkillMatcher(facts)
+    out, matcher = _prose_problems(text, facts), SkillMatcher(facts)
     for sk in matcher.skills_in(text):
         if not sk.allowed_in(role):
             out.append(f"{sk.name} is not confirmed for {role}")
@@ -1170,10 +1158,43 @@ def source_text_problems(text: str, facts: Facts, role: str, extra_known: str = 
             out.append(f"{sk.name} is working knowledge in {role}, so it cannot be in a bullet")
         if sk.placement:
             out.append(f"{sk.name} is limited to {_where(sk)}")
+    return out + _unknown_problems(text, facts, extra_known, matcher)
+
+
+def top_text_problems(text: str, facts: Facts, extra_known: str = "") -> list[str]:
+    """The same for the headline or summary of the main resume, where a skill has to be strong in any one job."""
+    out, matcher = _prose_problems(text, facts), SkillMatcher(facts)
+    for sk in matcher.skills_in(text):
+        if not sk.strong_somewhere:
+            out.append(f"{sk.name} is working knowledge in every job, so it cannot be in the headline or summary")
+        if sk.placement:
+            out.append(f"{sk.name} is limited to {_where(sk)}")
+    return out + _unknown_problems(text, facts, extra_known, matcher)
+
+
+def fixed_text_problems(text: str, facts: Facts) -> list[str]:
+    """What no text of a resume may have, also where no plan rewrites it: a never_claim item, or an invisible or
+    mixed-script character."""
+    out = [f"{p!r} is on your never-claim list" for p, aliases in facts.never_claim_terms() if claim_hit(text, p, aliases)]
+    return out + _character_problems(text)
+
+
+def _character_problems(text: str) -> list[str]:
+    chars, mixed = format_characters(text), mixed_script_words(text)
+    return ([f"invisible character {', '.join(chars)}"] if chars else []) + ([f"mixed-script word {mixed[0]!r}"] if mixed else [])
+
+
+def _prose_problems(text: str, facts: Facts) -> list[str]:
+    out = ["an en or em dash; use a comma, a colon or a hyphen"] if any(d in text for d in DASHES) else []
+    out += [f"{p!r} (banned wording or a never_claim item)" for p, aliases in [(b, []) for b in facts.banned] + facts.never_claim_terms()
+            if claim_hit(text, p, aliases)]
+    return out + _character_problems(text)
+
+
+def _unknown_problems(text: str, facts: Facts, extra_known: str, matcher: SkillMatcher) -> list[str]:
     plain = {k for w in facts.not_skills if not names_technology(w) for k in _keys(fold(w))}
-    for word in unknown_terms(text, known_words(facts, extra_known) | plain, matcher):
-        out.append(f"{word!r} is not in facts.toml (add it as a skill first, only if it is true)")
-    return out
+    return [f"{word!r} is not in facts.toml (add it as a skill first, only if it is true)"
+            for word in unknown_terms(text, known_words(facts, extra_known) | plain, matcher)]
 
 
 def _check_dashes(rep: Report, segs: list[Seg]) -> None:

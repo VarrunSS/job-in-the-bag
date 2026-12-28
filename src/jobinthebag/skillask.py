@@ -85,8 +85,10 @@ def _phrases(words: list[str], text: str) -> list[list[str]]:
     return out
 
 
-def questions(text: str, skills: list[str], facts: model.Facts, role: str, approved: str, problems: list[str]) -> list[dict[str, Any]]:
-    """What to ask about the skills behind `problems`, for a bullet of `role` with this text and these skill labels."""
+def questions(text: str, skills: list[str], facts: model.Facts, role: str, approved: str, problems: list[str],
+              roles: list[str] | None = None) -> list[dict[str, Any]]:
+    """What to ask about the skills behind `problems`, for a bullet of `role` with this text and these skill labels. For the
+    headline and summary the role is "", and the user picks from `roles`."""
     matcher, out = SkillMatcher(facts), {}
 
     def behind(*starts: str) -> bool:
@@ -94,7 +96,7 @@ def questions(text: str, skills: list[str], facts: model.Facts, role: str, appro
 
     def add(word: str, name: str, kind: str, at: list[str]) -> None:
         out.setdefault(name_key(name), {"word": word, "name": name, "kind": kind, "role": role, "at": at,
-                                        "can_skip": kind == "new" and not names_technology(word)})
+                                        "can_skip": kind == "new" and not names_technology(word)} | ({"roles": roles} if roles else {}))
 
     unknown = [w for w in unknown_terms(text, known_words(facts, approved), matcher) if behind(f"{w!r} is not in facts")]
     new = [" ".join(p) for p in _phrases(unknown, text)]
@@ -167,7 +169,9 @@ def learn(text: str, path: Path, facts: model.Facts, items: list[dict[str, Any]]
             names.append("")
             facts = model.facts_from(tomllib.loads(text), path)
             continue
-        roles = list(dict.fromkeys([role, *item["roles"]]))
+        roles = [r for r in dict.fromkeys([role, *item["roles"]]) if r]
+        if not roles:
+            raise Refused([f"choose where you used {item['name']}"])
         problems = [f"{r!r} is not a role (work name) in any track" for r in roles if r not in known]
         refuse(problems + never_claim_clashes([item["name"]], facts))
         old = find_skill(facts, item["name"])

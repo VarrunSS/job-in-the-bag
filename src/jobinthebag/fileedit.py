@@ -2,11 +2,12 @@
 checks on what was typed.
 
 A save is worked out and checked in memory first, so a refusal leaves the file as it was. Before the file is
-replaced, its old text goes to <home>/backups/<name>-<hash of the new text>.toml. Undo is there while the file
+replaced, its old text goes to <home>/backups/<name>-<hash of the new text>, with the ending of the file. Undo is there while the file
 still has that hash, so it can never undo a later change, and a crash at any point leaves a whole file."""
 from __future__ import annotations
 
 import contextlib
+import glob
 import hashlib
 import json
 import os
@@ -74,12 +75,16 @@ def read(path: Path) -> bytes:
 def _backup(home: Path, path: Path, after: str, by: str = "") -> Path:
     """Where the text that was replaced by the text with hash `after` is kept. `by` keeps the backups of a save that
     changes more than this file apart, so that undoing this file alone cannot undo half of it."""
-    return home / "backups" / f"{by}{path.stem}-{after[:16]}.toml"
+    return home / "backups" / f"{by}{path.stem}-{after[:16]}{path.suffix}"
 
 
-def _drop_backups(home: Path, path: Path, keep: Path, by: str = "") -> None:
+def _backups(home: Path, path: Path, by: str) -> list[Path]:
+    return list((home / "backups").glob(f"{by}{glob.escape(path.stem)}-*{path.suffix}"))
+
+
+def _drop_backups(home: Path, path: Path, keep: Path | None, by: str = "") -> None:
     """Best effort: an old backup that stays behind is harmless, since it only fits its own hash."""
-    for old in (home / "backups").glob(f"{by}{path.stem}-*.toml"):
+    for old in _backups(home, path, by):
         if old != keep:
             with contextlib.suppress(OSError):
                 old.unlink()
@@ -164,10 +169,24 @@ def check_undo(home: Path, path: Path, by: str = "") -> Path:
     """The backup an undo would put back."""
     backup = _backup(home, path, digest(read(path)), by)
     if not backup.is_file():
-        if any((home / "backups").glob(f"{by}{path.stem}-*.toml")):
+        if _backups(home, path, by):
             raise JobInTheBagError(f"your {path.name} changed after that save, so undo would lose the later change")
         raise JobInTheBagError("there is nothing to undo")
     return backup
+
+
+def group_undo(home: Path, files: list[Path], by: str) -> list[tuple[Path, Path]]:
+    """What takes back the last save of a page that may change any of `files`: each (path, backup) of that save. Empty when
+    there was none. Raises when one of its files changed since."""
+    kept = [p for p in files if _backups(home, p, by)]
+    return [(p, check_undo(home, p, by)) for p in kept]
+
+
+def forget_others(home: Path, files: list[Path], saved: list[Path], by: str) -> None:
+    """After a save of `saved`: the page's undo is for that save only, so what an older one kept of the other files goes."""
+    for path in files:
+        if path not in saved:
+            _drop_backups(home, path, None, by)
 
 
 def put_all_back(files: list[tuple[Path, Path]], then: Callable[[], None] | None = None) -> None:

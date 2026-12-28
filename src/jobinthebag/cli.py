@@ -22,6 +22,7 @@ from jobinthebag import (
     mydata,
     outcomes,
     profileedit,
+    resumeedit,
     setupedit,
     skillask,
     stats,
@@ -319,6 +320,25 @@ def cmd_facts_set(args: argparse.Namespace) -> int:
 
 def cmd_facts_undo(args: argparse.Namespace) -> int:
     print(factsedit.undo(get_home(), db.utcnow()))
+    return 0
+
+
+def cmd_resume_show(args: argparse.Namespace) -> int:
+    print(json.dumps(resumeedit.current(get_home()), ensure_ascii=True))
+    return 0
+
+
+def cmd_resume_set(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(resumeedit.save(home, *_base_and_changes(args, "resume"), db.utcnow()))
+    _refresh_dashboard(home)
+    return 0
+
+
+def cmd_resume_undo(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(resumeedit.undo(home, db.utcnow()))
+    _refresh_dashboard(home)
     return 0
 
 
@@ -725,6 +745,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("id")
     s.add_argument("--yes", action="store_true", help="do it; without this nothing changes")
     s.set_defaults(func=cmd_data_delete)
+    g = sub.add_parser("resume", help="read or change your main resume, as the desktop app does")
+    rsub = g.add_subparsers(dest="resume_command", required=True)
+    rsub.add_parser("show", help="print the main resume as JSON").set_defaults(func=cmd_resume_show)
+    s = rsub.add_parser("set", help='make one change: {"base": "<from show>", "changes": {"headline": "<text>"}}')
+    x = s.add_mutually_exclusive_group(required=True)
+    x.add_argument("--json")
+    x.add_argument("--file")
+    s.set_defaults(func=cmd_resume_set)
+    rsub.add_parser("undo", help="put the main resume back as it was before the last save").set_defaults(func=cmd_resume_undo)
     g = sub.add_parser("bullets", help="read or change your bullet bank, as the desktop app does")
     bsub = g.add_subparsers(dest="bullets_command", required=True)
     bsub.add_parser("show", help="print the bullets as JSON").set_defaults(func=cmd_bullets_show)
