@@ -10,7 +10,7 @@ For each strong job, produce a tailored resume that:
 ## User data (profile folder)
 | File | Format | Holds |
 |---|---|---|
-| `tracks/<name>.json` | [JSON Resume](https://jsonresume.org/schema) | One base resume per track: `basics` (name, label = headline, summary, contact, `rightToWork`), `work[]` (name, position, startDate, endDate, `summary`, highlights[], `techStack[]`), `skills[]` (name = category, keywords[]), `projects[]`, `education[]`, `sections[]` (a JobInTheBag extension: name, lines[]), `meta.labels` |
+| `tracks/<name>.json` | [JSON Resume](https://jsonresume.org/schema) | One base resume per track: `basics` (name, label = headline, summary, contact, `rightToWork`), `work[]` (name, position, startDate, endDate, `summary`, highlights[], `techStack[]`), `skills[]` (name = category, keywords[]), `projects[]`, `education[]`, `sections[]` (a JobInTheBag extension: name, lines[]), `meta.labels`. The dashboard app adds `work[].bullets[]`, `meta.order`, `meta.hidden` and `meta.word` (see below) |
 | `bullets.toml` | TOML | The approved bullet bank: `[[bullet]]` with `id`, `role` (company name as in `work[].name`), `text`, optional `tags`, `skills`, `tracks`. An optional `[most.<track>]` table gives the most bullets of each company on one resume, such as `Examplecorp = 6`; a new plan over it fails the check `bullet-limit` |
 | `facts.toml` | TOML | What is true: `[skills.<name>]` with `depth = "strong" or "working"`, `roles = [...]`, optional `aliases`, `placement`, `depth_by_role` and `years`; `[numbers]` with `allowed = ["40%", "12s to 4s", ...]`; `[wording]` with `banned = [...]`; `[never_claim]` with `items = [...]`; `[not_skills]` with `items = [...]`, words such as a place name that the user's own bullets may use though they look like skills |
 
@@ -23,6 +23,11 @@ Two facts forms are richer, and the plain forms keep working:
   ```
   A role's numbers reach only the bullets of that role, never the headline or summary.
 - A `never_claim` item is text, or `{ name = "Kubernetes", aliases = ["K8s"] }`. Matching ignores case, dots, hyphens and spaces ("Ph.D." is "PhD") and accepts inflections, but a short form such as "K8s" counts only when it is listed as an alias.
+
+The app's fields in a track (`resume/base.py` reads them; the design is in [my-resume.md](my-resume.md)):
+- `work[].bullets[]` lists the bullets the main resume shows: an id from `bullets.toml`, or `{"text": ...}` for a line that is not in the bank. The words come from the bank, so an edited bullet is current here too. Without this field, `highlights` is used as it is. A merge of wordings keeps the merged bullet's place.
+- `meta.order` and `meta.hidden` name sections: `summary`, `skills`, `experience`, `projects`, `education`, or `section:<name>`. Summary, skills and experience cannot be hidden.
+- `meta.word` is `{"sha", "parts"}`: what was changed in the app since the DOCX with that hash was imported. While it matches the present file, resumes use the built-in layout.
 
 Fixed context lines, all copied from the track and never changed by a plan (`fixed-fields` fails any difference):
 - `basics.rightToWork` (a jsonresume extension, text) is rendered as its own line under the contact line.

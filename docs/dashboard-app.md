@@ -63,6 +63,22 @@ After the first-time setup, email alerts, job boards and resume tracks are chang
 
 In Bullets, Facts and Gaps, a list of more than 10 items scrolls in its own box, so the sections below it stay in reach. The app keeps your place in each list after a save or refresh.
 
+## See and edit your main resume
+
+The **Resume** tab opens on **My resume**: the main resume that every tailored one starts from. Fix something here once, and every resume made after that has it. Scoring reads the same version.
+
+- **Edit** and **Remove** appear when you point at a part, or all the time on a touch screen. One part is open at a time, and each is saved on its own.
+- **What goes on as it is:** your contact details, jobs, projects, education and other sections, such as languages. **What is a starting point:** the headline, summary, skills, tech stack lines and bullets, which are picked or reworded for each job. Each open part says which it is.
+- **Bullets are chosen here and written in Bullets.** **Change bullets** switches, adds, moves or takes off a bullet of that job. Taking one off leaves it in Bullets. A line that is only on the resume says **Not in your Bullets**, and **Add to Bullets** starts a new bullet from it.
+- **The headline and summary are checked against your facts.** A skill you have not listed is asked about, as in Bullets, with the companies where you used it. Skills and tech stack lines take only skills that are in Facts.
+- **A company cannot be renamed,** because your bullets and skills go by its name. Removing a job removes its bullets from Bullets too, and says how many first. Your facts stay.
+- **Arrange sections** moves the sections, and hides projects, education or any of your own sections. A hidden section stays here and is left out of new resumes.
+- **Your own Word file:** it prints your contact details, jobs and education by itself. When you change one of those here, the page says that the file is behind, and new resumes use the built-in layout until you change the file in Word and import it again.
+- **Resumes you have already tailored stay as they are.** Tailor a job again to use an edit in it.
+- **Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.
+
+**Start over**, at the foot of the page, clears the resume with its bullets, facts and gap answers, and opens the setup at the step that adds a resume. Your preferences, job sources, jobs and exported resumes stay. Export the resumes that are ready first: they need the old facts. The backup is under **Your data** in Preferences as **Resume only**, and goes back into the profile it came from. Start over is not offered with more than one resume track, or when the resume is outside your profile folder.
+
 ## Edit your bullets
 
 **Bullets**, in the **Resume** tab, lists your approved bullets by role, with search. You can add, edit or delete one at a time.
@@ -127,7 +143,7 @@ Gaps that have no topic yet are grouped by the gap interview in Claude. The page
 
 ## Clear your data, and bring it back
 
-**Your data**, at the end of the **Preferences** tab, has two choices:
+To clear only your resume, use [Start over](#see-and-edit-your-main-resume) on My resume. **Your data**, at the end of the **Preferences** tab, has two more choices:
 
 - **Clear my profile** takes your preferences, resume, bullets, facts and gap answers. Your jobs stay.
 - **Clear everything** takes your jobs, their notes and the resumes made for them too.
@@ -143,7 +159,7 @@ After you change profiles, the Jobs tab says when some open jobs were scored aga
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, open to apply, remove, undoing those, hiding the gap line, restore, export, check, saving or undoing preferences, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
+- **It runs only a fixed set of commands:** mark, open to apply, remove, undoing those, hiding the gap line, restore, export, check, saving or undoing preferences, the main resume, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
 - **It asks Claude for two things only:** to sort your resume, during setup and when you choose **Read my resume**, and to help with a bullet when you choose **Write it for me**, **Try again** or another place for it.
 - **It opens only** resumes, their folders and job postings.
 

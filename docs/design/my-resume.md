@@ -1,6 +1,6 @@
 # My resume: see and edit the main resume in the app
 
-Status: approved, being built.
+Status: built.
 
 ## Why
 Every tailored resume starts as a copy of the user's main resume (`tracks/<name>.json`), but the app never shows it, and after the first-time setup the app cannot change most of it. A wrong date or a new project means editing JSON by hand. The user should fix something once, and have every resume made after that carry it.

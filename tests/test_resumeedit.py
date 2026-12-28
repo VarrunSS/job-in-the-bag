@@ -81,8 +81,8 @@ class TextParts(ResumeEditCase):
 
     def test_contact(self):
         before = self.files()
-        self.save(self.contact(phone="+44 7700 900999", place="Leeds, UK", links=["https://example.com/sam/code"], authorization=""))
-        for want in ("+44 7700 900999", "Leeds, UK"):
+        self.save(self.contact(phone="+44 20 7946 0999", place="Leeds, UK", links=["https://example.com/sam/code"], authorization=""))
+        for want in ("+44 20 7946 0999", "Leeds, UK"):
             self.assertIn(want, self.text())
         for gone in ("7946 0000", "London, GB", "Authorised"):
             self.assertNotIn(gone, self.text())

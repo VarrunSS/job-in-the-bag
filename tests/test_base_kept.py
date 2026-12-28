@@ -35,7 +35,7 @@ class KeptTest(TailorCase):
 
     @staticmethod
     def new_phone(data):
-        data["basics"]["phone"] = "+44 7700 900999"
+        data["basics"]["phone"] = "+44 20 7946 0999"
         data["work"][0]["startDate"] = "2011-01"
 
     def test_an_edit_does_not_reach_a_ready_resume(self):
@@ -96,9 +96,9 @@ class KeptTest(TailorCase):
         key = self.to_ready()
         self.edit(self.new_phone)
         workflow.request_tailor(self.home, key, NOW)
-        self.assertNotIn("900999", self.text(key))
+        self.assertNotIn("7946 0999", self.text(key))
         self.submit(self.tailor_pass(), SEND)
-        self.assertIn("900999", self.text(key))
+        self.assertIn("7946 0999", self.text(key))
 
     def test_each_plan_keeps_the_resume_of_its_own_track(self):
         key = self.to_ready()

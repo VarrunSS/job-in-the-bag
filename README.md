@@ -160,9 +160,10 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | `dashboard` | Writes the dashboard, a single offline HTML page, and prints its path (`--app` prints it for the dashboard app instead) |
 | `setup show`, `docx`, `draft`, `keep`, `set` | The steps of the first-time setup, as the dashboard app does them |
 | `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
+| `resume show`, `set`, `undo` | Reads your main resume, changes one part of it, and restores it |
 | `bullets show`, `set`, `undo` | Reads your bullet bank, adds, edits or deletes one bullet, and restores it |
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |
-| `data show`, `clear`, `restore`, `delete` | Clears your profile or everything into a backup, and restores or deletes a backup |
+| `data show`, `clear`, `restore`, `delete` | Clears your profile, your resume alone, or everything into a backup, and restores or deletes a backup |
 | `gaps show`, `set`, `undo`, `later` | Reads the gap topics that wait for you, stores one answer, takes back the last one, and hides the gap prompt on the dashboard until a new gap turns up |
 | `export KEY` | Makes the PDF for a job that is ready |
 | `tailor KEY` | Tailors a job in the next run, outside the per-run limit and even below the threshold |

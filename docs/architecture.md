@@ -90,13 +90,14 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `restore KEY` | Brings back a filtered-out job. |
 | `remove KEY` and `unremove KEY` | Soft delete a job, and undo that. |
 | `forget KEY [--yes]` | Deletes a job and the data and files kept for it. |
-| `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default), `bullets`, `facts`, `gaps`, `preferences` or `setup`. |
+| `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default), `resume`, `bullets`, `facts`, `gaps`, `preferences` or `setup`. |
 | `profile show`, `set`, `undo` | Reads, changes and restores the search preferences, as the desktop app does. |
+| `resume show`, `set`, `undo` | Reads the main resume in parts, changes one of them, and restores it, as the desktop app does. |
 | `bullets show`, `set`, `undo` | Reads the bullet bank, adds, edits or deletes one bullet or merges several wordings into one, and restores them, as the desktop app does. |
 | `facts show`, `set`, `undo` | Reads the facts, changes one skill, never-claim entry or list of numbers, and restores them, as the desktop app does. |
 | `stats [--since D] [--json]` | Response and interview rates, funnel counts and threshold suggestions. |
 | `gaps list`, `tag`, `retopic`, `answer`, `done`, `due` | The gap interview (see "Gap interview"). |
-| `data show`, `clear`, `restore`, `delete` | Moves the profile (`clear profile`) or everything (`clear all`) into a backup, puts one back, and deletes one for good. `clear` and `delete` change nothing without `--yes`. |
+| `data show`, `clear`, `restore`, `delete` | Moves the profile (`clear profile`), the resume with its bullets, facts and gap answers (`clear resume`) or everything (`clear all`) into a backup, puts one back, and deletes one for good. `clear` and `delete` change nothing without `--yes`. |
 | `gaps show`, `set`, `undo`, `later` | Reads the waiting topics, stores one answer, and takes back the last one, as the desktop app does. `later` hides the dashboard's gap prompt until a new topic turns up. |
 
 ## State (SQLite)
@@ -181,7 +182,7 @@ A track can carry a DOCX template (`tracks/<name>.docx` plus `<name>.docx.map.js
 
 `jobinthebag check KEY --plan FILE` and `jobinthebag render KEY --plan FILE` try a plan without adopting it: the plan is copied to `work/<key>/plan-adhoc.json`, results go to `check-adhoc.json`, `resume-adhoc.json` and `resume-adhoc.txt`, and a render goes to its own output folder, keyed `<key>-adhoc`. The job's own `plan.json`, `resume.*` and `check.json` (the ones the critic saw) are never touched by these commands.
 
-When a job becomes `ready`, the engine records the SHA-256 of `plan.json`, `bullets.json`, the track JSON and `facts.toml` in a `ready` event. `bullets.json` holds the bullets the plan picked, as they were (`resume/picked.py`), so a later change to `bullets.toml` counts for new resumes only: it neither rewrites this one nor stops its export. A plan from before that file existed gets one just before the bank first changes in the app or through a gap answer. The copy names the plan it is for, and one for another plan is not used. `jobinthebag export KEY` then:
+When a job becomes `ready`, the engine records the SHA-256 of `plan.json`, `bullets.json`, `base.json`, the track JSON and `facts.toml` in a `ready` event. `bullets.json` holds the bullets the plan picked, as they were (`resume/picked.py`), so a later change to `bullets.toml` counts for new resumes only: it neither rewrites this one nor stops its export. A plan from before that file existed gets one just before the bank first changes in the app or through a gap answer. `base.json` keeps the main resume the same way, with its bullets filled in (`resume/base.py`), so editing, arranging or removing part of it later changes new resumes only. Each copy names the plan it is for, and one for another plan is not used. `jobinthebag export KEY` then:
 - **refuses**, even with `--force`, when `plan.json` or `bullets.json` differs from the recorded hash: a resume the critic never saw is not exported (run `jobinthebag tailor KEY` to review it again);
 - **warns** (a `warning:` line after the result) when the track or `facts.toml` changed since, and still exports if the check passes.
 
