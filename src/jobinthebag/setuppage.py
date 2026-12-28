@@ -4,10 +4,12 @@ Like the other tabs it writes nothing itself. It hands a file or pasted text to 
 file, asks Claude to sort the text and has the engine check the answer. The user then confirms it here."""
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from jobinthebag import editkit
 from jobinthebag.dashboard import esc
+from jobinthebag.resume.tracer import number_words
 from jobinthebag.setupedit import KEPT, MAX_TEXT
 
 _CSS = """
@@ -31,6 +33,7 @@ color:var(--text);resize:vertical}
 .parts li{border-top:6px solid var(--line);padding-top:6px;overflow-wrap:anywhere}
 .parts .done{border-color:var(--ok);color:var(--ok)}
 .parts .now{border-color:var(--accent);color:var(--accent);font-weight:650}
+@media (max-width:480px){.parts{gap:4px;font-size:11.5px}}
 .won{max-width:760px;margin:16px 0 0;padding:9px 14px;border-radius:10px;background:var(--ok-bg);color:var(--ok);font-weight:550}
 .entry{display:flex;gap:10px 12px;align-items:flex-start;border-top:1px solid var(--line);padding:14px 0}
 .entry .body{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
@@ -44,6 +47,7 @@ color:var(--text);resize:vertical}
 .opts{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
 .entry .opts{margin:10px 0 0}
 .opt{border-radius:999px}
+mark{background:var(--accent-bg);color:var(--accent);font-weight:600;border-radius:4px;padding:0 3px}
 :root:root .step button.opt[aria-pressed=true]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
 .grp{display:flex;gap:4px 14px;align-items:baseline;flex-wrap:wrap}
 .grp h3{margin-top:14px}
@@ -403,22 +407,44 @@ function holders(){
   return out;
 }
 function nowSays(t){var r=draft.reworded||{};return Object.prototype.hasOwnProperty.call(r,t)?r[t]:t;}
-function spot(number,t){   /* where the number stands, as a whole number */
-  var m=new RegExp('(^|[^\\\\d.,])('+number.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&').replace(/(\\d)(?=\\d)/g,'$1,?')+')(?!\\\\d|[.,]\\\\d)','i').exec(t);return m?{at:m.index+m[1].length,as:m[2]}:null;
+var WORDS=NUMBER_WORDS;   /* the engine reads "five" as 5, so the page has to find it too */
+function spots(number,t){   /* every place the number stands as a whole number, in digits or in words */
+  var forms=[number.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&').replace(/(\\d)(?=\\d)/g,'$1,?').replace(/%$/,'\\\\s?%')];
+  Object.keys(WORDS).forEach(function(w){if(WORDS[w]===number)forms.push(w+'(?![a-z])');});
+  var rx=new RegExp('(^|[^\\\\w.,])('+forms.join('|')+')(?!\\\\d|[.,]\\\\d)','gi'),all=[],m;
+  while((m=rx.exec(t)))all.push({at:m.index+m[1].length,as:m[2]});
+  /* The 8 of ".NET 8" is a version, unless there is no other. */
+  var own=all.filter(function(x){var before=t.slice(0,x.at).toLowerCase();return !draft.skills.some(function(s){var n=s.name.toLowerCase()+' ';return before.slice(-n.length)===n;});});
+  return own.length?own:all;
 }
-function numberLabel(number,t){
-  var x=spot(number,t);if(!x)return number;
-  var here=x.as,next=/^ ([a-z]+)/i.exec(t.slice(x.at+here.length));
-  return next&&!/^(a|an|and|as|at|by|for|from|in|into|of|on|or|per|the|to|with|while|using|across|through|over|within)$/i.test(next[1])?here+' '+next[1]:here;
+function numberLabel(number,t){   /* "7 engineers", "team of 9", "last five": enough to know which one it is */
+  var x=spots(number,t)[0];if(!x)return number;
+  var after=t.slice(x.at+x.as.length),more='',m;
+  for(var i=0;i<3&&(m=/^([ -])([a-z][\\w'\\u2019-]*)/i.exec(after));i++){
+    if(/^(a|an|and|are|as|at|by|for|from|has|have|in|into|is|of|on|or|per|than|that|the|to|was|were|who|with|while|using|across|through|over|within)$/i.test(m[2])||/ing$/i.test(m[2])&&!/^(engineering|training|testing|banking|marketing)$/i.test(m[2]))break;
+    more+=m[0];after=after.slice(m[0].length);
+    if(/[^s]s['\\u2019]?$/i.test(m[2])||/^(people|staff)$/i.test(m[2]))break;
+  }
+  if(more)return x.as+more.replace(/['\\u2019]s?$/,'');
+  m=/(?:[a-z]+ (?:of|to)|last|past|first|top|next) $/i.exec(t.slice(0,x.at));return (m?m[0]:'')+x.as;
+}
+function marked(t,numbers){   /* the sentence, with its numbers marked */
+  var all=[],from=0,kids=[];
+  function plain(to){if(to>from)kids.push(h('span',{text:t.slice(from,to)}));}
+  numbers.forEach(function(x){all=all.concat(spots(x.number,t));});
+  all.sort(function(a,b){return a.at-b.at;}).forEach(function(x){if(x.at<from)return;plain(x.at);kids.push(h('mark',{text:x.as}));from=x.at+x.as.length;});
+  plain(t.length);return h('p',{},kids);
 }
 function sentences(){
   var by={},out=[],there=holders().map(function(x){return x.get();});
   draft.numbers.forEach(function(x){
     if(!by[x.text]){by[x.text]={text:x.text,numbers:[]};if(there.indexOf(nowSays(x.text))>=0)out.push(by[x.text]);}
     by[x.text].numbers.push(x);});
+  function first(x){var s=spots(x.number,x.text)[0];return s?s.at:1e9;}
+  out.forEach(function(s){s.numbers.sort(function(a,b){return first(a)-first(b);});});   /* as they are read */
   return out;
 }
-function stillThere(x){var t=nowSays(x.text);return x.off&&(t===x.text||!!spot(x.number,t));}
+function stillThere(x){var t=nowSays(x.text);return x.off&&(t===x.text||!!spots(x.number,t).length);}
 function numbersPage(){
   return [title('Can you explain these numbers?'),p('Interviewers ask about them. Tap a number that you could not explain, then reword its sentence.','muted')]
     .concat(sentences().map(function(s,i){
@@ -429,7 +455,7 @@ function numbersPage(){
           touch();var old=nowSays(s.text);holders().forEach(function(x){if(x.get()===old)x.set(area.value);});
           draft.reworded=draft.reworded||{};draft.reworded[s.text]=area.value;grow(area);});
       }
-      return h('div',{class:'entry'},[h('div',{class:'body'},[area?h('label',{for:id,text:'Say it without '+off.map(function(x){return x.number;}).join(' and ')}):p(t),area,
+      return h('div',{class:'entry'},[h('div',{class:'body'},[area?h('label',{for:id,text:'Say it without '+off.map(function(x){return (spots(x.number,s.text)[0]||{as:x.number}).as;}).join(' and ')}):marked(t,s.numbers),area,
         h('div',{class:'opts'},s.numbers.map(function(x,k){
           var b=opt(numberLabel(x.number,s.text),function(){return !x.off;},function(){
             var no=!x.off;draft.numbers.forEach(function(y){if(y.number===x.number)y.off=no;});keepPlace(no?id:'o'+i+'-'+k);},'I can explain '+numberLabel(x.number,s.text));
@@ -593,7 +619,7 @@ window.addEventListener('message',function(e){
   else if(m.type==='draft'){draft=m.draft;made={text:source,pictures:pictures};at='about';won='';opened={};go('review');keepIt();}
   else if(m.type==='failed'){if(m.stuck){waiting=String(m.error||'');go('stuck');}else failed(String(m.error||'Something went wrong.'));}
 });
-""".replace("MAX_TEXT", str(MAX_TEXT)).replace("v:KEPT", f"v:{KEPT}")
+""".replace("MAX_TEXT", str(MAX_TEXT)).replace("v:KEPT", f"v:{KEPT}").replace("=NUMBER_WORDS;", f"={json.dumps(number_words())};")
 
 
 def render(state: dict[str, Any]) -> str:

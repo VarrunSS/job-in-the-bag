@@ -191,6 +191,30 @@ await runTests({
     p.to(NUMBERS); p.click("I can explain 1,200 people"); p.type("n1", "Helped 1,200 people."); p.next();
     assert.equal(p.h2(), NUMBERS); p.type("n1", "Helped 11,200 people."); p.next(); assert.equal(p.h2(), REST);
   },
+  "a number is named in the words of its sentence, in the order they are read"() {
+    const TEXT = "Lead engineer with 12+ years in Go, the last five delivering to clients. Led 7 engineers building a platform for 1,000+ ACME accountants, and a cross-functional team of 9 taking it to three healthcare customers' own clouds on Go 7 and S3.";
+    const p = review(d => { d.work[0].bullets[1].text = TEXT; d.numbers = ["1000+", "5", "3", "12+", "7", "9"].map(number => ({ number, text: TEXT })); });
+    p.to(NUMBERS);
+    const said = p.list.all().filter(n => (n.attrs["aria-label"] ?? "").startsWith("I can explain ")).map(n => n.textContent);
+    assert.deepEqual(said, ["12+ years", "last five", "7 engineers", "1,000+ ACME accountants", "team of 9", "three healthcare customers"]);
+    const marks = p.list.all().filter(n => n.tag === "mark");
+    assert.deepEqual(marks.map(n => n.textContent), ["12+", "five", "7", "1,000+", "9", "three"]);   // not the 7 of Go 7, nor the 3 of S3
+    assert.ok(p.text().includes(TEXT));   // the sentence itself is as it was
+  },
+  "labels of other shapes"() {
+    const cases = [["40%", "Cut costs by 40%.", "40%"], ["12", "Ran a 12-person team.", "12-person team"], ["2x", "Doubled the output.", "Doubled"], ["6", "From 18s to 6 seconds.", "6 seconds"], ["2", "Cut it from 9 seconds to 2 by caching.", "seconds to 2"],
+      ["99.9%", "Kept 99.9% uptime across regions.", "99.9% uptime"], ["15", "Fifteen people joined.", "Fifteen people"], ["100", "Served hundreds of users.", "hundreds"]];
+    for (const [number, text, label] of cases) {
+      const p = review(d => { d.work[0].bullets[1].text = text; d.numbers = [{ number, text }]; });
+      p.to(NUMBERS); assert.ok(p.button("I can explain " + label), text);
+    }
+  },
+  "a number written as a word has to go too"() {
+    const p = review(d => { d.work[0].bullets[1].text = "Ran five teams."; d.numbers = [{ number: "5", text: "Ran five teams." }]; });
+    p.to(NUMBERS); p.click("I can explain five teams"); assert.match(p.text(), /Say it without five/);
+    p.type("n0", "Led five teams."); p.next(); assert.equal(p.h2(), NUMBERS); assert.match(p.id("savemsg").textContent, /Reword/);
+    p.type("n0", "Led several teams."); p.next(); assert.equal(p.h2(), REST);
+  },
   "a sentence that is gone is not asked about"() {
     const p = review(); p.to("Examplecorp"); p.click("Edit bullet 2 of Examplecorp"); p.click("Remove bullet 2 of Examplecorp");
     p.to(NUMBERS); assert.doesNotMatch(p.text(), /Led 12/);

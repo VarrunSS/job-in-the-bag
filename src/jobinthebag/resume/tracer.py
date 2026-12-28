@@ -295,6 +295,12 @@ def _word_number(m: re.Match[str]) -> str:
     return _MULTIPLE_WORDS.get(word) or _WORD_VALUES[re.sub(r"(?:s|d)$", "", word)]
 
 
+def number_words() -> dict[str, str]:
+    """Every word that counts as a number, with the number it counts as: five is 5, doubled is 2x."""
+    forms = [*_WORD_VALUES, *_MULTIPLE_WORDS, *(w + "s" for w in _SCALE_WORDS), *(w + e for w in ("double", "triple", "quadruple") for e in "sd")]
+    return {w: _word_number(m) for w in forms if (m := _NUMBER_WORD.fullmatch(w))}
+
+
 def _norm_num(token: str) -> str:
     return re.sub(r"[\s,]", "", token).lower()
 

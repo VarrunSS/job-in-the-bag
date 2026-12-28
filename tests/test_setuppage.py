@@ -10,6 +10,7 @@ from pathlib import Path
 
 from jobinthebag import dashboard, db, editkit, gaps, mydata, setupedit, setuppage
 from jobinthebag.config import db_path
+from jobinthebag.resume import tracer
 from tests.resume_fixtures import copy_home
 
 NOW = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
@@ -111,6 +112,12 @@ class SetupPageTest(unittest.TestCase):
         r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("backup_page.mjs"))], input=self.view("setup")["html"],
                            capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_page_knows_the_same_number_words_as_the_engine(self):
+        words = tracer.number_words()
+        self.assertEqual({w: words[w] for w in ("five", "dozens", "doubled", "tripling")}, {"five": "5", "dozens": "12", "doubled": "2x", "tripling": "3x"})
+        for word, number in words.items():
+            self.assertEqual(tracer.numbers_in(f"Ran {word} teams."), {number}, word)
 
     def test_no_function_replaces_a_shared_one(self):
         """The page's script and the shared one are one scope, and draw() is the only name a page is meant to define."""
