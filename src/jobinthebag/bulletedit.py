@@ -147,7 +147,7 @@ def _add(home: Path, text: str, bank: list[model.Bullet], value: Any, facts: mod
     message = f"added a bullet to {new['role']}"
     if any(len(g) > 1 and any(b.id == "" for b in g) for g in wordings([*bank, model.Bullet(id="", **new)])):
         message += ". It looks like another wording of one you have, so the two are shown together"
-    entry = {"id": gapwrite.new_bullet_id("app", now, {b.id for b in bank}), **new}
+    entry = {"id": gapwrite.new_bullet_id("app", now, gapwrite.taken_ids(bank)), **new}
     return (tomledit.add_table(text, ("bullet",), entry, f"{_OWN_COMMENTS[0]}{now:%Y-%m-%d}", many=True), message)
 
 

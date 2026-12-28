@@ -116,6 +116,11 @@ def bullet_shape_problems(b: Any, roles: dict[str, list[str]]) -> list[str]:
     return out
 
 
+def taken_ids(bank: list[model.Bullet]) -> set[str]:
+    """Every id in use, and those of wordings that were merged away: a main resume may still name one."""
+    return {i for b in bank for i in (b.id, *b.merged)}
+
+
 def new_bullet_id(prefix: str, now: datetime, taken: Container[str]) -> str:
     """An id from the time, so a deleted bullet's id is not used again and an old plan cannot pick up another bullet."""
     first = out = f"{prefix}-{now:%Y%m%d-%H%M%S}"
@@ -241,7 +246,7 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
         if new:
             btext = tomledit.set_table(btext, ("bullet", i), new)
             out["changed"].append(b.id)
-    taken = {x.id for x in bank}
+    taken = taken_ids(bank)
     for b in bullets:
         bid = new_bullet_id("gap", now, taken)
         taken.add(bid)
