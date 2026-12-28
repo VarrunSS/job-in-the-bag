@@ -543,9 +543,14 @@ senior junior mid lead principal staff software engineer engineers engineering d
 architect manager consultant specialist analyst director head full stack backend frontend cloud platform product data
 delivery technical solutions solution systems system services service web mobile application applications team teams
 english british european american
+january february march april may june july august september october november december
 """.split())
-_ORDINARY_ACRONYMS = frozenset(("uk", "us", "eu", "usa", "ceo", "cto", "cio", "hr", "kpi", "sla", "roi", "okr",
-                                "qa", "ux", "it", "ok", "pm", "vp", "b2b", "b2c"))
+# Short forms of everyday work that claim no skill. Practices a job may ask for (RCA, UAT, SDLC, ETL) stay out.
+_ORDINARY_ACRONYMS = frozenset("""
+uk us eu usa emea apac latam gbp usd eur inr ceo cto cio cfo coo vp svp avp hr pm am ba po sme qa ux ui it ok
+kpi sla roi okr eta faq hq bau wip pr mr poc mvp rfp rfi rfc sow nda b2b b2c id url pdf csv
+q1 q2 q3 q4 h1 h2 p1 p2 p3
+""".split())
 _ABBREVIATIONS = frozenset(("e.g", "i.e", "vs", "etc", "u.s", "u.k", "a.m", "p.m"))
 _CAMEL = re.compile(r"[a-z][A-Z]|[A-Z]{2,}[a-z]")
 
@@ -579,7 +584,7 @@ def _tech_reason(word: str, sentence_start: bool) -> str:
     if not core or not core[0].isalpha() or not any(c.isalpha() for c in core):
         return ""                                   # numbers are the numbers check's business
     key = _key(core)
-    if key in _ABBREVIATIONS or key in _ORDINARY_ACRONYMS:
+    if key in _ABBREVIATIONS or key in _ORDINARY_ACRONYMS or (core.endswith("s") and key[:-1] in _ORDINARY_ACRONYMS):
         return ""
     letters = [c for c in core if c.isalpha()]
     if key in _TECH_WORDS:

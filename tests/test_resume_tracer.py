@@ -237,6 +237,12 @@ class UnknownTechnologyRules(TracerCase):
         self.assertEqual(tracer.unknown_terms("Shipped fast. Then tuned queries.\nReviewed code.", set()), [])
         self.assertEqual(tracer.unknown_terms("Shipped with Scrum.", set()), ["Scrum"])
 
+    def test_everyday_short_forms_are_not_skills(self):
+        for word in ("PR", "PRs", "MRs", "PoC", "POCs", "MVPs", "SMEs", "RFP", "SOWs", "CFO", "EMEA", "GBP", "Q3", "H1", "P1", "PDFs", "IDs", "UI", "January"):
+            self.assertEqual(tracer.unknown_terms(f"Reviewed the {word} with others.", set()), [], word)
+        for word in ("RCA", "UAT", "SDLC", "ETL", "CRM", "SAP", "ECS", "GraphQL", "Temporal", "S3", "MQ"):
+            self.assertEqual(tracer.unknown_terms(f"Reviewed the {word} with others.", set()), [word])
+
 
 class RewordingRules(TracerCase):
     def test_a_reword_about_another_bullet_fails(self):

@@ -60,6 +60,7 @@ class SkillAskTest(unittest.TestCase):
         self.assertEqual(self.asked(self.add), [{"word": "kibana", "name": "Kibana", "kind": "new", "role": "Testco", "at": []}])
 
     def test_words_of_one_name_are_one_question(self):
+        self.add("Cut PR review time for two teams.")   # saved, with nothing to ask
         got = self.asked(lambda: self.add("Set up Google Analytics and kibana for the site."))
         self.assertEqual([a["name"] for a in got], ["Google Analytics", "Kibana"])
 
