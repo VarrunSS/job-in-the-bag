@@ -32,7 +32,7 @@ class GapsPageTest(unittest.TestCase):
         state = gapsedit.current(self.home, NOW)
         block = re.search(r'<script type="application/json" id="state">(.*?)</script>', self.page(), re.S).group(1)
         self.assertEqual(json.loads(block), {k: v for k, v in state.items() if k != "can_undo"})
-        self.assertIn("2 topics to answer", self.page())
+        self.assertIn("Jobs asked for these", self.page())
 
     def test_hostile_text_is_inert(self):
         state = gapsedit.current(self.home, NOW)
@@ -49,7 +49,7 @@ class GapsPageTest(unittest.TestCase):
         self.assertNotIn('id="undo"', self.page())
         gapsedit.save(self.home, "", {"topic": "go", "answer": "no"}, NOW)
         self.assertIn('id="undo"', self.page())
-        self.assertIn("1 topic to answer", self.page())
+        self.assertNotIn("Go is core", self.page())
 
     def test_safe_in_the_apps_frame(self):
         """The frame has no allow-forms or allow-modals: submits, confirm() and alert() do nothing there."""

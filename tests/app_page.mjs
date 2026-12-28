@@ -275,6 +275,26 @@ const tests = {
     app.tab("gaps"); await app.settle(); app.say({ type: "tab", view: "bullets", at: '"><x' }); await app.settle();
     assert.doesNotMatch(app.front().srcdoc, /<x/);
   },
+  async "sorting gaps saves without a reload, several at a time, in order"() {
+    const app = await open({ hold: false, replies: { "gaps set": [{ out: "sorted 1 topic" }, { code: 1, err: "error: the database is busy" }] } });
+    app.tab("gaps"); await app.settle(); app.calls.length = app.input.length = app.sent.length = 0;
+    app.say({ type: "sort", topic: "go", answer: "no", waiting: 4 }); for (let i = 0; i < 5; i++) await null;   // it is on its way
+    app.say({ type: "sort", topic: "rxjs", answer: "used", waiting: 4 }); app.say({ type: "sort", topic: "rxjs", answer: "open", waiting: 5 });
+    await app.settle();
+    assert.deepEqual(app.input.map(t => JSON.parse(t).changes.sort), [{ go: "no" }, { rxjs: "open" }]);
+    assert.ok(app.calls.every(c => c.join(" ") === "gaps set --file -"));
+    assert.deepEqual(app.sent, [{ jitb: 1, type: "sorted", ok: true, topics: ["go"] }, { jitb: 1, type: "sorted", ok: false, topics: ["rxjs"], error: "The database is busy" }]);
+    assert.equal(app.$("gapcount").textContent, 5);
+  },
+  async "a long run of finished gaps is remembered"() {
+    const app = await open(), hash = "step=details&done=" + "sometopicname%7C".repeat(40); app.tab("gaps"); await app.settle();
+    app.say({ type: "state", hash }); app.$("refresh").onclick(); await app.settle(); assert.ok(app.front().srcdoc.includes(hash));
+  },
+  async "only Gaps may sort, and the page is told that it can"() {
+    const app = await open(); app.calls.length = 0; app.say({ type: "sort", topic: "go", answer: "no", waiting: 1 }); await app.settle(); assert.deepEqual(app.calls, []);
+    app.tab("gaps"); await app.settle(); assert.match(app.front().srcdoc, /data-sorts="1"/); app.calls.length = 0;
+    app.say({ type: "sort", topic: 5, answer: "no" }); app.say({ type: "sort", topic: "go", answer: "yes" }); await app.settle(); assert.deepEqual(app.calls, []);
+  },
   async "when Claude is not there or not allowed the page can say what to do"() {
     for (const [sample, error] of [[null, /does not work/], [asks({}, { error: "not_granted" }), /not allowed/]]) {
       const app = await setup({ sample }); app.say({ type: "ask", text: "x" }); await app.settle();

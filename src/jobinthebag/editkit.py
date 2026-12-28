@@ -254,7 +254,7 @@ function helper(o){
   return {node:box,isOpen:function(){return open;},unused:function(){return open&&!used&&noted();},again:function(){if(!helping&&open&&!asked)notes();}};
 }
 
-/* o: key (what is edited, for draw), label, save (button text), nodes, chips, value(), problem(), change(value),
+/* o: cancel (another word for it), if any, key (what is edited, for draw), label, save (button text), nodes, chips, value(), problem(), change(value),
    back() (where the focus goes on Cancel), text (the box with the bullet) and help (from helper()), if any, first (the field to start in), ready (it can be saved as it opens). Returns the function to call on any edit. */
 function edit(o){
   asking=null;
@@ -280,7 +280,7 @@ function edit(o){
         drop();var t=o.text,i=t?t.value.toLowerCase().indexOf(word.toLowerCase()):-1;
         if(t)t.focus();if(i>=0&&t.setSelectionRange)t.setSelectionRange(i,i+word.length);}));});
   }
-  acts=h('div',{class:'acts'},[save,button('Cancel',function(){stopHelp();editor=null;draw();dirty();o.back();}),msg]);
+  acts=h('div',{class:'acts'},[save,button(o.cancel||'Cancel',function(){stopHelp();editor=null;draw();dirty();o.back();}),msg]);
   var node=h('div',{class:'editor',role:'group','aria-label':o.label},[
     h('div',{class:'fields'},o.nodes),questions,acts]);
   node.addEventListener('mousedown',function(e){   /* leaving a field adds a chip, which would move the button from under the click */

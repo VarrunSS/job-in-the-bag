@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { hands, openPage, runTests } from "./page_dom.mjs";
 
+const APP = { "data-sorts": "1" };
 function open() {
-  const { id, list, sent, on, parent } = openPage();
+  const { id, list, sent, on, parent } = openPage("", null, APP);
   const page = {
     id, press: t => list.all().find(n => n.tag === "button" && n.textContent === t).onclick(),
     tick: (i, v) => { id(i).checked = v; id(i).onchange(); },
@@ -12,7 +13,7 @@ function open() {
     reply: m => on.message({ source: parent, data: { jitb: 1, ...m } }), changes: () => sent.filter(m => m.type === "save").at(-1)?.data.changes,
     said: () => id("savemsg").textContent,
   };
-  page.press("Yes");
+  page.press("Yes"); page.press("Add details to 1");
   return page;
 }
 function openNew() {
@@ -26,11 +27,80 @@ function twoRoles() {
 }
 
 function helped() {
-  const p = openPage("", null, { "data-claude": "1" }), h = hands(p); h.press("Yes");
+  const p = openPage("", null, { ...APP, "data-claude": "1" }), h = hands(p); h.press("Yes"); h.press("Add details to 1");
   return { p, h };
 }
+function sorting(change = null, attrs = APP, hash = "") {
+  const p = openPage(hash, change, attrs), h = hands(p);
+  const row = name => p.list.all().find(n => (n.attrs.class ?? "").split(" ").includes("topic") && n.textContent.includes(name));
+  const say = (name, what) => row(name).all().find(n => n.tag === "button" && n.textContent === what).onclick();
+  return { p, h, row, say, said: () => p.id("said").textContent, bar: () => p.id("prog").style.width };
+}
+const many = d => { d.topics = [["a", 3], ["b", 2], ["c", 1], ["d", 1]].map(([key, jobs]) => ({ key, name: "Topic " + key, status: "open", jobs, companies: [], texts: ["about " + key] })); };
+const used = d => { many(d); d.topics[0].status = d.topics[1].status = "used"; };
 
 const tests = {
+  "topics are sorted in the list, with no reload"() {
+    const { p, h, row, say, said, bar } = sorting(many);
+    assert.match(said(), /^4 to sort/); say("Topic a", "No"); say("Topic c", "Later");
+    assert.deepEqual(p.sent.filter(m => m.type === "sort").map(m => [m.topic, m.answer, m.waiting]), [["a", "no", 3], ["c", "skip", 2]]);
+    assert.equal(h.count("save"), 0); assert.match(row("Topic a").textContent, /no, not asked again/); assert.match(said(), /2 sorted, 2 to go/); assert.equal(bar(), "50%");
+  },
+  "topics several jobs ask for come first, and it says when they are done"() {
+    const { h, say, said } = sorting(many);
+    assert.ok(h.text().indexOf("Asked by more than one job") < h.text().indexOf("Asked by one job"));
+    say("Topic a", "No"); assert.doesNotMatch(said(), /most useful/); say("Topic b", "Later"); assert.match(said(), /most useful ones are done/);
+    say("Topic c", "No"); say("Topic d", "No"); assert.match(said(), /All sorted/);
+  },
+  "a no moves the bar as far as a yes"() {
+    const a = sorting(many), b = sorting(many); a.say("Topic a", "Yes"); b.say("Topic a", "No"); assert.equal(a.bar(), b.bar());
+  },
+  "answers from before count, so the bar never goes back"() {
+    const { said, bar } = sorting(d => { many(d); d.sorted = 4; }); assert.match(said(), /4 sorted, 4 to go/); assert.equal(bar(), "50%");
+  },
+  "an answer can be changed"() {
+    const { p, h, say, said } = sorting(many); say("Topic a", "Yes"); assert.equal(h.has("Add details to 1"), true);
+    say("Topic a", "Change"); assert.equal(h.last("sort").answer, "open"); assert.equal(h.has("Add details to 1"), false); assert.match(said(), /^4 to sort/);
+    assert.equal(p.id("undo").hidden, true);   // it would take back an older answer than the user expects
+  },
+  "an answer that could not be saved goes back, and says why"() {
+    const { h, row, say, said } = sorting(many); say("Topic a", "No"); say("Topic b", "No");
+    h.reply({ type: "sorted", ok: false, topics: ["a"], error: "The database is busy" });
+    assert.match(row("Topic a").textContent, /Not saved: The database is busy/); assert.match(row("Topic b").textContent, /not asked again/); assert.match(said(), /1 sorted/);
+    say("Topic b", "Change"); h.reply({ type: "sorted", ok: true, topics: ["b"] }); assert.match(row("Topic b").textContent, /about b/);
+  },
+  "an older app saves the usual way"() {
+    const { h, say } = sorting(many, {}); say("Topic a", "No"); assert.deepEqual(h.saved(), { sort: { a: "no" } }); assert.equal(h.count("sort"), 0);
+  },
+  "topics put off before are at the end"() {
+    const { h, row, said } = sorting(d => { many(d); d.topics[0].status = "skipped"; });
+    assert.ok(h.text().indexOf("Put off") > h.text().indexOf("Topic d")); assert.match(row("Topic a").textContent, /YesNo/); assert.match(said(), /1 sorted, 3 to go/);
+  },
+  "a yes from before still waits for its details"() {
+    const { p, h } = sorting(used); h.press("Add details to 2");
+    assert.match(h.text(), /Topic a/); assert.ok(p.id("f-name")); h.press("Back to the list"); assert.equal(h.has("Add details to 2"), true);
+    h.press("Topic b"); assert.equal(p.id("f-name").value, "Topic b");
+  },
+  "a saved one gets its tick after the reload, and the next one opens"() {
+    const { p, h } = sorting(used); h.press("Add details to 2"); h.tick("f-r1"); h.press("Save answer");
+    const hash = h.last("state").hash;
+    const again = sorting(d => { used(d); d.topics.shift(); d.answered = [{ key: "a", name: "Topic a" }]; }, APP, hash);
+    assert.match(again.said(), /Topic a saved\. Last one/); assert.equal(again.p.id("f-name").value, "Topic b"); assert.equal(again.bar(), "50%");
+    assert.equal(again.p.list.all().filter(n => (n.attrs.class ?? "").includes("ticked")).length, 1);
+    again.h.tick("f-r1"); again.h.press("Save answer");
+    const end = sorting(d => { many(d); d.topics.splice(0, 2); d.answered = [{ key: "a", name: "Topic a" }, { key: "b", name: "Topic b" }]; }, APP, again.h.last("state").hash);
+    assert.match(end.h.text(), /2 gaps closed/); assert.equal(end.bar(), "100%"); assert.match(end.said(), /Topic b saved\. All done/);
+    assert.doesNotMatch(end.h.last("state").hash, /details/);   // the next visit starts with the list
+    end.h.press("Sort the other 2"); assert.match(end.said(), /2 to sort/);
+  },
+  "no tick for one that was not saved, or was undone"() {
+    const { h } = sorting(used); h.press("Add details to 2"); h.tick("f-r1"); h.press("Save answer");
+    const again = sorting(used, APP, h.last("state").hash);
+    assert.equal(again.p.list.all().filter(n => (n.attrs.class ?? "").includes("ticked")).length, 0); assert.match(again.said(), /^2 to go/);
+  },
+  "nothing to sort"() {
+    const { h, said } = sorting(d => { d.topics = []; }); assert.match(h.text(), /Nothing new to answer/); assert.equal(said(), "");
+  },
   "with Claude the notes come before the place"() {
     const { p, h } = helped(); h.tick("f-r1");
     assert.equal(h.has("Write it for me"), true); assert.match(h.text(), /What did you use it for\?/);

@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import bulletedit, cli, db, factsedit, fileedit, gaps, gapsedit
+from jobinthebag import bulletedit, cli, dashboard, db, factsedit, fileedit, gaps, gapsedit
 from jobinthebag.config import db_path, job_work_dir
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model
@@ -223,6 +223,56 @@ class GapsEditTest(unittest.TestCase):
         conn = db.connect(db_path(self.home))
         try:
             return gaps.due(conn, now)["due"]
+        finally:
+            conn.close()
+
+    def sort(self, **answers):
+        return self.save({"sort": answers})
+
+    def test_sorting_saves_several_answers_and_no_file(self):
+        self.sort(rxjs="used", go="no")
+        self.assertEqual(self.waiting(), [("RxJS", "used")])
+        self.assertEqual(self.read(), self.original)
+        got = self.current()
+        self.assertEqual((got["sorted"], got["answered"]), (1, []))   # the no; a yes still waits for its details
+        self.assertIn("your no to Go", got["last_save"])
+
+    def test_a_yes_that_waits_for_details_is_finished_later(self):
+        self.sort(rxjs="used")
+        self.assertIn("RxJS", self.yes())
+        got = self.current()
+        self.assertEqual((got["sorted"], got["answered"]), (1, [{"key": "rxjs", "name": "RxJS"}]))
+        gapsedit.undo(self.home, NOW)
+        self.assertEqual(self.waiting(), [("Go", "open"), ("RxJS", "used")])
+
+    def test_a_sorted_answer_can_be_changed(self):
+        for first in ("no", "skip", "used"):
+            self.sort(go=first)
+            self.sort(go="open")
+            self.assertEqual(self.waiting(), [("RxJS", "open"), ("Go", "open")])
+            self.assertFalse(self.current()["can_undo"])
+        self.sort(go="no")
+        self.sort(go="used")
+        self.assertIn(("Go", "used"), self.waiting())
+
+    def test_a_yes_in_the_facts_is_not_sorted_away(self):
+        self.yes()
+        for kind in ("open", "no", "used"):
+            self.refused(lambda k=kind: self.sort(rxjs=k), "RxJS was already answered")
+
+    def test_sorting_is_all_or_nothing(self):
+        self.refused(lambda: self.sort(go="no", gone="no"), "no longer there")
+        for wrong in ({"sort": {}}, {"sort": {"go": "yes"}}, {"sort": ["go"]}, {"sort": {"go": "no"}, "topic": "go"}):
+            self.refused(lambda w=wrong: self.save(w), "one answer|sort")
+
+    def test_topics_that_need_details_still_count(self):
+        self.sort(rxjs="used", go="used")
+        self.assertEqual(dashboard.app_payload(self.home, NOW, view="gaps")["gaps"], 2)
+        self.assertTrue(self.due(NOW + timedelta(minutes=1)))
+        conn = db.connect(db_path(self.home))
+        try:
+            self.assertEqual([t["status"] for t in gaps.answers(conn)["topics"]], ["used", "used"])   # a backup keeps them
+            self.assertFalse(gaps.prompt(conn)["show"])
         finally:
             conn.close()
 

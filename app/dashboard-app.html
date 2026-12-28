@@ -154,7 +154,7 @@ const VIEWS = ["jobs", "bullets", "facts", "gaps", "preferences"];
 const RESUME = ["bullets", "facts"];   // one tab with two halves
 const SAVES = { preferences: "profile", bullets: "bullets", facts: "facts", gaps: "gaps", setup: "setup" };   // what a tab may save or undo, and the command for it
 const BACKUP = /^\d{8}-\d{6}(-\d{1,3})?$/;
-const HASH = /^[A-Za-z0-9=&%._+-]{0,300}$/;
+const HASH = /^[A-Za-z0-9=&%._+-]{0,4000}$/;
 const STORE = "jobinthebag-app";
 const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/";   // fetched only when a PDF is chosen; the PDF itself is never sent there
 const MAX_PICTURES = 5;
@@ -285,7 +285,7 @@ function pageOf(html, view) {
   const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.hash) || "";
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
   const scroll = at.y > 0 && view !== "setup" ? ` data-scroll="${at.y}"` : "";
-  return html.replace('<html lang="en">', `<html lang="en" data-claude="1"${theme}${hash}${scroll}>`);
+  return html.replace('<html lang="en">', `<html lang="en" data-claude="1" data-sorts="1"${theme}${hash}${scroll}>`);
 }
 
 // Get the other half of the Resume tab ready in back. It only reads, so it may run beside a step; load() makes it void.
@@ -363,6 +363,20 @@ function answer(error, ask) { tell({ type: "saved", ok: false, error, ...(ask ? 
 function toAsk(r) {
   const line = lines(r.err).find(s => s.startsWith("ask: "));
   try { const list = line && JSON.parse(line.slice(5)); return Array.isArray(list) ? list : null; } catch { return null; }
+}
+// Quick answers in Gaps. The page shows them at once and stays; what comes in during a save goes with the next one. Any
+// load or save waits for them, through `keeping`.
+let sorts = new Map();
+function sortGap(m) {
+  if (view !== "gaps" || shown !== "gaps" || typeof m.topic !== "string" || !["no", "skip", "used", "open"].includes(m.answer)) return;
+  sorts.set(m.topic, m.answer);
+  if (Number.isInteger(m.waiting) && m.waiting >= 0) { $("gapcount").textContent = m.waiting || ""; $("gapcount").hidden = !m.waiting; }
+  const mine = keeping = Promise.resolve(keeping).then(async () => {
+    if (!sorts.size) return;
+    const now = sorts, topics = [...now.keys()]; sorts = new Map();
+    const r = await engine(["gaps", "set", "--file", "-"], JSON.stringify({ base: "", changes: { sort: Object.fromEntries(now) } }));
+    tell(r.code === 0 ? { type: "sorted", ok: true, topics } : { type: "sorted", ok: false, topics, error: reason(r) });
+  }).finally(() => { if (keeping === mine) keeping = null; });
 }
 const canSave = what => what === view && Object.hasOwn(SAVES, view);
 function save(m) {
@@ -738,6 +752,7 @@ window.addEventListener("message", e => {
   }
   if (m.type === "dirty") { dirty = m.value === true; return; }
   if (m.type === "save") { save(m); return; }
+  if (m.type === "sort") { sortGap(m); return; }
   if (m.type === "undo") {
     if (!canSave(m.what)) return;
     const what = typeof m.label === "string" ? " " + m.label.slice(0, 1200) : "";

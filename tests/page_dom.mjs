@@ -39,7 +39,7 @@ export function openPage(hash = "", change = null, attrs = {}) {
   const list = new Node("div"), root = new Node("html"), sent = [], on = {}, observers = [];
   class ResizeObserver { constructor(f) { observers.push(f); } observe() {} }
   Object.assign(root.attrs, { "data-hash": hash }, attrs);
-  const fixed = { state: { textContent: change ? changed(change) : state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button") };
+  const fixed = { state: { textContent: change ? changed(change) : state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button"), said: new Node("p"), prog: new Node("i"), undo: new Node("button") };
   const parent = { postMessage: m => sent.push(m) };
   const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
   const document = { getElementById: id, documentElement: root, body: {}, createElement: t => new Node(t), querySelector: () => new Node("b") };

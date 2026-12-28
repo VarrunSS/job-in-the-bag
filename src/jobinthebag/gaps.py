@@ -1,7 +1,8 @@
 """The gap store: the critic's gaps, merged into topics the gap interview asks about.
 
 Gaps are kept until their job is forgotten (`jobinthebag forget`); a topic's status decides whether it is asked:
-open and skipped topics are listed, yes and no topics are not."""
+open, used and skipped topics are listed, yes and no topics are not. "used" is a yes given while sorting in the app,
+which still needs where and how well, so nothing is in the facts yet."""
 from __future__ import annotations
 
 import json
@@ -19,8 +20,10 @@ from jobinthebag.resume.tracer import fold
 
 TEXT_LIMIT = 300
 DUE_DAYS = 7
-STATUSES = ("open", "skipped", "no", "yes")
-_STRENGTH = {"open": 0, "skipped": 1, "no": 2, "yes": 3}
+STATUSES = ("open", "used", "skipped", "no", "yes")
+WAITING = ("open", "used", "skipped")
+SORTED = {"no": "no", "skip": "skipped", "used": "used", "open": "open"}   # an answer while sorting, and its status
+_STRENGTH = {"open": 0, "skipped": 1, "no": 2, "used": 3, "yes": 4}
 _LAST = "last_gap_interview"
 _ALL_ASKED = "gap_topics_all_asked"  # when the app was last left with nothing new to ask
 _LATER = "gap_prompt_later"          # the topics that were open when the user chose Later on the dashboard
@@ -155,9 +158,9 @@ def backfill(conn: sqlite3.Connection, home: Path, now: datetime, facts: Any = N
 
 
 def list_topics(conn: sqlite3.Connection, include_all: bool = False) -> list[dict]:
-    """Topics to ask: open first, then skipped; each by how many jobs asked, then most recent.
+    """Topics to ask: open first, then used, then skipped; each by how many jobs asked, then most recent.
     `include_all` adds yes and no topics after them."""
-    wanted = STATUSES if include_all else ("open", "skipped")
+    wanted = STATUSES if include_all else WAITING
     topics = []
     for t in conn.execute("SELECT * FROM gap_topics").fetchall():
         if t["status"] not in wanted:
@@ -203,7 +206,7 @@ def tag(conn: sqlite3.Connection, mapping: dict[str, str], now: datetime, facts:
 
 def retopic(conn: sqlite3.Connection, old: str, new: str, now: datetime, facts: Any = None) -> int:
     """Move every gap of topic `old` to `new` (a merge when `new` exists). The merged topic keeps the
-    stronger status: yes, then no, then skipped, then open."""
+    stronger status: yes, then used, then no, then skipped, then open."""
     src = _topic_row(conn, old, facts)
     name = _topic_name(new)
     dst_key = _ensure_topic(conn, name, facts)
@@ -255,13 +258,13 @@ def set_last_interview(conn: sqlite3.Connection, now: datetime) -> None:
 
 def set_all_asked(conn: sqlite3.Connection, now: datetime) -> None:
     """If nothing new is left to ask, the user has been through every topic, which counts as an interview."""
-    if not untagged(conn) and all(t["status"] != "open" for t in list_topics(conn)):
+    if not untagged(conn) and all(t["status"] == "skipped" for t in list_topics(conn)):
         _set_meta(conn, _ALL_ASKED, db.iso(now))
         conn.commit()
 
 
 def due(conn: sqlite3.Connection, now: datetime) -> dict:
-    """Is a gap interview due: at least one open or skipped topic, and no interview in the last 7 days."""
+    """Is a gap interview due: at least one waiting topic, and no interview in the last 7 days."""
     topics = list_topics(conn)
     jobs = {j["key"] for t in topics for j in t["jobs"]}
     times = [t for name in (_LAST, _ALL_ASKED) if (t := db.parse_ts(_meta(conn, name)))]
@@ -282,6 +285,11 @@ def prompt(conn: sqlite3.Connection) -> dict[str, Any]:
     hidden = json.loads(_meta(conn, _LATER) or "[]")
     return {"open": len(every), "topics": len(topics), "jobs": len({j["key"] for t in topics for j in t["jobs"]} & live),
             "show": any(t["key"] not in hidden for t in topics)}
+
+
+def to_answer(conn: sqlite3.Connection) -> int:
+    """How many topics need the user: not sorted yet, or a yes without its details."""
+    return sum(t["status"] != "skipped" for t in list_topics(conn))
 
 
 def later(home: Path) -> str:
@@ -392,6 +400,35 @@ def record(home: Path, topic: str, result: Any, now: datetime) -> dict[str, Any]
         conn.close()
 
 
+def sort(home: Path, answers: dict[str, str], now: datetime) -> None:
+    """Quick answers by topic key, all or none: no, skip, used, or open to take one of those back. No file changes, and a
+    yes that is in the facts stays."""
+    conn = _connect(home)
+    try:
+        lock(conn)
+        for key, answer in answers.items():
+            row = waiting_topic(conn, key, (*WAITING, "no"))
+            if answer != "open":
+                out = {"topic": row["name"], "answer": answer, "skill": None, "roles_added": [], "bullets": [], "wrote": []}
+                _keep_for_undo(conn, row, SORTED[answer], now, out, {})
+            _set_answer(conn, key, SORTED[answer], "" if answer == "open" else db.iso(now), "")
+            if answer == "open":   # not everything has been asked after all
+                conn.execute("DELETE FROM meta WHERE name = ?", (_ALL_ASKED,))
+        conn.commit()
+        set_all_asked(conn, now)
+    finally:
+        conn.close()
+
+
+def waiting_topic(conn: sqlite3.Connection, key: Any, statuses: tuple[str, ...] = WAITING) -> sqlite3.Row:
+    """The topic with this key, if it has one of these statuses."""
+    row = next((r for r in conn.execute("SELECT * FROM gap_topics") if r["key"] == key), None)
+    if row is None or row["status"] not in statuses:
+        what = f"{row['name']} was already answered" if row and row["status"] != MERGED else "that topic is no longer there"
+        raise JobInTheBagError(f"{what}. Refresh to see what is waiting")
+    return row
+
+
 def _keep_for_undo(conn: sqlite3.Connection, row: sqlite3.Row, status: str, now: datetime, out: dict[str, Any],
                    files: dict[str, str]) -> None:
     """`files` holds the hash of each file after a yes, and out["wrote"] says which it changed. Committed with the topic's new status."""
@@ -438,13 +475,13 @@ _ANSWER_META = (_LAST, _ALL_ASKED, _LATER, _LAST_ANSWER)
 
 def answers(conn: sqlite3.Connection) -> dict[str, Any]:
     """Every answer the user gave, for `mydata` to keep in a backup."""
-    topics = conn.execute("SELECT key, name, status, answered_at, note FROM gap_topics WHERE status IN ('skipped', 'no', 'yes') ORDER BY key")
+    topics = conn.execute("SELECT key, name, status, answered_at, note FROM gap_topics WHERE status IN ('used', 'skipped', 'no', 'yes') ORDER BY key")
     return {"topics": [dict(t) for t in topics], "meta": {n: v for n in _ANSWER_META if (v := _meta(conn, n))}}
 
 
 def clear_answers(conn: sqlite3.Connection) -> None:
     """Every topic is open again: the answers rested on facts that are gone."""
-    conn.execute("UPDATE gap_topics SET status = 'open', answered_at = '', note = '' WHERE status IN ('skipped', 'no', 'yes')")
+    conn.execute("UPDATE gap_topics SET status = 'open', answered_at = '', note = '' WHERE status IN ('used', 'skipped', 'no', 'yes')")
     conn.executemany("DELETE FROM meta WHERE name = ?", [(n,) for n in _ANSWER_META])
 
 

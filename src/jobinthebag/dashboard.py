@@ -873,7 +873,7 @@ def _resume_counts(home: Path) -> dict[str, int]:
 def _open_gaps(home: Path) -> int:
     conn = db.connect(db_path(home))
     try:
-        return gaps.prompt(conn)["open"]
+        return gaps.to_answer(conn)
     finally:
         conn.close()
 

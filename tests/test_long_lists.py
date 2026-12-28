@@ -41,7 +41,7 @@ class LongListsTest(unittest.TestCase):
     def test_gaps(self):
         conn = db.connect(db_path(self.home))
         db.insert_job(conn, {"key": "t:1", "source": "test", "company": "Acme", "role": "Dev", "status": "ready"}, NOW)
-        gaps.collect(conn, "t:1", [{"topic": f"Topic {i}", "text": f"No {i}"} for i in range(17)], NOW)
+        gaps.collect(conn, "t:1", [{"topic": f"Topic {i}", "text": f"No {i}"} for i in range(16)], NOW)
         for i in range(2):
             gaps.set_status(conn, f"Topic {i}", "skipped", NOW)
         conn.close()

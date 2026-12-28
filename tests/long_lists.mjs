@@ -4,7 +4,7 @@ import { Node, openPage, runTests } from "./page_dom.mjs";
 
 const boxes = p => p.list.querySelectorAll(".rows"), long = b => (b.attrs.class ?? "").includes("long");
 const kept = p => p.sent.filter(m => m.type === "state").at(-1)?.hash;
-const redraw = p => { p.list.all().find(n => n.attrs["data-delete"] || (n.tag === "button" && n.textContent === "Answer")).onclick(); };
+const redraw = p => { p.list.all().find(n => n.attrs["data-delete"] || (n.tag === "button" && n.textContent === "No")).onclick(); };
 
 runTests({
   "a list of more than ten rows is as high as ten, with a glimpse of the next"() {

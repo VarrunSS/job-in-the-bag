@@ -22,6 +22,7 @@ The critic lists, for each tailored job, what the job asks for that the resume c
 3. If `topics` is empty, tell the user there is nothing to ask, run `ENGINE gaps done`, and stop.
 4. Tell the user how many topics there are and that you will ask at most 8 topics this time. Then, for each topic in order, one at a time:
    - Show the topic, how many jobs asked and which companies, and one short gap text.
+   - If its `status` is `used`, the user already said yes in the app: ask only in which roles and the rest of the **Yes** steps.
    - Ask whether they have done this, and in which roles (the companies on their resume). Accept yes, no or skip.
    - **No:** run `ENGINE gaps answer "<topic>" --json '{"answer": "no"}'`. It is not asked again.
    - **Skip:** run `ENGINE gaps answer "<topic>" --json '{"answer": "skip"}'`. It is asked again next time.

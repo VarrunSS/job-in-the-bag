@@ -4,7 +4,6 @@
 showed is out of date, one when a yes would change files an open step rests on, and an undo of both files and topic."""
 from __future__ import annotations
 
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,10 +26,11 @@ def current(home: Path, now: datetime) -> dict[str, Any]:
     home = Path(home)
     base = _base(home)   # before reading, so a change in between is caught at the save
     bank = model.load_bullets(bullets_path(home))
-    facts, tracks, data = model.load_facts(facts_path(home)), gapwrite.track_roles(home), gaps.overview(home, now)
+    facts, tracks, data = model.load_facts(facts_path(home)), gapwrite.track_roles(home), gaps.overview(home, now, include_all=True)
     topics = [{"key": t["key"], "name": t["topic"], "status": t["status"], "jobs": len(t["jobs"]),
                "companies": list(dict.fromkeys(j["company"] for j in t["jobs"] if j["company"])),
-               "texts": list(dict.fromkeys(t["texts"]))[:SHOWN]} for t in data["topics"]]
+               "texts": list(dict.fromkeys(t["texts"]))[:SHOWN]} for t in data["topics"] if t["status"] in gaps.WAITING]
+    yes = [{"key": t["key"], "name": t["topic"]} for t in data["topics"] if t["status"] == "yes"]
     skills = [{"name": s.name, "aliases": s.aliases, "roles": s.roles, "depth": s.depth, "depth_by_role": s.depth_by_role,
                "placement": s.placement} for s in facts.skills.values()]
     conn = gaps._connect(home)
@@ -40,7 +40,7 @@ def current(home: Path, now: datetime) -> dict[str, Any]:
         conn.close()
     can_undo = kept is not None and not _changed_since(home, kept)
     saw = next((b for b in bank if can_undo and b.id in [*kept["bullets"], *kept.get("changed", [])]), None)   # what the last answer wrote
-    return {"base": base, "topics": topics, "untagged": len(data["untagged"]), "skills": skills,
+    return {"base": base, "topics": topics, "answered": yes, "sorted": len(data["topics"]) - len(topics), "untagged": len(data["untagged"]), "skills": skills,
             "bullets": [{"id": b.id, "role": b.role, "text": b.text} for b in bank],
             "groups": [[b.id for b in g] for g in wordings(bank)], "saw": saw.id if saw else "", "saw_role": saw.role if saw else "",
             "roles": list(dict.fromkeys(r for roles in tracks.values() for r in roles)),
@@ -92,27 +92,25 @@ def _yes(home: Path, changes: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _waiting(conn: sqlite3.Connection, key: Any) -> str:
-    """The key, if its topic still waits for an answer."""
-    row = next((r for r in conn.execute("SELECT key, name, status FROM gap_topics") if r["key"] == key), None)
-    if row is None or row["status"] not in ("open", "skipped"):
-        what = f"{row['name']} was already answered" if row and row["status"] != gaps.MERGED else "that topic is no longer there"
-        raise JobInTheBagError(f"{what}. Refresh to see what is waiting")
-    return row["key"]
-
-
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     """Store one answer: {"topic": "<key>", "answer": "no" | "skip"}, or "yes" with "skill": {"name", "roles",
     "depth"} and "bullet": {"role", "text"}, {"id", "text"} to change one, or null. "learn" may add other skills the
-    bullet names (see `skillask`). Raises JobInTheBagError, changing nothing, on any problem."""
+    bullet names (see `skillask`). Or {"sort": {"<key>": "no" | "skip" | "used" | "open"}}: see `gaps.sort`. Raises JobInTheBagError, changing nothing, on any problem."""
     home = Path(home)
+    if isinstance(changes, dict) and "sort" in changes:
+        quick = changes["sort"]
+        if len(changes) != 1 or not isinstance(quick, dict) or not quick or not all(a in gaps.SORTED for a in quick.values() if isinstance(a, str)) \
+                or not all(isinstance(a, str) for a in quick.values()):
+            raise JobInTheBagError("sort needs topics, each with no, skip, used or open")
+        gaps.sort(home, quick, now)
+        return f"sorted {len(quick)} topic{'' if len(quick) == 1 else 's'}"
     kind = changes.get("answer") if isinstance(changes, dict) else None
     keys = {"topic", "answer", "skill", "bullet"} if kind == "yes" else {"topic", "answer"}
     if kind not in ("yes", "no", "skip") or set(changes) - ({"learn"} if kind == "yes" else set()) != keys:
         raise JobInTheBagError("send one answer: yes, no or skip")
     conn = gaps._connect(home)
     try:
-        key = _waiting(conn, changes["topic"])
+        key = gaps.waiting_topic(conn, changes["topic"])["key"]
         result: dict[str, Any] = {"answer": kind}
         if kind == "yes":
             fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
@@ -147,7 +145,7 @@ def _changed_since(home: Path, kept: dict[str, Any]) -> list[str]:
 def _undo_text(home: Path, kept: dict[str, Any]) -> str:
     """What an undo would do, for the question it asks first."""
     wrote = _wrote(home, kept)
-    said = "skip of" if kept["answer"] == "skip" else f"{kept['answer']} to"
+    said = {"skip": "skip of", "used": "yes to"}.get(kept["answer"], f"{kept['answer']} to")
     return (f"This takes back your {said} {kept['topic']}, {f'with {wrote}, ' if wrote else ''}and asks about it again.")
 
 
