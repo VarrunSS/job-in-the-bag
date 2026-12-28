@@ -13,6 +13,7 @@ from jobinthebag import fileedit, gapwrite, skillask, tomledit, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile, track_docx_path, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import fit, model
+from jobinthebag.resume.base import fill
 from jobinthebag.resume.tracer import source_text_problems, wordings
 from jobinthebag.resume.validate import validate_profile_data
 
@@ -67,7 +68,7 @@ def limits(home: Path, bank: list[model.Bullet]) -> dict[str, dict[str, Any]]:
     profile, most, out = load_profile(home), model.load_most(bullets_path(home)), {}
     for t in profile.tracks:
         try:
-            track = model.load_track(track_json_path(home, t))
+            track = fill(model.load_track(track_json_path(home, t)), bank)
         except ResumeError:
             continue
         mine, paper = most.get(t.name, {}), profile.export.paper

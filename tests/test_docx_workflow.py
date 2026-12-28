@@ -276,6 +276,17 @@ class CliTests(unittest.TestCase):
         self.assertEqual((code, err), (0, ""), out)
         self.assertTrue((self.home / "tracks" / "a.docx.map.json").is_file())
 
+    def test_a_resume_edited_in_the_app_imports_the_same(self):
+        _, plain, _ = self.run_cli("template", "import", str(self.src), "--track", "a")
+        file = self.home / "tracks" / "a.json"
+        track = json.loads(file.read_text(encoding="utf-8"))
+        for w in track["work"]:
+            w["bullets"] = [{"text": t} for t in w.pop("highlights")]
+        track["meta"] = {**track.get("meta", {}), "hidden": ["projects", "education"]}
+        file.write_text(json.dumps(track), encoding="utf-8")
+        code, out, err = self.run_cli("template", "import", str(self.src), "--track", "a", "--yes")
+        self.assertEqual((code, err, out), (0, "", plain))
+
     def test_a_second_import_of_a_different_file_needs_yes(self):
         self.run_cli("template", "import", str(self.src), "--track", "a")
         other = edit_docx(self.src, Path(self.tmp.name) / "other.docx", [("Sam Example", "Sam Exemplar")])

@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 from jobinthebag import costs, db, gaps, triage
 from jobinthebag.config import (
     Profile,
+    Track,
     bullets_path,
     db_path,
     ensure_dirs,
@@ -619,7 +620,29 @@ def _score_hashes(home: Path, profile: Profile) -> dict[str, str]:
     """SHA-256 of the profile and every track file a score result depends on."""
     out = {"profile": _sha(profile_path(home))}
     for t in profile.tracks:
-        out[f"track:{t.name}"] = _sha(track_path(home, t))
+        out[f"track:{t.name}"] = _sha(track_json_path(home, t) if _edited(home, t) else track_path(home, t))
+    return out
+
+
+def _edited(home: Path, track: Track) -> dict[str, Any] | None:
+    """The track's main resume when it was edited in the app. The text the user gave at setup is then out of date."""
+    try:
+        data = rmodel.load_track(track_json_path(home, track))
+    except ResumeError:
+        return None
+    return data if base.edited(data) else None
+
+
+def _scored_resumes(home: Path, profile: Profile, folder: Path) -> list[dict[str, str]]:
+    """What the scorer reads for each track: the user's own file, or the edited main resume as text in `folder`."""
+    out = []
+    for i, t in enumerate(profile.tracks, 1):
+        path, track = track_path(home, t), _edited(home, t)
+        if track:
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"resume-{i}.txt"
+            path.write_text(rrender.render_text(base.fill(track, rmodel.load_bullets(bullets_path(home)))), encoding="utf-8")
+        out.append({"name": t.name, "label": t.label, "resume_path": str(path)})
     return out
 
 
@@ -882,8 +905,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 payload = {
                     "jobs": [{"key": j["key"], "jd_path": str(Path(home) / j["jd_path"]),
                               "company": _clean_text(j["company"]), "role": _clean_text(j["role"])} for j in fetched],
-                    "tracks": [{"name": t.name, "label": t.label,
-                                "resume_path": str(track_path(home, t))} for t in profile.tracks],
+                    "tracks": _scored_resumes(home, profile, work_dir(home) / str(a["id"])),
                     "out_path": str(work_dir(home) / str(a["id"]) / "scores.json"),
                     "_hashes": _score_hashes(home, profile),
                 }

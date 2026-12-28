@@ -42,6 +42,7 @@ from jobinthebag.config import (
 )
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.models import USER_STATUSES
+from jobinthebag.resume import base as rbase
 from jobinthebag.resume import docx_convert as rconvert
 from jobinthebag.resume import docx_template as rtemplate
 from jobinthebag.resume import model as rmodel
@@ -190,8 +191,9 @@ def cmd_template_import(args: argparse.Namespace) -> int:
     if dest.is_file() and rtemplate.sha256_file(dest) != rtemplate.sha256_file(source) and not args.yes:
         print(f"track {tr.name} already has a template ({dest}). Add --yes to replace it.")
         return 1
-    track = rmodel.load_track(track_json_path(home, tr))
-    analysis = rtemplate.import_template(source, dest, track, rmodel.load_bullets(bullets_path(home)), tr.name)
+    bank = rmodel.load_bullets(bullets_path(home))
+    track = rbase.fill(rmodel.load_track(track_json_path(home, tr)), bank, hidden=True)
+    analysis = rtemplate.import_template(source, dest, track, bank, tr.name)
     print(f"template import: {source.name} for track {tr.name}")
     print("\n".join(analysis.lines()))
     if analysis.errors:
