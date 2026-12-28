@@ -389,7 +389,7 @@ class DeleteTest(Base):
         new, old = self.ids()
         os.chmod(next((self.home / "cleared" / old / "data" / "tracks").iterdir()), 0o444)
         mydata.delete(self.home, old)
-        self.assertEqual((self.ids(), [p.name for p in (self.home / "cleared").iterdir()]), ([new], [new, "lock"]))
+        self.assertEqual((self.ids(), sorted(p.name for p in (self.home / "cleared").iterdir())), ([new], [new, "lock"]))
 
     def test_a_backup_in_use_stays_whole(self):
         mydata.clear(self.home, "profile", NOW)
