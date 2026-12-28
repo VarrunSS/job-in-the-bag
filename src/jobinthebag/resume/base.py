@@ -56,6 +56,16 @@ def fill(track: dict[str, Any], bank: list[Bullet], hidden: bool = False) -> dic
     return resume
 
 
+WORD_PARTS = {"contact": "contact details", "jobs": "jobs", "education": "education", "sections": "other sections",
+              "order": "order of the sections"}      # what a Word file prints by itself, in words
+
+
+def out_of_step(track: dict[str, Any], sha: str) -> list[str]:
+    """What was changed in the app since the Word file with this hash was imported."""
+    word = (track.get("meta") or {}).get("word") or {}
+    return list(word["parts"]) if sha and word.get("sha") == sha else []
+
+
 def edited(track: dict[str, Any]) -> bool:
     """Was it changed in a way only this module knows how to read?"""
     meta = track.get("meta") or {}

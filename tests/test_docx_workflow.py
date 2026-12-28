@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import cli, config, workflow
+from jobinthebag import cli, config, resumeedit, workflow
 from jobinthebag.config import job_out_dir, job_work_dir
 from jobinthebag.errors import ProfileError, WorkflowError
 from jobinthebag.resume import docx_template as dt
@@ -208,6 +208,40 @@ class TemplateChanges(TemplateCase):
         finally:
             conn.close()
         self.assertEqual(ev["template"], dt.sha256_file(self.home / "tracks" / "a.docx"))
+
+
+class EditedInTheApp(TemplateCase):
+    """The contact details are printed in the Word file itself, so an edit in the app does not reach it."""
+    def new_phone(self):
+        now = resumeedit.current(self.home)
+        resumeedit.save(self.home, now["base"], {"contact": now["contact"] | {"phone": "+44 20 7946 0999"}}, NOW)
+
+    def test_a_new_phone_number_gives_the_built_in_layout(self):
+        self.new_phone()
+        key = self.to_ready()
+        self.assertTrue(workflow.check_job(self.home, key).passed)
+        msg = workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw())
+        self.assertEqual(self.out(key, ".docx"), [])
+        self.assertIn("7946 0999", (job_out_dir(self.home, key) / "resume.html").read_text(encoding="utf-8"))
+        self.assertIn("contact details", msg)
+        self.assertIn("built-in layout", msg)
+
+    def test_importing_again_brings_the_word_file_back(self):
+        self.new_phone()
+        docx = self.home / "tracks" / "a.docx"
+        edit_docx(EXAMPLE_DOCX, docx, [("7946 0000", "7946 0999")])
+        self.import_template(docx)
+        key = self.to_ready()
+        self.assertEqual(resumeedit.current(self.home)["word"], [])
+        msg = workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw())
+        self.assertEqual(len(self.out(key, ".docx")), 1)
+        self.assertNotIn("built-in layout", msg)
+
+    def test_a_resume_approved_before_the_edit_still_uses_the_word_file(self):
+        key = self.to_ready()
+        self.new_phone()
+        workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw())
+        self.assertEqual(len(self.out(key, ".docx")), 1)
 
 
 class ConfigTests(unittest.TestCase):

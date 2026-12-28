@@ -1291,6 +1291,7 @@ class TailorData:
     template: rtemplate.Template | None = None   # the track's DOCX template, when it has one and is allowed
     template_error: str = ""                     # why it cannot be used (changed since import, unreadable)
     template_sha: str = ""                       # SHA-256 of the DOCX file when a template is in use, else ""
+    template_behind: list[str] = field(default_factory=list)   # what was changed in the app since its import, so it is not used
     most: dict[str, int] = field(default_factory=dict)   # the most bullets of each company on a resume
 
 
@@ -1304,18 +1305,22 @@ def _load_tailor_data(home: Path, profile: Profile, track_name: str, plan_in: Pa
     Raises ResumeError naming the file that is wrong."""
     tr = next((t for t in profile.tracks if t.name == track_name), profile.tracks[0])
     tfile = track_json_path(home, tr)
-    template, error, sha = None, "", ""
+    kept = picked.base_for(plan_in) if plan_in else None
+    bank = rmodel.load_bullets(bullets_path(home))
+    track = kept or base.fill(rmodel.load_track(tfile), bank)
+    template, error, sha, behind = None, "", "", []
     docx = tfile.with_suffix(".docx")
     if profile.render.template == "auto" and rtemplate.map_path(docx).is_file():
         sha = _sha(docx)        # the file's own hash, so a template changed after the import still shows as changed
-        try:
-            template = rtemplate.load_template(docx)
-        except rtemplate.TemplateError as e:
-            error = str(e)
-    bank = rmodel.load_bullets(bullets_path(home))
-    kept = picked.base_for(plan_in) if plan_in else None
-    return TailorData(tr.name, tfile, kept or base.fill(rmodel.load_track(tfile), bank), picked.bank_for(plan_in, bank) if plan_in else bank,
-                      rmodel.load_facts(facts_path(home)), template, error, sha,
+        if behind := base.out_of_step(track, sha):
+            sha = ""
+        else:
+            try:
+                template = rtemplate.load_template(docx)
+            except rtemplate.TemplateError as e:
+                error = str(e)
+    return TailorData(tr.name, tfile, track, picked.bank_for(plan_in, bank) if plan_in else bank,
+                      rmodel.load_facts(facts_path(home)), template, error, sha, behind,
                       rmodel.load_most(bullets_path(home)).get(tr.name, {}))
 
 
@@ -1737,6 +1742,10 @@ def _render_resume(home: Path, profile: Profile, job: sqlite3.Row, resume: dict[
     if data is None or data.template is None:
         res = rrender.render_files(resume, folder, stem + ".pdf", paper=profile.export.paper,
                                    renderer=profile.export.renderer, **kw)
+        if data and data.template_behind:
+            changed = ", ".join(base.WORD_PARTS.get(p, p) for p in data.template_behind)
+            res.note = (f"This is the built-in layout: your Word file does not have the changes made in the app ({changed}). "
+                        "Change it in Word and import it again to use it. " + res.note).strip()
     else:
         res = _render_from_template(profile, data.template, resume, folder, stem, kw, docx_kw)
     _copy_jd(home, job["jd_path"], folder)
@@ -1931,7 +1940,7 @@ def _render_message(key: str, res: rrender.RenderResult) -> str:
         head = f"PDF {res.pdf_path} (built-in {res.renderer}{pages})" if res.pdf_path else "no PDF"
         return f"{key}: {head}; HTML {res.html_path}; DOCX {res.docx_path}. {res.note}"
     if res.pdf_path:
-        return f"{key}: PDF {res.pdf_path} ({res.renderer}{pages}); HTML {res.html_path}"
+        return f"{key}: PDF {res.pdf_path} ({res.renderer}{pages}); HTML {res.html_path}" + (f". {res.note}" if res.note else "")
     return f"{key}: HTML {res.html_path}. {res.note}"
 
 

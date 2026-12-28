@@ -17,7 +17,7 @@ from jobinthebag import bulletedit, fileedit, mydata, skillask, tomledit, workfl
 from jobinthebag.config import bullets_path, facts_path, load_profile, profile_path, track_docx_path, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import docx_template, model, tracer
-from jobinthebag.resume.base import SECTION, fill, lines
+from jobinthebag.resume.base import SECTION, fill, lines, out_of_step
 from jobinthebag.resume.render import SECTION_LABELS, contact_items, section_keys, section_label, summary_lines
 
 BY = "resume-"      # the backups of this page, apart from those of the pages that edit the same files
@@ -62,12 +62,6 @@ def _word_sha(home: Path) -> str:
     """The hash of the imported Word file, or "" when there is none."""
     docx = track_docx_path(home, load_profile(home).tracks[0])
     return workflow._sha(docx) if docx_template.map_path(docx).is_file() else ""
-
-
-def out_of_step(track: Track, sha: str) -> list[str]:
-    """What was changed in the app since the Word file with this hash was imported."""
-    word = (track.get("meta") or {}).get("word") or {}
-    return list(word["parts"]) if sha and word.get("sha") == sha else []
 
 
 def _job(w: dict[str, Any], bank: list[model.Bullet]) -> dict[str, Any]:

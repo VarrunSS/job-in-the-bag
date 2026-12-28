@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from jobinthebag import dashboard, editkit
+from jobinthebag.resume.base import WORD_PARTS
 from jobinthebag.resume.model import ALWAYS_SHOWN
 from jobinthebag.resume.render import MONTHS
 
@@ -275,7 +276,7 @@ function hiddenLine(key){
   show.disabled=!!editor;
   return h('div',{class:'part aside'},[h('p',{class:'body',text:head(key)+' is hidden. New resumes leave it out.'}),h('div',{class:'acts'},[show])]);
 }
-var WORD={contact:'contact details',jobs:'jobs',education:'education',sections:'other sections',order:'order of the sections'};
+var WORD=@WORD@;
 var ADD=[['job','+ Job',function(){openJob(null);}],['skills','+ Skills group',function(){openEntry('skills',null);}],['projects','+ Project',function(){openEntry('projects',null);}],
   ['education','+ Education',function(){openEntry('education',null);}],['section','+ Other section',function(){openSection(null);}]];
 function draw(){
@@ -327,7 +328,7 @@ window.addEventListener('message',function(e){
   var msg=document.getElementById('o-msg');
   if(e.source===parent&&e.data&&e.data.jitb===1&&e.data.type==='data'&&msg)msg.textContent=String(e.data.error||'Something went wrong.')+(/[.!?]$/.test(e.data.error||'')?'':'.');
 });
-""".replace("@MONTHS@", dashboard._json_block(list(MONTHS))).replace("@FIXED@", dashboard._json_block(list(ALWAYS_SHOWN)))
+""".replace("@MONTHS@", dashboard._json_block(list(MONTHS))).replace("@WORD@", dashboard._json_block(WORD_PARTS)).replace("@FIXED@", dashboard._json_block(list(ALWAYS_SHOWN)))
 
 
 def render(state: dict[str, Any], counts: dict[str, int] | None = None) -> str:
