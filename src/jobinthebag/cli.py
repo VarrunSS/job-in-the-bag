@@ -284,7 +284,12 @@ def cmd_data_clear(args: argparse.Namespace) -> int:
     home = get_home()
     if not args.yes:
         now = mydata.current(home, db.utcnow())
-        print("would move to a backup: " + (", ".join(now["clear"][args.what]) or "nothing"))
+        alone = mydata.start_over(home) if args.what == "resume" else None
+        print("would move to a backup: " + (", ".join(alone["holds"] if alone else now["clear"][args.what]) or "nothing"))
+        if alone and alone["ready"]:
+            print(f"{alone['ready']} tailored {'resume is' if alone['ready'] == 1 else 'resumes are'} ready but not exported; export first, or tailor again afterwards")
+        if alone and alone["why"]:
+            print(f"cannot do it: {alone['why']}")
         for path in now["outside"]:
             print(f"stays, as it is outside the profile folder: {path}")
         print("nothing was changed; run again with --yes to clear it")
@@ -734,7 +739,7 @@ def build_parser() -> argparse.ArgumentParser:
     g = sub.add_parser("data", help="clear your profile or everything, and the backups that bring it back")
     dsub = g.add_subparsers(dest="data_command", required=True)
     dsub.add_parser("show", help="print what a clear would take, and the backups, as JSON").set_defaults(func=cmd_data_show)
-    s = dsub.add_parser("clear", help="move your profile, or everything, into a backup")
+    s = dsub.add_parser("clear", help="move your profile, your resume alone, or everything, into a backup")
     s.add_argument("what", choices=tuple(mydata.KINDS))
     s.add_argument("--yes", action="store_true", help="do it; without this nothing changes")
     s.set_defaults(func=cmd_data_clear)

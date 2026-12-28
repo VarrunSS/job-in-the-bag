@@ -427,9 +427,10 @@ function save(m) {
 // Clear, restore or delete what is in the profile folder. A clear is confirmed in the page, where the word is typed, and
 // can be taken back. A restore and a delete are confirmed here.
 function dataMessage(m) {
-  if (view !== shown || !(view === "preferences" || (view === "setup" && m.act === "restore"))) return;
+  const over = view === "resume" && m.act === "clear" && m.what === "resume";   // Start over, on My resume
+  if (view !== shown || !(over || (view === "preferences" && m.what !== "resume") || (view === "setup" && m.act === "restore"))) return;
   if (busy) { tell({ type: "data", error: "Wait for the current step to finish." }); say("Wait for the current step to finish."); return; }
-  if (m.act === "clear" && ["profile", "all"].includes(m.what)) { changeData(["clear", m.what, "--yes"], "Clearing...", "Could not clear it. "); return; }
+  if (m.act === "clear" && ["profile", "resume", "all"].includes(m.what)) { changeData(["clear", m.what, "--yes"], "Clearing...", "Could not clear it. "); return; }
   if (!["restore", "delete"].includes(m.act) || typeof m.id !== "string" || !BACKUP.test(m.id)) { say("The app does not do that.", "bad"); return; }
   const from = "the backup from " + madeAt(m.id);   // from the id, since the page's own words could name another one
   if (m.act === "delete") ask(`Delete ${from} for good? This cannot be undone.` + lost(), "Delete for good", "Keep it",
@@ -449,6 +450,7 @@ const changeData = (args, doing, failed) => step(async () => {
   if (r.code !== 0) { tell({ type: "data", error: reason(r) }); say(failed + reason(r), "bad"); return; }
   if (args[0] !== "delete") { for (const k of Object.keys(places)) delete places[k]; delete saved.hash; }   // another profile's filters and places
   if (view === "setup") { view = "jobs"; showTab(); }
+  if (args[1] === "resume") { view = "setup"; showTab(); }   // it opens at the step that adds a resume
   const line = (lines(r.out)[0] || "Done").replace(/^./, c => c.toUpperCase()) + ".";
   if (await load(line, line.slice(0, -1))) say(line, "ok");
 });

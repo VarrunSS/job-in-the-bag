@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import bulletedit, fileedit, skillask, tomledit, workflow
+from jobinthebag import bulletedit, fileedit, mydata, skillask, tomledit, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile, profile_path, track_docx_path, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import docx_template, model, tracer
@@ -117,7 +117,7 @@ def current(home: Path) -> dict[str, Any]:
         "pages": round(tracer.estimate_pages(fill(track, bank), profile.export.paper), 1),
         "known": [{"name": s.name, "roles": s.roles, "skills": not s.placement or "skills" in s.placement} for s in facts.skills.values()],
         "bank": [{"id": b.id, "role": b.role, "text": b.text, "group": groups[b.id]} for b in mine],
-        "word": out_of_step(track, sha) if sha else None,
+        "word": out_of_step(track, sha) if sha else None, "start_over": mydata.start_over(home),
         "can_undo": bool(undo_files), "last_save": _last_save(track, bank, undo_files) if undo_files else ""}
 
 

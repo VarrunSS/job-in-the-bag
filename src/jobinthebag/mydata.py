@@ -1,4 +1,4 @@
-"""Clear your profile, or everything, and bring it back.
+"""Clear your profile, your resume alone, or everything, and bring it back.
 
 Clearing moves files into <home>/cleared/<time>/data, so a backup is never a copy that could be incomplete. While
 files move, a journal says which ones, and the next clear, restore or delete puts a half-done move back. Only names
@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import db, fileedit, gaps, workflow
+from jobinthebag import db, fileedit, gaps, tomledit, workflow
 from jobinthebag.config import (
     Profile,
     bullets_path,
@@ -34,8 +34,9 @@ from jobinthebag.config import (
 from jobinthebag.errors import DBError, JobInTheBagError
 from jobinthebag.resume import docx_template, model
 
-KINDS = {"profile": "Profile only", "all": "Everything"}
+KINDS = {"profile": "Profile only", "resume": "Resume only", "all": "Everything"}
 _PROFILE = ("profile.toml", "bullets.toml", "facts.toml", "setup.json", "setup-draft.json", "tracks", "backups")
+_RESUME = ("bullets.toml", "facts.toml", "setup-draft.json", "tracks")      # and the undo steps of these
 _JOBS = ("jobinthebag.db", "jobinthebag.db-journal", "jobinthebag.db-wal", "jobinthebag.db-shm", "cache", "inbox", "work", "out")
 _ID = re.compile(r"\d{8}-\d{6}(?:-\d{1,3})?")
 _OTHER_RESUME = "other_resume"     # in the database's meta table: periods, as [after, until], when another resume was there
@@ -99,9 +100,14 @@ def _tracks(home: Path) -> tuple[list[str], list[str]]:
 
 
 def _items(home: Path, kind: str) -> list[str]:
-    """What a clear moves, relative to the profile folder. profile.toml is first, so a half-done clear shows as no profile."""
+    """What a clear moves, relative to the profile folder. The first is profile.toml, or bullets.toml of a resume alone, so
+    a half-done clear shows as no profile or no resume."""
+    names = (*_PROFILE, *(_JOBS if kind == "all" else ()))
+    if kind == "resume":
+        names = (*_RESUME, *sorted(f"backups/{f.name}" for f in _files(home / "backups")
+                                   if f.parent == home / "backups" and not f.name.startswith("profile-")))
     out: list[str] = []
-    for name in (*_PROFILE, *(_JOBS if kind == "all" else ()), *_tracks(home)[0]):
+    for name in (*names, *_tracks(home)[0]):
         if _there(home / name) and not any(_within(home, name, o) for o in out):
             out.append(name)
     return out
@@ -114,7 +120,7 @@ def _many(n: int, one: str, more: str = "") -> str:
 def _holds(home: Path, kind: str) -> list[str]:
     """What a clear would take, in words, with counts where the files can be read."""
     out = []
-    if profile_path(home).is_file():
+    if kind != "resume" and profile_path(home).is_file():
         out.append("Preferences")
     if any(not (f.suffix == ".txt" and f.read_bytes().startswith(b"Paste the plain text of your"))   # what a new profile starts with
            for f in (*_files(home / "tracks"), *(home / t for t in _tracks(home)[0]))):
@@ -176,6 +182,8 @@ def _about(folder: Path) -> dict[str, Any] | None:
         for item in a["items"]:
             if not item or os.path.isabs(item) or re.search(r'[\\:]|(^|/)\.\.?(/|$)', item) or item.split("/")[0] == "cleared":
                 return None
+        if a["kind"] == "resume" and not all(isinstance(a["track"][k], str) for k in ("name", "resume", "label", "candidate")):
+            return None
         return {**a, "id": folder.name, "when": _when(a["at"]), "size": int(a["size"]), "holds": [str(h) for h in a["holds"]]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -215,9 +223,49 @@ def _check_idle(home: Path, now: datetime) -> None:
 
 
 def current(home: Path, now: datetime) -> dict[str, Any]:
-    """For the page: what each clear would take, what stays, and the backups."""
+    """For the Preferences page: what each clear there would take, what stays, and the backups."""
     home = Path(home)
-    return {"clear": {k: _holds(home, k) for k in KINDS}, "outside": _tracks(home)[1], "running": _running(home, now), "backups": backups(home)}
+    return {"clear": {k: _holds(home, k) for k in ("profile", "all")}, "outside": _tracks(home)[1], "running": _running(home, now), "backups": backups(home)}
+
+
+def start_over(home: Path) -> dict[str, Any]:
+    """For the My resume page: what clearing the resume alone would take, how many resumes are ready but not exported,
+    and why it cannot be done, if so."""
+    home = Path(home)
+    ready = 0
+    if db_path(home).is_file():
+        conn = db.connect(db_path(home))
+        try:
+            ready = conn.execute(f"SELECT COUNT(*) FROM jobs WHERE status = 'ready' AND {db.NOT_REMOVED}").fetchone()[0]
+        finally:
+            conn.close()
+    return {"holds": _holds(home, "resume"), "ready": ready, "why": _not_alone(home)}
+
+
+def _not_alone(home: Path) -> str:
+    """Why the resume cannot be cleared alone. The setup adds one resume again, in the profile folder."""
+    if len(load_profile(home).tracks) > 1:
+        return "you have more than one resume track, and the setup can add only one again"
+    outside = _tracks(home)[1]
+    return f"your resume is outside the profile folder ({outside[0]}), so it would stay as it is" if outside else ""
+
+
+def _track(home: Path) -> dict[str, str]:
+    """What the setup writes into the profile with a resume, and what says which profile that is."""
+    p = load_profile(home)
+    t = p.tracks[0]
+    return {"name": t.name, "resume": t.resume, "label": t.label, "candidate": p.candidate.name}
+
+
+def _check_fits(home: Path, about: dict[str, Any]) -> None:
+    """A resume alone goes back only into a profile that has its track."""
+    was = about["track"]
+    now = _track(home) if profile_path(home).is_file() else None
+    if now is None:
+        raise JobInTheBagError("this backup holds only a resume. Restore or set up your profile first")
+    if (now["name"], now["resume"]) != (was["name"], was["resume"]):
+        raise JobInTheBagError(f"this backup belongs to the resume track {was['name']} ({was['resume']}), which your profile does not have. "
+                               "Restore the profile it belongs to first")
 
 
 # ---------------------------------------------------------------- moving files, all or none
@@ -446,7 +494,9 @@ def _clear(home: Path, kind: str, items: list[str], now: datetime) -> Path:
     folder = _new_folder(home, now)
     size = sum(f.lstat().st_size for i in items for f in _files(home / i))
     about = {"kind": kind, "at": db.iso(now), "items": items, "size": size, "holds": _holds(home, kind)}
-    in_db = kind == "profile" and db_path(home).is_file()
+    if kind == "resume":
+        about["track"] = _track(home)
+    in_db = kind != "all" and db_path(home).is_file()
     kept = _now_in_db(home) if in_db else {"periods": []}
 
     def change() -> None:
@@ -473,14 +523,14 @@ def _put_back(home: Path, folder: Path, now: datetime) -> str:
     items = [i for i in about["items"] if _there(folder / "data" / i)] if about else []
     if about is None or not items:
         raise JobInTheBagError("that backup is empty or cannot be read")
-    before = _now_in_db(home)["periods"] if about["kind"] == "profile" else []
+    before = _now_in_db(home)["periods"] if about["kind"] != "all" else []
 
     def change() -> None:
         def act(conn: sqlite3.Connection) -> None:
             if saved:
                 gaps.put_answers(conn, saved["gaps"])
             _set_periods(conn, [*(saved["periods"] if saved else before), [about["at"], db.iso(now)]])
-        if about["kind"] == "profile" and (db_path(home).is_file() or (saved and saved["gaps"]["topics"])):
+        if about["kind"] != "all" and (db_path(home).is_file() or (saved and saved["gaps"]["topics"])):
             _in_db(home, act)
     _move(home, folder.name, [(folder / "data" / i, home / i) for i in reversed(items)], False, before, change)
     if not _journal(home).is_file():
@@ -536,17 +586,30 @@ def tidy(home: Path, now: datetime | None = None) -> None:
                 _purge(home)
 
 
+_SAID = {"profile": "your profile", "resume": "your resume", "all": "everything"}
+
+
+def _keep_tailored(home: Path) -> None:
+    """The resumes made for jobs stay, so they keep what they were made from. Files that cannot be read made none."""
+    with contextlib.suppress(JobInTheBagError, OSError, ValueError):
+        workflow.keep_all(home)
+
+
 def clear(home: Path, kind: str, now: datetime) -> str:
     home = Path(home)
     if kind not in KINDS:
-        raise JobInTheBagError("choose what to clear: profile or all")
+        raise JobInTheBagError("choose what to clear: resume, profile or all")
     with _alone(home):
         _ready(home, now)
         items = _items(home, kind)
         if not items:
             raise JobInTheBagError("there is nothing to clear")
+        if kind == "resume":
+            if why := _not_alone(home):
+                raise JobInTheBagError(why)
+            _keep_tailored(home)
         _clear(home, kind, items, now)
-    return ("cleared your profile" if kind == "profile" else "cleared everything") + ". The backup is on this computer until you delete it"
+    return f"cleared {_SAID[kind]}" + ". The backup is on this computer until you delete it"
 
 
 def restore(home: Path, ident: Any, now: datetime) -> str:
@@ -559,6 +622,9 @@ def restore(home: Path, ident: Any, now: datetime) -> str:
         folder = _find(home, ident)
         about = _about(folder)
         assert about is not None
+        if about["kind"] == "resume":
+            _check_fits(home, about)
+            _keep_tailored(home)
         items = _items(home, about["kind"])
         kept = _clear(home, about["kind"], items, now) if items else None
         try:
@@ -574,8 +640,11 @@ def restore(home: Path, ident: Any, now: datetime) -> str:
                 raise JobInTheBagError(f"{getattr(e, 'reason', e)}. Nothing is lost: what you had before is in the newest backup. Close any program "
                                        "that uses your files, choose Refresh, then restore that backup") from e
             raise
-    what = "your profile" if about["kind"] == "profile" else "everything"
-    return f"restored {what} from {about['when']}" + (". What you had before is in a new backup" if kept else "") + missing
+    if about["kind"] == "resume" and _track(home) != about["track"]:
+        file = profile_path(home)
+        text = tomledit.set_values(fileedit.read(file).decode("utf-8"), {("candidate", "name"): about["track"]["candidate"]})
+        fileedit._write(file, tomledit.set_table(text, ("tracks", 0), {"label": about["track"]["label"]}).encode("utf-8"))
+    return f"restored {_SAID[about['kind']]} from {about['when']}" + (". What you had before is in a new backup" if kept else "") + missing
 
 
 def delete(home: Path, ident: Any) -> str:

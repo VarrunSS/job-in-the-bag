@@ -1,4 +1,7 @@
 """Clearing the profile or everything, and the backups that bring it back."""
+import contextlib
+import copy
+import io
 import json
 import os
 import shutil
@@ -9,10 +12,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import dashboard, datapage, db, gaps, mydata, setupedit
+from jobinthebag import cli, dashboard, datapage, db, gaps, mydata, resumeedit, setupedit, workflow
 from jobinthebag.config import db_path, load_profile
 from jobinthebag.errors import JobInTheBagError
 from tests.resume_fixtures import copy_home
+from tests.test_setupedit import ANSWER, TEXT
 
 NOW = datetime(2026, 12, 26, 20, 50, tzinfo=UTC)
 LATER = NOW + timedelta(hours=1)
@@ -90,7 +94,8 @@ class ClearTest(Base):
         mydata.clear(self.home, "all", NOW)
         self.assertEqual((list(tree(self.home)), db_path(self.home).exists()), (["denylist.txt"], False))
 
-    def test_both_come_back_exactly(self):
+    def test_each_comes_back_exactly(self):
+        workflow.keep_all(self.home)
         files, data = tree(self.home), rows(self.home)
         for kind in mydata.KINDS:
             with self.subTest(kind=kind):
@@ -198,6 +203,7 @@ class CrashTest(Base):
 
 
     def test_a_leftover_journal_never_takes_the_live_data(self):
+        workflow.keep_all(self.home)
         """The restore is done, but the list of moves could not be deleted."""
         files, data = tree(self.home), rows(self.home)
         for kind in mydata.KINDS:
@@ -297,6 +303,7 @@ class OddTest(Base):
         p.write_text(p.read_text(encoding="utf-8").replace(json.dumps(track), json.dumps(track.replace("tracks", "Tracks"))), encoding="utf-8")
         if not (self.home / "Tracks").is_dir():
             self.skipTest("letter case counts here")
+        workflow.keep_all(self.home)
         files = tree(self.home)
         for kind in mydata.KINDS:
             mydata.clear(self.home, kind, NOW)
@@ -454,6 +461,134 @@ class SaidTest(Base):
         self.assertIn("another resume", dashboard.app_payload(self.home, LATER)["html"])
         self.sql("UPDATE jobs SET status = 'applied' WHERE key = 'li:2'")
         self.assertNotIn("another resume", dashboard.app_payload(self.home, LATER)["html"])
+
+
+class StartOverTest(Base):
+    def setUp(self):
+        super().setUp()
+        (self.home / "setup.json").write_text('{"sources": "2026-12-01"}', encoding="utf-8")
+        (self.home / "backups" / "profile-bb.toml").write_text("old", encoding="utf-8")
+        workflow.keep_all(self.home)
+
+    def new_resume(self):
+        """Another resume, added the way the setup page does it."""
+        d = setupedit.draft({"text": TEXT, "answer": copy.deepcopy(ANSWER)})
+        for s in d["skills"]:
+            s["depth"] = "strong"
+        d["numbers"] = [n["number"] for n in d["numbers"]]
+        setupedit.save(self.home, "", {"resume": d | {"text": TEXT}}, NOW)
+
+    def test_start_over_keeps_the_rest(self):
+        before = tree(self.home)
+        jobs = rows(self.home)["jobs"]
+        mydata.clear(self.home, "resume", NOW)
+        after = tree(self.home)
+        gone = set(before) - set(after)
+        self.assertEqual({k: before[k] for k in after}, after)
+        self.assertEqual({g.split("/")[0] for g in gone}, {"bullets.toml", "facts.toml", "tracks", "backups"})
+        self.assertIn("backups/profile-bb.toml", after)
+        self.assertEqual(rows(self.home)["jobs"], jobs)
+        done = setupedit.done(self.home)
+        self.assertEqual((done["preferences"], done["resume"], done["sources"]), (True, False, True))
+        self.assertEqual(mydata.backups(self.home)[0]["what"], "Resume only")
+        self.assertNotIn("Preferences", mydata.backups(self.home)[0]["holds"])
+
+    def test_start_over_then_restore(self):
+        def kept(home):      # the setup saves the profile, and an undo step of that fits only its own version
+            return {k: v for k, v in tree(home).items() if not k.startswith("backups/profile-")}
+        files, data = kept(self.home), rows(self.home)
+        mydata.clear(self.home, "resume", NOW)
+        self.new_resume()
+        newer = kept(self.home)
+        said = mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertIn("your resume", said)
+        self.assertEqual((kept(self.home), rows(self.home)), (files, data))     # the label in the profile too
+        mydata.restore(self.home, self.ids()[0], LATER + timedelta(hours=1))
+        self.assertEqual(kept(self.home), newer)
+
+    def test_a_failure_at_any_move_changes_nothing(self):
+        moves = len(mydata._items(self.home, "resume"))
+        self.assertGreater(moves, 3)
+        real = os.rename
+        for stop in range(moves):
+            seen = []
+
+            def rename(a, b, stop=stop, seen=seen):
+                if "cleared" in Path(b).parts:
+                    seen.append(a)
+                    if len(seen) > stop:
+                        raise PermissionError(13, "in use")
+                real(a, b)
+            with self.subTest(stop=stop), mock.patch.object(mydata.os, "rename", rename), mock.patch.object(mydata.time, "sleep"):
+                self.refused("nothing was changed", mydata.clear, "resume", NOW)
+
+    def test_ready_resumes_are_counted_and_keep_what_they_were_made_from(self):
+        self.assertEqual(mydata.start_over(self.home)["ready"], 0)
+        self.sql("UPDATE jobs SET status = 'ready'")
+        self.assertEqual(resumeedit.current(self.home)["start_over"]["ready"], 1)
+        for p in (self.home / "work" / "li_1").iterdir():
+            if p.name != "plan.json":
+                p.unlink()
+        mydata.clear(self.home, "resume", NOW)
+        self.assertGreater(len(list((self.home / "work" / "li_1").iterdir())), 1)
+
+    def test_what_cannot_be_read_can_still_be_cleared(self):
+        (self.home / "bullets.toml").write_bytes(b"caf\xe9 = 1")
+        mydata.clear(self.home, "resume", NOW)
+        self.assertFalse(setupedit.done(self.home)["resume"])
+
+    def test_a_restore_needs_a_profile_with_that_track(self):
+        mydata.clear(self.home, "resume", NOW)
+        ident = self.ids()[0]
+        p = self.home / "profile.toml"
+        text = p.read_text(encoding="utf-8")
+        p.write_text(text.replace('name = "A"', 'name = "Q"'), encoding="utf-8")
+        self.refused("resume track A", mydata.restore, ident, LATER)
+        p.write_text(text, encoding="utf-8")
+        mydata.clear(self.home, "profile", LATER)
+        self.refused("your profile first", mydata.restore, ident, LATER)
+
+    def test_only_with_one_track_in_the_profile_folder(self):
+        p = self.home / "profile.toml"
+        text = p.read_text(encoding="utf-8")
+        p.write_text(text + '\n[[tracks]]\nname = "Z"\nlabel = "Other"\nresume = "tracks/z.json"\n', encoding="utf-8")
+        self.refused("more than one resume track", mydata.clear, "resume", NOW)
+        self.assertIn("more than one", mydata.start_over(self.home)["why"])
+        outside = self.home.parent / "mine.json"
+        shutil.copy(self.home / "tracks" / "a.json", outside)
+        p.write_text(text.replace(json.dumps(load_profile(self.home).tracks[0].resume), json.dumps(str(outside))), encoding="utf-8")
+        self.refused("outside the profile folder", mydata.clear, "resume", NOW)
+
+    def test_a_profile_clear_brings_the_new_fields_back(self):
+        now = resumeedit.current(self.home)
+        resumeedit.save(self.home, now["base"], {"arrange": {"order": now["order"][::-1], "hidden": ["projects"] if "projects" in now["order"] else []}}, NOW)
+        want = resumeedit.current(self.home)
+        mydata.clear(self.home, "profile", NOW)
+        mydata.restore(self.home, self.ids()[0], LATER)
+        self.assertEqual(resumeedit.current(self.home), want)
+
+    def test_a_scout_run_without_a_resume_says_so(self):
+        mydata.clear(self.home, "resume", NOW)
+        with self.assertRaisesRegex(JobInTheBagError, "add your resume first"):
+            workflow.next_action(self.home, sources=[], now=LATER)
+        conn = db.connect(db_path(self.home))
+        self.addCleanup(conn.close)
+        self.assertIsNone(db.open_run(conn))      # so that adding the resume is not refused for an unfinished run
+
+    def test_the_gap_topics_open_again_and_the_jobs_say_another_resume(self):
+        mydata.clear(self.home, "resume", NOW)
+        self.assertEqual([t[2] for t in rows(self.home)["gap_topics"]], ["open", "merged", "open"])
+        self.assertIn("another resume", dashboard.app_payload(self.home, LATER)["html"])
+        for view in ("resume", "bullets", "facts", "gaps"):
+            self.assertIn("Add my resume", dashboard.app_payload(self.home, LATER, view)["html"])
+
+    def test_the_command_says_what_it_would_do(self):
+        self.sql("UPDATE jobs SET status = 'ready'")
+        before, out = tree(self.home), io.StringIO()
+        with mock.patch.dict(os.environ, {"JOBINTHEBAG_HOME": str(self.home)}), contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["data", "clear", "resume"]), 1)
+        self.assertRegex(out.getvalue(), r"would move to a backup: Resume, \d+ bullets.*\n.*1 tailored resume is ready")
+        self.assertEqual(tree(self.home), before)
 
 
 if __name__ == "__main__":

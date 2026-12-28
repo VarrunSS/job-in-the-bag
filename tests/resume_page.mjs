@@ -147,6 +147,19 @@ const tests = {
     const { h, p } = start(); p.id("arrange").onclick(); p.id("s-down-summary").onclick(); h.press("Cancel");
     before(p.list.all().find(n => n.attrs.class === "sheet").textContent, "Summary", "Skills"); assert.equal(h.last("dirty").value, false);
   },
+  "starting over lists what goes, warns about ready resumes, and needs the word"() {
+    const { h, p, edit } = start(s => { s.start_over = { holds: ["Resume", "15 bullets"], ready: 2, why: "" }; });
+    h.press("Start over..."); assert.match(h.text(), /15 bullets/); assert.match(h.text(), /2 tailored resumes are ready but not exported/); assert.match(h.text(), /jobs.*stay/);
+    h.press("Back up and start over"); assert.equal(h.last("data"), undefined); assert.match(h.text(), /Type CLEAR first/);
+    h.type("o-word", "clear"); h.press("Back up and start over"); assert.deepEqual(h.last("data"), { type: "data", act: "clear", what: "resume", jitb: 1 });
+    h.reply({ type: "data", error: "A scout run is not finished" }); assert.match(h.text(), /A scout run is not finished/);
+    h.press("Cancel"); assert.equal(h.has("Back up and start over"), false); assert.equal(p.id("o-start").focused, true);
+    edit("headline"); assert.equal(p.id("o-start").disabled, true);
+  },
+  "when it cannot start over it says why"() {
+    const { h, p } = start(s => { s.start_over = { holds: [], ready: 0, why: "You have more than one resume track." }; });
+    assert.match(h.text(), /more than one resume track/); assert.equal(p.id("o-start"), null);
+  },
 };
 
 runTests(tests);

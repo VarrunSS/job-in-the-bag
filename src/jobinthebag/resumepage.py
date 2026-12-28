@@ -31,6 +31,8 @@ box-shadow:0 1px 3px rgba(0,0,0,.18),0 10px 34px rgba(0,0,0,.14);font-size:15px;
 .sheet .adds{display:flex;flex-wrap:wrap;gap:8px;margin:28px 0 0;padding:16px 0 0;border-top:1px solid var(--line)}
 .kind{flex:1 1 100%;margin:0;color:var(--muted);font-size:13.5px}
 .note{max-width:860px;margin:14px auto 0;padding:12px 18px;border-radius:12px;background:var(--accent-bg)}
+.warned{margin:10px 0;padding:10px 14px;border-radius:10px;background:var(--warn-bg);color:var(--warn)}
+.arranger ul{margin:6px 0 10px;padding-left:20px}
 .arranger{max-width:860px;margin:18px auto 0}
 .lines{flex:1 1 100%;margin:0;padding:0;list-style:none}
 .line{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:9px 0;border-top:1px solid var(--line);cursor:grab}
@@ -293,11 +295,38 @@ function draw(){
     (SHOW[k]?SHOW[k]():sections(k)).forEach(function(n){sheet.appendChild(n);});});
   if(editor&&editor.key.charAt(0)==='+')sheet.appendChild(editor.node);
   sheet.appendChild(h('div',{class:'adds',role:'group','aria-label':'Add to your resume'},ADD.map(function(a){var b=button(a[1],a[2]);b.id='add-'+a[0];b.disabled=!!editor;return b;})));
-  list.appendChild(sheet);
+  list.appendChild(sheet);list.appendChild(startOver());
   arrangeBtn.disabled=!!editor;
   fit();
 }
 arrangeBtn.onclick=openArrange;
+
+/* ---- starting over. The app clears it, as it does for the clears on the Preferences page. */
+var clearing=false;
+function startOver(){
+  var o=state.start_over,card=h('section',{class:'card arranger'},[h('h2',{text:'Start over'})]);
+  if(o.why){card.appendChild(p('This cannot be done here: '+o.why+'.','muted'));return card;}
+  if(!clearing){
+    var b=button('Start over...',function(){clearing=true;draw();by('o-word');});b.id='o-start';b.disabled=!!editor;
+    card.appendChild(p('Clear this resume and add one again from a file. A backup is made first.','muted'));card.appendChild(b);return card;}
+  var word=input('o-word','',20),msg=h('p',{class:'bad',id:'o-msg',role:'status'});
+  function go(){
+    if(word.value.trim().toUpperCase()!=='CLEAR'){msg.textContent='Type CLEAR first.';word.focus();return;}
+    msg.textContent='';send({type:'data',act:'clear',what:'resume'});}
+  word.addEventListener('input',function(){msg.textContent='';});
+  word.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();go();}});
+  [p('This moves to a backup:'),h('ul',{},o.holds.map(function(t){return h('li',{text:t});})),
+    p('Your preferences, job sources, jobs and exported resumes stay. You can bring the backup back under Preferences, in Your data.','muted'),
+    o.ready?p((o.ready===1?'1 tailored resume is':o.ready+' tailored resumes are')+' ready but not exported. Export first, or tailor again afterwards.','warned'):null,
+    field('Type CLEAR to go on','o-word',[word]),msg,
+    h('div',{class:'acts'},[button('Back up and start over',go,'danger'),button('Cancel',function(){clearing=false;draw();by('o-start');})])
+  ].forEach(function(n){if(n)card.appendChild(n);});
+  return card;
+}
+window.addEventListener('message',function(e){
+  var msg=document.getElementById('o-msg');
+  if(e.source===parent&&e.data&&e.data.jitb===1&&e.data.type==='data'&&msg)msg.textContent=String(e.data.error||'Something went wrong.')+(/[.!?]$/.test(e.data.error||'')?'':'.');
+});
 """.replace("@MONTHS@", dashboard._json_block(list(MONTHS))).replace("@FIXED@", dashboard._json_block(list(ALWAYS_SHOWN)))
 
 

@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from jobinthebag import db, workflow
-from jobinthebag.config import db_path, ensure_dirs
+from jobinthebag.config import db_path, ensure_dirs, load_profile, track_path
 from jobinthebag.errors import WorkflowError
 from jobinthebag.models import JDResult, RawJob
 from jobinthebag.sources.base import SourceError
@@ -80,6 +80,7 @@ class WorkflowCase(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"
         ensure_dirs(self.home)
         (self.home / "profile.toml").write_text(self.profile_text, encoding="utf-8")
+        track_path(self.home, load_profile(self.home).tracks[0]).write_text("A resume", encoding="utf-8")
 
     def job(self, key):
         conn = db.connect(db_path(self.home))

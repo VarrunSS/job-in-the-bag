@@ -780,6 +780,12 @@ def _may_say_done(conn: sqlite3.Connection, last: sqlite3.Row, now: datetime) ->
     return not pending
 
 
+def _need_a_resume(home: Path, profile: Profile) -> None:
+    """There is nothing to score a job against after the resume was cleared, or before it was added."""
+    if not bullets_path(home).is_file() and not any(f(home, t).is_file() for t in profile.tracks for f in (track_path, track_json_path)):
+        raise WorkflowError("add your resume first, in the dashboard app under Resume or with /jobinthebag:setup")
+
+
 def next_action(home: Path, sources: list[Any] | None = None,
                 now: datetime | None = None, resolvers: list[Any] | None = None) -> dict[str, Any]:
     """Do every deterministic step, then return the first action that needs Claude.
@@ -802,6 +808,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 db.set_count(conn, last["id"], _DONE, True)
                 conn.commit()
                 return {"action": "done"}
+            _need_a_resume(home, profile)
             run = db.get_run(conn, db.start_run(conn, _since(conn, now), now))
         rid = run["id"]
         _backfill_jd_copies(conn, home)

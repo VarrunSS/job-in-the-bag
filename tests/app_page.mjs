@@ -107,6 +107,15 @@ const tests = {
     assert.deepEqual(app.calls[0], ["data", "clear", "profile", "--yes"]);
     assert.equal(app.$("msg").textContent, "Cleared your profile.");
   },
+  async "starting over is asked for on the resume only, and opens the setup"() {
+    const app = await open({ replies: { "data clear": [{ out: "cleared your resume" }] } });
+    app.tab("resume"); await app.settle(); app.calls.length = 0;
+    for (const what of ["profile", "all"]) app.say({ type: "data", act: "clear", what }); await app.settle(); assert.deepEqual(app.calls, []);
+    app.say({ type: "data", act: "clear", what: "resume" }); await app.settle();
+    assert.deepEqual(app.calls.slice(0, 2), [["data", "clear", "resume", "--yes"], ["dashboard", "--app", "--view", "setup"]]);
+    assert.equal(app.$("msg").textContent, "Cleared your resume.");
+    const other = await preferences(); other.say({ type: "data", act: "clear", what: "resume" }); await other.settle(); assert.deepEqual(other.calls, []);
+  },
   async "a clear that is refused says why in the page and in the bar"() {
     const app = await preferences({ replies: { "data clear": [{ code: 1, err: "error: a scout run is not finished" }] } });
     app.say({ type: "data", act: "clear", what: "all" }); await app.settle();
