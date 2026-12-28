@@ -9,6 +9,7 @@ Every tailored resume starts as a copy of the user's main resume (`tracks/<name>
 - The **Resume** tab opens on **My resume**, the whole main resume as one page.
 - Each part is edited where it stands, and saved on its own.
 - Every resume made after a save starts from the edited version. Scoring reads the same version.
+- A clean start for a resume that has strayed too far, without losing the old one.
 - Bullets are written in one place, the Bullets view. My resume only chooses which of them it shows.
 
 ## Non-goals
@@ -65,6 +66,17 @@ The open part says which kind it is in one line. Jobs, projects, education entri
 - Saves use the shared file editing: checked in memory first, refused when the file changed since the page loaded or while a run is scoring or tailoring, and written all or none when several files change. A new name also changes `[candidate] name` in `profile.toml`.
 - **Undo last save** takes back the last save made here. A change to a bullet's text is undone in Bullets.
 
+## Start over
+**Start over**, at the foot of My resume, clears the resume and opens the first-time setup at the step that adds one. It is a third kind of clear in `mydata.py`, beside the profile and everything, so moving, restoring and recovering from a failure work as they do there.
+
+- **It takes** the main resume, an imported Word file, Bullets, Facts, the gap answers and the undo steps of those files. They go together, because setup builds all three from the new resume, and old bullets or skills would bring back what the user wants to leave behind.
+- **It keeps** the preferences, the job sources, the jobs with their statuses, and the resumes already exported.
+- **The question** lists what goes, with counts, and asks for the word CLEAR, like the other clears. If resumes are ready but not exported, it says how many, and that they should be exported first or tailored again afterwards, because their check needs the old facts.
+- **Nothing is deleted.** The files go into a backup, listed under **Your data** as "Resume only". **Restore** brings them back, and what is there at that moment goes into a new backup first.
+- **Restoring needs a profile** with the same track. Without one, the message says what to restore first.
+- It waits for a scout run to finish. Until a new resume is added, the Resume and Gaps tabs offer **Add my resume**, and a scout run says that one is needed.
+- The gap topics are open again afterwards, and the Jobs tab says when jobs were scored against the earlier resume, as after a profile clear.
+
 ## Resumes that are already tailored stay as they are
 Today `export` builds a ready resume from the main resume as it is at that moment, so an edit would change a resume the critic has already approved, and removing a job would stop its export. So the main resume is kept beside each plan, as the picked bullets already are (`resume/picked.py`). Before the first change, every plan without a kept copy gets the version from before it. Export, render, check and fix read the kept copy, and the warning that the resume changed since the approval goes by it too. This is forward only, like bullets, and the page does not list older resumes.
 
@@ -87,7 +99,7 @@ An imported Word file has its own name, contact lines, job headings, education a
 - `bulletedit.py`: a merge that keeps the bullet's place on the main resume.
 - `cli.py`: `resume show`, `resume set`, `resume undo`, and `dashboard --app --view resume`.
 - `app/dashboard-app.html`: the third view. The app itself has to be updated, so it asks for access again.
-- Clear and restore already take the track files, and need a test that the new field survives.
+- `mydata.py`: the third kind, which leaves `profile.toml` and the setup marker in place, and its restore. A profile clear already takes the track files, and needs a test that the new field survives.
 
 ## Tests that matter most
 1. Edit each kind of part, build a new resume, and find the new text in it.
@@ -97,7 +109,8 @@ An imported Word file has its own name, contact lines, job headings, education a
 5. A main resume with lines that are not in Bullets opens, saves and loses nothing.
 6. After an edit, the scorer's text has the new words.
 7. With a Word file: a new phone number gives the built-in layout and the notice, and importing again ends both.
-8. A failure halfway through a save of several files leaves all of them as they were.
+8. Start over, add a different resume, then restore: every file and gap answer is as it was, and the preferences, sources and jobs never changed. The same with a failure at each move.
+9. A failure halfway through a save of several files leaves all of them as they were.
 
 ## Left to the builder
 Wording of the messages, the spacing of the sheet, how reordering looks (it must work from the keyboard), and whether the kept copy is its own file or part of the kept bullets.
@@ -107,4 +120,5 @@ Wording of the messages, the spacing of the sheet, how reordering looks (it must
 2. The page, read only.
 3. Editing the text parts: contact, headline, summary, skills, projects, education, sections.
 4. Jobs, and choosing their bullets.
-5. The Word file notice, docs and the app update.
+5. Start over, and its restore.
+6. The Word file notice, docs and the app update.
