@@ -13,6 +13,7 @@ from jobinthebag import bulletedit, fileedit, gaps, gapwrite, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile, work_dir
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model, picked
+from jobinthebag.resume.tracer import wordings
 
 SHOWN = 3   # gap texts for each topic
 
@@ -25,6 +26,7 @@ def current(home: Path, now: datetime) -> dict[str, Any]:
     """The waiting topics and what an answer may use, and `base`: the hash of both files, which a yes sends back."""
     home = Path(home)
     base = _base(home)   # before reading, so a change in between is caught at the save
+    bank = model.load_bullets(bullets_path(home))
     facts, tracks, data = model.load_facts(facts_path(home)), gapwrite.track_roles(home), gaps.overview(home, now)
     topics = [{"key": t["key"], "name": t["topic"], "status": t["status"], "jobs": len(t["jobs"]),
                "companies": list(dict.fromkeys(j["company"] for j in t["jobs"] if j["company"])),
@@ -37,8 +39,10 @@ def current(home: Path, now: datetime) -> dict[str, Any]:
     finally:
         conn.close()
     can_undo = kept is not None and not _changed_since(home, kept)
+    saw = next((b for b in bank if can_undo and b.id in [*kept["bullets"], *kept.get("changed", [])]), None)   # what the last answer wrote
     return {"base": base, "topics": topics, "untagged": len(data["untagged"]), "skills": skills,
-            "bullets": [{"id": b.id, "role": b.role, "text": b.text} for b in model.load_bullets(bullets_path(home))],
+            "bullets": [{"id": b.id, "role": b.role, "text": b.text} for b in bank],
+            "groups": [[b.id for b in g] for g in wordings(bank)], "saw": saw.id if saw else "", "saw_role": saw.role if saw else "",
             "roles": list(dict.fromkeys(r for roles in tracks.values() for r in roles)),
             "can_undo": can_undo, "last_save": _undo_text(home, kept) if can_undo else ""}
 
@@ -52,11 +56,13 @@ def _wrote(home: Path, out: dict[str, Any]) -> str:
         parts.append(f"{', '.join(out['roles_added'])} added to the skill {out['skill']}")
     elif out["skill"] and "facts" in out["wrote"]:
         parts.append(f"the skill {out['skill']}")
+    if out.get("learned"):
+        parts.append(f"the {'skill' if len(out['learned']) == 1 else 'skills'} {', '.join(out['learned'])}")
     for ids, one, many in ((out["bullets"], "a bullet", "bullets"), (out.get("changed", []), "a changed bullet", "changed bullets")):
         if ids:   # an answer kept by an older version has no "changed"
             roles = [b.role for b in model.load_bullets(bullets_path(home)) if b.id in ids]
             parts.append(f"{one if len(roles) == 1 else f'{len(roles)} {many}'} for {', '.join(dict.fromkeys(roles))}")
-    return " and ".join(parts)
+    return " and ".join([", ".join(parts[:-1]), parts[-1]] if len(parts) > 1 else parts)
 
 
 def _yes(home: Path, changes: dict[str, Any]) -> dict[str, Any]:
@@ -72,6 +78,8 @@ def _yes(home: Path, changes: dict[str, Any]) -> dict[str, Any]:
     if skill["depth"] not in gapwrite.DEPTHS:
         raise JobInTheBagError("the depth must be strong or working")
     out: dict[str, Any] = {"answer": "yes", "skill": {**skill, "name": names[0]}}
+    if changes.get("learn") is not None:
+        out["learn"] = changes["learn"]
     if bullet is not None:
         if not isinstance(bullet, dict) or set(bullet) not in ({"role", "text"}, {"id", "text"}):
             raise JobInTheBagError("a bullet needs its text, and its role or the id of the one to change")
@@ -95,12 +103,12 @@ def _waiting(conn: sqlite3.Connection, key: Any) -> str:
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     """Store one answer: {"topic": "<key>", "answer": "no" | "skip"}, or "yes" with "skill": {"name", "roles",
-    "depth"} and "bullet": {"role", "text"}, {"id", "text"} to change
-    one, or null. Raises JobInTheBagError, changing nothing, on any problem."""
+    "depth"} and "bullet": {"role", "text"}, {"id", "text"} to change one, or null. "learn" may add other skills the
+    bullet names (see `skillask`). Raises JobInTheBagError, changing nothing, on any problem."""
     home = Path(home)
     kind = changes.get("answer") if isinstance(changes, dict) else None
     keys = {"topic", "answer", "skill", "bullet"} if kind == "yes" else {"topic", "answer"}
-    if kind not in ("yes", "no", "skip") or set(changes) != keys:
+    if kind not in ("yes", "no", "skip") or set(changes) - ({"learn"} if kind == "yes" else set()) != keys:
         raise JobInTheBagError("send one answer: yes, no or skip")
     conn = gaps._connect(home)
     try:

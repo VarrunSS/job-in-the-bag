@@ -4,7 +4,6 @@ It adds a new [skills."X"] block or new roles on an existing skill, and new [[bu
 a bullet the user has, so that a new detail does not become a second copy of it. The user's comments and layout are kept. Both files are worked out and checked in memory, then replaced together or not at all."""
 from __future__ import annotations
 
-import re
 import tomllib
 from collections.abc import Container
 from dataclasses import replace
@@ -12,26 +11,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import fileedit, tomledit
+from jobinthebag import fileedit, skillask, tomledit
 from jobinthebag.config import bullets_path, facts_path, load_profile, track_json_path, work_dir
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import model, picked
-from jobinthebag.resume.tracer import source_text_problems, squash
+from jobinthebag.resume.tracer import source_text_problems
 from jobinthebag.resume.validate import validate_profile_data
+from jobinthebag.skillask import find_skill, name_key, never_claim_clashes, squash_name
 
 DEPTHS = ("strong", "working")
 NO_TRACK = "a bullet must list at least one track"
 BACKUPS = "gap-"   # an answer can change both files and its topic, so only `gapsedit.undo` takes it back
 OWN_COMMENT = "# added by the gap interview on "
-
-
-def squash_name(text: str) -> str:
-    return re.sub(r"[\s._\-]+", "", str(text).lower())
-
-
-def name_key(name: str) -> str:
-    """One key for every way to write a name, read as the tracer reads it: CI/CD, ci-cd and "CI CD" are one."""
-    return squash(name) or squash_name(name)
 
 
 def _texts(v: Any) -> bool:
@@ -47,14 +38,6 @@ def track_roles(home: Path) -> dict[str, list[str]]:
         except ResumeError:
             out[t.name] = []
     return out
-
-
-def find_skill(facts: model.Facts, name: str) -> model.Skill | None:
-    want = name_key(name)
-    for sk in facts.skills.values():
-        if want in {name_key(t) for t in sk.terms}:
-            return sk
-    return None
 
 
 def _add_skill(text: str, facts: model.Facts, skill: dict, comment: str) -> tuple[str, str, list[str]]:
@@ -104,17 +87,6 @@ def _check_skill(skill: Any, facts: model.Facts, roles_ok: set[str]) -> list[str
             out.append(f"{existing.name} is already in facts.toml; add new aliases to it by hand")
     out += never_claim_clashes([n for n in [name, *(aliases if _texts(aliases) else [])] if isinstance(n, str)],
                                 facts)
-    return out
-
-
-def never_claim_clashes(names: list[str], facts: model.Facts) -> list[str]:
-    """A skill name or alias that is on the never-claim list: saving it would make a skill the checks then block."""
-    out = []
-    for item, aliases in facts.never_claim_terms():
-        spellings = {name_key(x) for x in [item, *aliases]}
-        if any(name_key(n) in spellings for n in names if n.strip()):
-            out.append(f"{item} is on the never-claim list in facts.toml; if that is no longer true, "
-                       "delete it there first")
     return out
 
 
@@ -176,8 +148,8 @@ def bullet_list_problems(bullets: list[dict], facts: model.Facts, bank: list[mod
     return out
 
 
-def _changed_bullets(items: list[dict], bank: list[model.Bullet], skill: str | None) -> dict[int, model.Bullet]:
-    """Place in the bank -> the bullet as {"id", "text"} changes it, which now shows `skill` too."""
+def _changed_bullets(items: list[dict], bank: list[model.Bullet], skills: list[str]) -> dict[int, model.Bullet]:
+    """Place in the bank -> the bullet as {"id", "text"} changes it, which now shows `skills` too."""
     at = {b.id: i for i, b in enumerate(bank)}
     out: dict[int, model.Bullet] = {}
     for x in items:
@@ -189,15 +161,16 @@ def _changed_bullets(items: list[dict], bank: list[model.Bullet], skill: str | N
         if i in out:
             raise JobInTheBagError("a bullet can be changed once in an answer")
         old = bank[i]
-        more = [skill] if skill and name_key(skill) not in {name_key(s) for s in old.skills} else []
+        more = [s for s in skills if name_key(s) not in {name_key(x) for x in old.skills}]
         out[i] = replace(old, text=x["text"].strip(), skills=[*old.skills, *more])
     return out
 
 
 def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
     """Validate a yes answer and write it, keeping both old files for one undo. An item of "bullets" is a new
-    bullet, or {"id", "text"} for one to change. Returns {"skill", "roles_added", "bullets", "changed"}; raises JobInTheBagError (every problem, joined by "; ") and leaves both files unchanged on any
-    failure."""
+    bullet, or {"id", "text"} for one to change. "learn" has other skills the bullet names, as `skillask` reads them.
+    Returns {"skill", "roles_added", "learned", "bullets", "changed"}; raises JobInTheBagError (every problem, joined by
+    "; ") and leaves both files unchanged on any failure."""
     home = Path(home)
     if not isinstance(answer, dict):
         raise JobInTheBagError("a yes answer must be a JSON object")
@@ -221,18 +194,47 @@ def write_yes(home: Path, answer: dict, now: datetime, topic: str) -> dict:
 
     comment = f"{OWN_COMMENT}{now:%Y-%m-%d}, topic {topic}"
     ftext, btext = facts_raw.decode("utf-8"), bullets_raw.decode("utf-8")
-    out: dict[str, Any] = {"skill": None, "roles_added": [], "bullets": [], "changed": []}
+    out: dict[str, Any] = {"skill": None, "roles_added": [], "learned": [], "bullets": [], "changed": []}
     if skill is not None:
         ftext, out["skill"], out["roles_added"] = _add_skill(ftext, facts, skill, comment)
         facts = model.facts_from(tomllib.loads(ftext), ff)
-    changed = _changed_bullets(edits, bank, out["skill"])
+    changed = _changed_bullets(edits, bank, [out["skill"]] if out["skill"] else [])
     others = [b for i, b in enumerate(bank) if i not in changed]
-    problems = bullet_list_problems([*bullets, *(vars(b) for b in changed.values())], facts, others)
     approved = " ".join(b.text for b in bank)
-    for b in [*bullets, *(vars(b) for b in changed.values())]:
-        problems += source_text_problems(b["text"].strip(), facts, b["role"], approved)
-    if problems:
-        raise JobInTheBagError("; ".join(dict.fromkeys(problems)))
+
+    def check(new: list[dict], facts: model.Facts) -> None:
+        problems = bullet_list_problems(new, facts, others)
+        for b in new:
+            problems += source_text_problems(b["text"].strip(), facts, b["role"], approved)
+        skillask.refuse(problems)
+
+    def learned(b: dict, items: list[dict]) -> tuple[str, model.Facts, list[str], dict]:
+        text, known, names = skillask.learn(ftext, ff, facts, items, b["role"], {r for rs in roles.values() for r in rs}, comment)
+        said, shows = skillask.with_learned(b["text"], b.get("skills", []), items, names)
+        return text, known, names, {**b, "text": said, "skills": shows}
+
+    every = [*bullets, *(vars(b) for b in changed.values())]
+    if answer.get("learn") is not None:
+        items = skillask.check_learn(answer["learn"])
+        if len(every) != 1:
+            raise JobInTheBagError("skills can be added with one bullet at a time")
+        ftext, facts, out["learned"], one = learned(every[0], items)
+        every = [one]
+        if changed:
+            changed = {i: model.Bullet(**one) for i in changed}
+        else:
+            bullets = every
+    try:
+        check(every, facts)
+    except skillask.Refused as e:
+        if len(every) != 1:
+            raise
+        b = every[0]
+
+        def retry(items: list[dict]) -> None:
+            _, known, _, one = learned(b, items)
+            check([one], known)
+        skillask.ask_or_refuse(e, skillask.questions(b["text"], b.get("skills", []), facts, b["role"], approved, e.problems), retry)
     for i, b in changed.items():
         new = {k: getattr(b, k) for k in ("text", "skills") if getattr(b, k) != getattr(bank[i], k)}
         if new:

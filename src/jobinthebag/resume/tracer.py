@@ -1126,6 +1126,14 @@ def _check_fixed(rep: Report, resume: dict[str, Any], track: dict[str, Any]) -> 
         rep.add("PASS", "fixed-fields", "name, contact, roles, dates, projects, education and other sections match the track")
 
 
+def known_words(facts: Facts, extra: str = "") -> set[str]:
+    """The keys of every word the facts name, and of the words of `extra`."""
+    known: set[str] = set(_keys(extra))
+    for t, _ in all_skill_terms(facts):
+        known |= _keys(t)
+    return known
+
+
 def source_text_problems(text: str, facts: Facts, role: str, extra_known: str = "") -> list[str]:
     """The checks a new source bullet for `role` must pass before it joins the bullet bank: no en or em
     dash, no banned wording, no never_claim item, no invisible character or mixed-script word, every
@@ -1151,10 +1159,7 @@ def source_text_problems(text: str, facts: Facts, role: str, extra_known: str = 
             out.append(f"{sk.name} is working knowledge in {role}, so it cannot be in a bullet")
         if sk.placement:
             out.append(f"{sk.name} is limited to {_where(sk)}")
-    known: set[str] = set(_keys(extra_known))
-    for t, _ in all_skill_terms(facts):
-        known |= _keys(t)
-    for word in unknown_terms(text, known, matcher):
+    for word in unknown_terms(text, known_words(facts, extra_known), matcher):
         out.append(f"{word!r} is not in facts.toml (add it as a skill first, only if it is true)")
     return out
 

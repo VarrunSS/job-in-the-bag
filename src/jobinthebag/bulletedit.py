@@ -9,13 +9,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import fileedit, gapwrite, tomledit, workflow
+from jobinthebag import fileedit, gapwrite, skillask, tomledit, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile, track_docx_path, track_json_path, work_dir
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import fit, model, picked
 from jobinthebag.resume.tracer import source_text_problems, wordings
+from jobinthebag.resume.validate import validate_profile_data
 
 MAX_TEXT = 1000
+PAIR = "pair-"   # a bullet saved with a new skill: only `undo` here takes it back, both files at once
 EDITABLE = ("text", "tags", "skills", "tracks")   # not the role: plans hold bullets by role
 MOST_COMMENT = "# the most bullets of each company on one resume"
 _OWN_COMMENTS = ("# added in the dashboard app on ", gapwrite.OWN_COMMENT)
@@ -37,8 +39,26 @@ def current(home: Path) -> dict[str, Any]:
     bullets = [{"id": b.id, "role": b.role, "text": b.text, "skills": b.skills, "tags": b.tags, "tracks": b.tracks}
                for b in bank]
     return {"base": base, "roles": roles, "bullets": bullets, "limits": limits(home, bank),
-            "groups": [[b.id for b in g] for g in wordings(bank)], "can_undo": fileedit.can_undo(home, path, base),
-            "last_save": _last_save(fileedit.last_text(home, path, base), bank)}
+            "groups": [[b.id for b in g] for g in wordings(bank)], "fresh": _fresh(home, base, bank),
+            "can_undo": fileedit.can_undo(home, path, base) or _pair(home, base), "last_save": _last_save(home, base, bank)}
+
+
+def _pair(home: Path, base: str) -> bool:
+    """Did the last save change the bullets and the facts together, with neither changed since?"""
+    return (fileedit.can_undo(home, bullets_path(home), base, PAIR)
+            and fileedit.can_undo(home, facts_path(home), workflow._sha(facts_path(home)), PAIR))
+
+
+def _fresh(home: Path, base: str, bank: list[model.Bullet]) -> str:
+    """The bullet the last save added or changed, here or in a gap answer, or ""."""
+    for by in ("", PAIR, gapwrite.BACKUPS):
+        try:
+            old = {b.id: b for b in model.load_bullets(fileedit.last_text(home, bullets_path(home), base, by))}
+        except ResumeError:
+            continue
+        ids = [b.id for b in bank if b != old.get(b.id)]
+        return ids[0] if len(ids) == 1 else ""
+    return ""
 
 
 def limits(home: Path, bank: list[model.Bullet]) -> dict[str, dict[str, Any]]:
@@ -57,8 +77,20 @@ def limits(home: Path, bank: list[model.Bullet]) -> dict[str, dict[str, Any]]:
     return out
 
 
-def _last_save(before: Path, bank: list[model.Bullet]) -> str:
+def _last_save(home: Path, base: str, bank: list[model.Bullet]) -> str:
     """What an undo would do, for the question it asks first."""
+    if not _pair(home, base):
+        return _undoes(fileedit.last_text(home, bullets_path(home), base), bank)
+    path = facts_path(home)
+    now, old = model.load_facts(path), model.load_facts(fileedit.last_text(home, path, workflow._sha(path), PAIR))
+    new = [n for n in now.skills if n not in old.skills]
+    changed = [n for n, s in now.skills.items() if n in old.skills and s != old.skills[n]]
+    return (_undoes(fileedit.last_text(home, bullets_path(home), base, PAIR), bank)
+            + (f" It also takes {', '.join(new)} out of your facts." if new else "")
+            + (f" It also puts {', '.join(changed)} back as it was in your facts." if changed else ""))
+
+
+def _undoes(before: Path, bank: list[model.Bullet]) -> str:
     try:
         old = {b.id: b for b in model.load_bullets(before)}
     except ResumeError:
@@ -103,18 +135,12 @@ def _list_problems(home: Path, b: dict[str, Any], facts: model.Facts, others: li
             + gapwrite.bullet_list_problems([b], facts, others))
 
 
-def _refuse(problems: list[str]) -> None:
-    if problems:
-        raise JobInTheBagError("; ".join(dict.fromkeys(problems)))
-
-
-def _add(home: Path, text: str, bank: list[model.Bullet], value: Any, now: datetime) -> tuple[str, str]:
+def _add(home: Path, text: str, bank: list[model.Bullet], value: Any, facts: model.Facts, now: datetime) -> tuple[str, str]:
     new = _clean(value, ("role", *EDITABLE))
     new = {"role": new["role"], **{k: _clean_one(k, new[k]) for k in EDITABLE}}
     if not isinstance(new["role"], str):
         raise JobInTheBagError("a bullet needs its role")
-    facts = model.load_facts(facts_path(home))
-    _refuse(_list_problems(home, new, facts, bank)
+    skillask.refuse(_list_problems(home, new, facts, bank)
             + source_text_problems(new["text"], facts, new["role"], " ".join(b.text for b in bank)))
     message = f"added a bullet to {new['role']}"
     if any(len(g) > 1 and any(b.id == "" for b in g) for g in wordings([*bank, model.Bullet(id="", **new)])):
@@ -130,7 +156,7 @@ def _index(bank: list[model.Bullet], bullet_id: Any) -> int:
     raise JobInTheBagError("that bullet is not in your bullet bank")
 
 
-def _edit(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple[str, str]:
+def _edit(home: Path, text: str, bank: list[model.Bullet], value: Any, facts: model.Facts, now: datetime) -> tuple[str, str]:
     sent = _clean(value, ("id", *EDITABLE))
     i = _index(bank, sent["id"])
     old = {k: getattr(bank[i], k) for k in EDITABLE}
@@ -141,11 +167,10 @@ def _edit(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple[
     if not changes:
         return text, "no changes to save"
     new, role, others = {**old, **changes}, bank[i].role, bank[:i] + bank[i + 1:]
-    facts = model.load_facts(facts_path(home))
     before = _list_problems(home, {"role": role, **old}, facts, others)
     after = _list_problems(home, {"role": role, **new}, facts, others)
     wording = source_text_problems(new["text"], facts, role, " ".join(b.text for b in bank))
-    _refuse([p for p in after if p not in before] + (wording if "text" in changes else []))
+    skillask.refuse([p for p in after if p not in before] + (wording if "text" in changes else []))
     if not new["tracks"]:   # tracks are optional in the file
         after = [p for p in after if p != gapwrite.NO_TRACK]
     message = f"changed a bullet of {role}"
@@ -154,7 +179,7 @@ def _edit(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple[
     return tomledit.set_table(text, ("bullet", i), changes), message
 
 
-def _merge(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple[str, str]:
+def _merge(home: Path, text: str, bank: list[model.Bullet], value: Any, facts: model.Facts, now: datetime) -> tuple[str, str]:
     """One bullet in place of several wordings of it. The first keeps its id and its place in the file."""
     sent = _clean(value, ("ids", *EDITABLE))
     ids = sent["ids"]
@@ -166,11 +191,10 @@ def _merge(home: Path, text: str, bank: list[model.Bullet], value: Any) -> tuple
     if any(b.role != role for b in olds):
         raise JobInTheBagError("only bullets of the same role can be merged")
     new = {k: _clean_one(k, sent[k]) for k in EDITABLE}
-    facts = model.load_facts(facts_path(home))
     before = {p for b in olds for p in _list_problems(home, vars(b), facts, others)}
     wording = source_text_problems(new["text"], facts, role, " ".join(b.text for b in bank))
     known = any(new["text"] == " ".join(b.text.split()) for b in olds)   # an old problem is no reason to refuse
-    _refuse([p for p in _list_problems(home, {"role": role, **new}, facts, others) if p not in before] + ([] if known else wording))
+    skillask.refuse([p for p in _list_problems(home, {"role": role, **new}, facts, others) if p not in before] + ([] if known else wording))
     message = f"merged {len(ids)} wordings into one bullet of {role}"
     if known and wording:
         message += "\nwarning: it still has a problem it had before: " + "; ".join(dict.fromkeys(wording))
@@ -204,22 +228,69 @@ def set_most(text: str, path: Path, value: Any, tracks: dict[str, list[str]]) ->
     return text, "saved: " + (said[0] if len(said) == 1 else f"the bullet limits of {len(said)} companies")
 
 
+_WITH_SKILLS = {"add": _add, "edit": _edit, "merge": _merge}
+
+
+def _role_of(kind: str, value: Any, bank: list[model.Bullet]) -> str:
+    if not isinstance(value, dict) or not isinstance(value.get("text"), str) or not isinstance(value.get("skills"), list):
+        raise JobInTheBagError("a bullet needs its text and its skills")
+    if kind == "add":
+        return str(value.get("role"))
+    ids = value.get("ids")
+    return bank[_index(bank, value.get("id") if kind == "edit" else ids[0] if isinstance(ids, list) and ids else None)].role
+
+
+def _with_skills(home: Path, kind: str, value: Any, learn: Any, text: str, bank: list[model.Bullet],
+                 now: datetime) -> tuple[str, str, str, str]:
+    """One bullet added, edited or merged, with the skills the user confirmed: (bullets.toml, what was done, facts.toml
+    as it was, facts.toml)."""
+    path = facts_path(home)
+    before, facts = fileedit.read(path).decode("utf-8"), model.load_facts(path)
+    known = {r for roles in gapwrite.track_roles(home).values() for r in roles}
+
+    def learned(items: list[dict[str, Any]]) -> tuple[str, model.Facts, list[str], dict[str, Any]]:
+        after, more, names = skillask.learn(before, path, facts, items, _role_of(kind, value, bank), known,
+                                            f"{_OWN_COMMENTS[0]}{now:%Y-%m-%d}")
+        said, shows = skillask.with_learned(value["text"], fileedit.words("Skills", value["skills"]), items, names)
+        return after, more, names, {**value, "text": said, "skills": shows}
+
+    act = _WITH_SKILLS[kind]
+    if learn is None:
+        try:
+            return (*act(home, text, bank, value, facts, now), before, before)
+        except skillask.Refused as e:
+            asks = skillask.questions(_clean_text(value["text"]), value["skills"], facts, _role_of(kind, value, bank),
+                                      " ".join(b.text for b in bank), e.problems)
+
+            def retry(items: list[dict[str, Any]]) -> None:
+                _, more, _, one = learned(items)
+                act(home, text, bank, one, more, now)
+            skillask.ask_or_refuse(e, asks, retry)
+    after, more, names, one = learned(skillask.check_learn(learn))
+    text, message = act(home, text, bank, one, more, now)
+    first, *rest = message.split("\n")
+    said = ", ".join(names)
+    return text, "\n".join([f"{first}. Also added {said} to your skills", *rest]), before, after
+
+
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     """Make one change: {"add": {...}}, {"edit": {"id", ...}}, {"merge": {"ids", ...}},
-    {"delete": "<id>"} or {"most": {"<track>": {"<company>": number or None}}}. Raises JobInTheBagError, leaving the file as it was, on any problem."""
+    {"delete": "<id>"} or {"most": {"<track>": {"<company>": number or None}}}. Beside add, edit and merge, "learn" may add skills the
+    bullet names (see `skillask`). Raises JobInTheBagError, leaving the files as they were, on any problem."""
     home = Path(home)
+    learn = changes.get("learn") if isinstance(changes, dict) and set(changes) & set(_WITH_SKILLS) else None
+    if learn is not None:
+        changes = {k: v for k, v in changes.items() if k != "learn"}
     if not isinstance(changes, dict) or len(changes) != 1 or not set(changes) <= {"add", "edit", "merge", "delete", "most"}:
         raise JobInTheBagError("send one bullet to add, edit, merge or delete")
     fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
     path = bullets_path(home)
     raw = fileedit.read_at(path, base)
     text, bank = raw.decode("utf-8"), model.load_bullets(path)
-    if "add" in changes:
-        text, message = _add(home, text, bank, changes["add"], now)
-    elif "edit" in changes:
-        text, message = _edit(home, text, bank, changes["edit"])
-    elif "merge" in changes:
-        text, message = _merge(home, text, bank, changes["merge"])
+    [(kind, value)] = changes.items()
+    facts_before = facts_after = ""
+    if kind in _WITH_SKILLS:
+        text, message, facts_before, facts_after = _with_skills(home, kind, value, learn, text, bank, now)
     elif "most" in changes:
         text, message = set_most(text, path, changes["most"], gapwrite.track_roles(home))
     else:
@@ -231,24 +302,34 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     data = text.encode("utf-8")
     if data == raw:
         return message
-    model.bullets_from(tomllib.loads(text), path)   # as every other command will read it
-    picked.keep_all(work_dir(home), bullets_path(home), bank)
-    fileedit.replace(home, path, raw, text)
+    new = model.bullets_from(tomllib.loads(text), path)   # as every other command will read it
+    if facts_after == facts_before:
+        picked.keep_all(work_dir(home), path, bank)
+        fileedit.replace(home, path, raw, text)
+        return message
+    was = {m for level, m in validate_profile_data(home) if level == "FAIL"}
+    facts = model.facts_from(tomllib.loads(facts_after), facts_path(home))
+    skillask.refuse([m for level, m in validate_profile_data(home, facts, new) if level == "FAIL" and m not in was])
+    picked.keep_all(work_dir(home), path, bank)
+    fileedit.replace_all(home, [(facts_path(home), facts_before.encode("utf-8"), facts_after), (path, raw, text)], PAIR)
     return message
 
 
 def undo(home: Path, now: datetime) -> str:
-    """Put back bullets.toml as it was before the last save. Refused when that brings back a bullet with a skill the
-    facts no longer confirm."""
+    """Put back bullets.toml as it was before the last save, and facts.toml with it when that save added a skill.
+    Refused when that brings back a bullet with a skill the facts no longer confirm."""
     home = Path(home)
-    backup = fileedit.check_undo(home, bullets_path(home))
+    path = bullets_path(home)
+    by = PAIR if fileedit.can_undo(home, path, workflow._sha(path), PAIR) else ""
+    files = [(p, fileedit.check_undo(home, p, by)) for p in ([facts_path(home)] if by else []) + [path]]
+    backup = files[-1][1]
     fileedit.check_no_open_step(home, load_profile(home), now, workflow.TAILOR_KINDS)
-    bank, facts = model.load_bullets(bullets_path(home)), model.load_facts(facts_path(home))
+    bank, facts = model.load_bullets(path), model.load_facts(files[0][1] if by else facts_path(home))
     back = [b for b in model.load_bullets(backup) if b not in bank]
-    _refuse(gapwrite.bullet_list_problems([vars(b) for b in back], facts, []))
+    skillask.refuse(gapwrite.bullet_list_problems([vars(b) for b in back], facts, []))
     approved = " ".join(b.text for b in bank)
     wording = [p for b in back for p in source_text_problems(b.text, facts, b.role, approved)]
-    picked.keep_all(work_dir(home), bullets_path(home), bank)
-    fileedit.put_back(bullets_path(home), backup)
-    return ("undone: your bullets are as they were before the last save"
+    picked.keep_all(work_dir(home), path, bank)
+    fileedit.put_all_back(files)
+    return (f"undone: your bullets {'and facts ' if by else ''}are as they were before the last save"
             + (f"\nwarning: a bullet that came back has a problem: {'; '.join(dict.fromkeys(wording))}" if wording else ""))

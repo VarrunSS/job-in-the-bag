@@ -24,6 +24,7 @@ _CSS = """
 .fits p{margin:0;flex:1 1 320px}
 .fits .bad{flex:1 1 100%}
 .fits .bad:empty{display:none}
+.aimed{outline:2px solid var(--accent);outline-offset:6px;border-radius:6px}
 mark{background:var(--accent-soft,rgba(124,92,255,.28));color:inherit;border-radius:4px;padding:0 3px}
 """
 
@@ -41,12 +42,13 @@ function trackBoxes(name,chosen,changed){   /* none chosen in the file means no 
 function trackField(checks){
   return h('div',{class:'field',role:'group','aria-label':'Resume tracks'},[h('label',{text:'Resume tracks'}),checks]);}
 
-function open(b){   /* b is the bullet to change, or null for a new one */
+function open(b,fill){   /* b is the bullet to change, or null for a new one; fill is {role,text} to start with */
   var known=state.roles.filter(function(r){return r.tracks.length;}),touched=function(){};
   function changed(){touched();}
   var text=h('textarea',{id:'f-text',maxlength:'@TEXT@'});text.value=b?b.text:'';
   var where=h('select',{id:'f-role'},known.map(function(r){return h('option',{value:r.name,text:r.name});}));
-  if(!b)where.value=known.some(function(r){return r.name===pick.value;})?pick.value:known[0].name;
+  if(!b&&fill&&fill.role)where.value=fill.role;
+  else if(!b)where.value=known.some(function(r){return r.name===pick.value;})?pick.value:known[0].name;
   function at(){return b?b.role:where.value;}
   var checks=h('div',{class:'checks'}),boxes;
   function tracks(){
@@ -57,12 +59,16 @@ function open(b){   /* b is the bullet to change, or null for a new one */
   var skills=chips('skills','Skills it shows',b?b.skills:[],'Pick from the skills your facts confirm for this role.',
     function(){return role(at()).skills;},changed);
   var tags=chips('tags','Tags',b?b.tags:[],'Your own words, to help pick bullets.',null,changed);
+  var help=role(at()).tracks.length?helper({role:at,skill:function(){return '';},bullet:b?b.id:'',text:function(){return text.value;},changed:changed,
+    use:function(place,said){
+      if(place===(b?b.id:'new')){text.value=said;changed();text.focus();}
+      else open(place==='new'?null:byId[place],{role:b?b.role:'',text:said});}}):null;
   text.addEventListener('input',changed);
   where.addEventListener('change',function(){tracks();skills.draw();changed();});
-  touched=edit({key:b?b.id:'',label:b?'Edit bullet':'New bullet',save:'Save bullet',chips:[skills,tags],first:text,
+  touched=edit({key:b?b.id:'',label:b?'Edit bullet':'New bullet',save:'Save bullet',chips:[skills,tags],first:text,text:text,help:help,
     nodes:[b?null:field('Role','f-role',[where]),
       field('Bullet','f-text',[text],'One sentence, true as written. It is checked against your facts when you save.'),
-      skills.node,tags.node,trackField(checks)],
+      help&&help.node,skills.node,tags.node,trackField(checks)],
     value:function(){
       var v={text:text.value.trim(),skills:skills.values.slice(),tags:tags.values.slice(),tracks:boxes.value()};
       if(b)v.id=b.id;else v.role=where.value;
@@ -70,6 +76,7 @@ function open(b){   /* b is the bullet to change, or null for a new one */
     problem:function(){if(text.value.trim())return '';text.focus();return 'write the bullet first.';},
     change:function(v){return b?{edit:v}:{add:v};},
     back:function(){if(b)focusOn('data-edit',b.id);else add.focus();}});
+  if(fill){text.value=fill.text;changed();}   /* after it opened, so that it counts as a change */
 }
 
 /* Several wordings of one achievement: shown as one entry, and merged into one bullet when the user says so. */
@@ -117,7 +124,7 @@ function openMerge(g){
   var tags=chips('tags','Tags',union(g,'tags'),'Your own words, to help pick bullets.',null,changed);
   var boxes=trackBoxes(g[0].role,g.some(function(b){return !b.tracks.length;})?[]:union(g,'tracks'),changed);
   text.addEventListener('input',function(){show();changed();});
-  touched=edit({key:'m:'+g[0].id,label:'Merge '+g.length+' wordings',save:'Save as one bullet',chips:[skills,tags],first:text,ready:true,
+  touched=edit({key:'m:'+g[0].id,label:'Merge '+g.length+' wordings',save:'Save as one bullet',chips:[skills,tags],first:text,text:text,ready:true,
     nodes:[h('strong',{text:'Merge '+g.length+' wordings into one'}),
       field('Bullet','f-text',[text],'This text replaces all '+g.length+' wordings.'),
       h('div',{class:'field',role:'group','aria-label':'What the other wordings say'},[h('label',{text:'What the other wordings say'}),others]),
@@ -129,8 +136,11 @@ function openMerge(g){
     back:function(){focusOn('data-merge',g[0].id);}});
 }
 function inside(g){return g.some(function(b){return (editor&&editor.key===b.id)||asking===b.id;});}
+var aim='';   /* the bullet a link asked for */
+function front(g){   /* the wording to show: the one asked for or just changed, else the fullest */
+  return g.filter(function(b){return b.id===aim;})[0]||g.filter(function(b){return b.id===state.fresh;})[0]||g[0];}
 function entry(g){
-  var key=g[0].id;
+  var key=g[0].id,one=front(g);
   if(g.length===1)return row(g[0]);
   if(editor&&editor.key==='m:'+key)return editor.node;
   var all=opened[key]||inside(g);
@@ -138,8 +148,8 @@ function entry(g){
   see.setAttribute('data-see',key);see.setAttribute('aria-expanded',String(!!all));
   var merge=button('Merge',function(){openMerge(g);},'','Merge the wordings: '+short(g[0].text));merge.setAttribute('data-merge',key);
   merge.disabled=!!editor;see.disabled=!!editor||inside(g);
-  return h('div',{class:'group'},[h('div',{class:'row'},[h('div',{class:'body'},all?[h('strong',{text:g.length+' wordings of one achievement'})]
-      :[h('p',{text:g[0].text}),h('div',{class:'meta'},[tag(g.length+' wordings','warn')].concat(
+  return h('div',{class:'group'},[h('div',{class:'row'+(one.id===aim?' aimed':'')},[h('div',{class:'body'},all?[h('strong',{text:g.length+' wordings of one achievement'})]
+      :[h('p',{text:one.text}),h('div',{class:'meta'},[tag(g.length+' wordings','warn')].concat(
         union(g,'skills').map(function(s){return tag(s,'accent');}),union(g,'tags').map(function(s){return tag(s);})))]),
     h('div',{class:'acts'},[see,merge])]),all?h('div',{class:'wordings'},g.map(row)):null]);
 }
@@ -154,7 +164,7 @@ function row(b){
   var change=button('Edit',function(){open(b);},'','Edit: '+short(b.text));change.setAttribute('data-edit',b.id);
   var del=button('Delete',function(){asks(b.id);},'','Delete: '+short(b.text));del.setAttribute('data-delete',b.id);
   change.disabled=del.disabled=!!editor;
-  return h('div',{class:'row'},[body,h('div',{class:'acts'},[change,del])]);
+  return h('div',{class:'row'+(b.id===aim?' aimed':'')},[body,h('div',{class:'acts'},[change,del])]);
 }
 /* The most bullets of each company on one resume, for each track. */
 var LIMITED=Object.keys(state.limits),limitWhy='';
@@ -203,11 +213,12 @@ function draw(){
   add.disabled=!!editor||!state.roles.some(function(r){return r.tracks.length;});
   fit();
 }
-function filter(){asking=null;toTop();draw();note();remember({r:pick.value,q:search.value.trim()});}
+function filter(){asking=null;aim='';toTop();draw();note();remember({r:pick.value,q:search.value.trim()});}
 
 pick.appendChild(h('option',{value:'',text:'All roles'}));
 state.roles.forEach(function(r){pick.appendChild(h('option',{value:r.name,text:r.name}));});
 var was=remembered();search.value=(was.q||'').slice(0,100);if(role(was.r))pick.value=was.r;
+if(byId[was.b]){aim=was.b;delete kept.b;arrive=function(){var n=list.querySelectorAll('.aimed')[0];if(n)n.scrollIntoView({block:'center'});};}
 search.addEventListener('input',filter);pick.addEventListener('change',filter);
 add.onclick=function(){open(null);};
 """.replace("@TEXT@", str(MAX_TEXT))

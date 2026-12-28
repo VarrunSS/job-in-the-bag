@@ -69,12 +69,27 @@ In Bullets, Facts and Gaps, a list of more than 10 items scrolls in its own box,
 
 - **Similar bullets are shown as one.** Several wordings of the same achievement in a role become one entry that says how many there are. **Show all** lists them, to edit or delete each. **Merge** turns them into one bullet: it starts from the fullest wording, marks what only the others say, and adds a detail with one click. Nothing is merged until you save, and you can keep the wordings apart.
 - **The same checks as the gap interview.** A bullet can only name skills your facts confirm for that role, and nothing from your never-claim list. When you edit a bullet, new text is checked in full; an old problem in a part you did not change gives a warning instead.
+- **A skill you have not listed is asked about.** If a bullet names one, the save stops and asks whether you used it at that company. Yes adds it to your facts as a strong skill and saves the bullet, both or neither. No takes you back to the text. It asks the same way when a skill is listed for another company only, or as working knowledge. A skill on your never-claim list is refused, not asked about.
+- **Help me write it** turns rough notes into a bullet; see [Get help with the wording](#get-help-with-the-wording).
+- **The wording you changed last is shown first** in its entry.
 - **Most on a resume** sets how many bullets a company can have on one resume. It starts at **No limit**. The tailor picks the ones that suit the job best, and a new resume with too many is sent back to be redone. Only bullets count, not the tech stack line. With several resume tracks, each has its own menu.
 - **Recommended numbers** keep a resume within 2 pages. When a resume could run longer, the page says so, and **Use recommended** sets them all. Newer jobs get more, and no company gets more than 8. They are an estimate based on your longest bullets and the built-in layout, so your own Word template may fit more or fewer.
 - **Changes count for new resumes.** A resume that is already tailored keeps the bullets it was built from.
 - **Deleting asks first.**
 - **A bullet keeps its role.** To move one, add it to the other role and delete it here.
-- **Undo last save** says what it will undo and asks first. It does not bring back a bullet with a skill you have since taken out of your facts. Saving waits for a scout run, as in Preferences.
+- **Undo last save** says what it will undo and asks first. If that save added a skill too, both go back, so it is not offered once your facts have changed since. It does not bring back a bullet with a skill you have since taken out of your facts. Saving waits for a scout run, as in Preferences.
+
+### Get help with the wording
+
+**Help me write it** is in the form for a new bullet, the form for an existing one, and a yes in Gaps.
+
+1. Answer up to three questions in rough words: what you did, what got better, and a number you can stand by.
+2. Claude compares your notes with your bullets at that company and suggests one place: a bullet you have, shown before and after with the new words marked, or a new bullet. You can choose another place, and it writes it again for that one.
+3. Choose one of two drafts. It goes in the form, where you can edit it. Nothing changes until you save.
+
+- **Only what you said.** A draft with a number or a tool that is in neither your notes nor that bullet is left out. The app cannot tell whether a draft makes your part sound bigger than it was, so read it before you choose it.
+- **What Claude sees:** your notes, the skill, the company's name and your bullets at that company. It runs on your own account and counts towards your usage.
+- **Without Claude** you write the bullet yourself, as before.
 
 ## Edit your facts
 
@@ -93,7 +108,8 @@ Banned wording, and the rule that keeps a skill to tech stack or skills lines, a
 
 The **Gaps** tab shows how many topics wait for you. It lists what jobs asked for and your resume did not show, the most asked first. It asks about one topic at a time, with the rest beside it.
 
-- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can put it in a bullet too: update one you have, or add a new one in your own words. If you add one and ticked more than one role, choose which one it is for. The text gets the same checks as in Bullets, and a new bullet joins every resume track that has that role.
+- **Yes** asks where you used it and how well, and saves it as a skill in your facts. You can put it in a bullet too: write a few notes and Claude suggests the place and the words, or choose **Write it myself** to update a bullet you have or add a new one. If you ticked more than one company, choose which one it is for. The text gets the same checks as in Bullets, with the same question about a skill you have not listed, and a new bullet joins every resume track that has that role.
+- **See it in Bullets** opens the bullet your last answer changed.
 - **No** is not asked again. **Skip** moves the topic to its own list, so you can come back to it.
 - **Nothing is tailored again by itself.** To use an answer for a job you have already tailored, run `jobinthebag tailor KEY`.
 - **Undo last save** takes back your last answer, and asks first. After a yes it puts back your facts and bullets too, so it is not offered once either file has changed since. Facts and Bullets do not undo a gap answer, since that would take back only part of it.
@@ -120,7 +136,7 @@ After you change profiles, the Jobs tab says when some open jobs were scored aga
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
 - **It runs only a fixed set of commands:** mark, open to apply, remove, undoing those, hiding the gap line, restore, export, check, saving or undoing preferences, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
-- **It asks Claude only to sort your resume,** during setup and when you choose **Read my resume**.
+- **It asks Claude for two things only:** to sort your resume, during setup and when you choose **Read my resume**, and to help with a bullet when you choose **Write it for me**, **Try again** or another place for it.
 - **It opens only** resumes, their folders and job postings.
 
 The design is in [design/desktop-app.md](design/desktop-app.md).

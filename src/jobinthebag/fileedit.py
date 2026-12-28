@@ -155,9 +155,9 @@ def can_undo(home: Path, path: Path, base: str, by: str = "") -> bool:
     return _backup(home, path, base, by).is_file()
 
 
-def last_text(home: Path, path: Path, base: str) -> Path:
+def last_text(home: Path, path: Path, base: str, by: str = "") -> Path:
     """Where the text before the last save is, if the file with hash `base` came from a save."""
-    return _backup(home, path, base)
+    return _backup(home, path, base, by)
 
 
 def check_undo(home: Path, path: Path, by: str = "") -> Path:

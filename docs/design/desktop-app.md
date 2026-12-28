@@ -84,6 +84,8 @@ The app page has four tabs: Jobs, Resume, Gaps and Preferences. The engine print
 
 ### Gaps
 
+- **A missing skill is a question.** When a skill is all that stops a bullet, `skillask.py` says which, and the command line prints it as an `ask:` line after the error. The page asks, then sends the same save again with `learn`. The facts and bullets are written together and undone together.
+- **Claude words a bullet, the engine decides.** The app window runs `bullets prompt`, asks Claude, and passes the answer to `bullets drafts`. `bullethelp.py` drops a draft with a number or a tool that is in neither the notes nor the bullet it changes. A draft only fills the form.
 - **One path for an answer.** The app and the gap interview both go through `gaps.record`. `gapsedit.py` adds what a page needs: a refusal when the topic was answered elsewhere, or when the facts or bullets changed after the page loaded.
 - **Both files or neither.** A yes is worked out and checked in memory, then `fileedit.replace_all` writes `facts.toml` and `bullets.toml`. If the second file, or the topic in the database, cannot be written, the files get their old text back.
 - **Undo takes back the last answer**, whichever it was, since a no is never asked again. For a yes, both files must be as the answer left them: a bullet added since may rest on the skill the undo would remove. Its backups have names of their own (`gap-...`), so the Facts and Bullets tabs never undo half an answer.

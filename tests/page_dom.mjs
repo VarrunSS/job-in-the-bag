@@ -35,10 +35,10 @@ Node.wide = 800; Node.unseen = false;   // unseen: a frame that is not laid out 
 
 const changed = f => { const d = JSON.parse(state); f(d); return JSON.stringify(d); };
 /** Opens the page; `hash` is what the app kept from the last time, and `change` edits its state first. */
-export function openPage(hash = "", change = null) {
+export function openPage(hash = "", change = null, attrs = {}) {
   const list = new Node("div"), root = new Node("html"), sent = [], on = {}, observers = [];
   class ResizeObserver { constructor(f) { observers.push(f); } observe() {} }
-  root.attrs["data-hash"] = hash;
+  Object.assign(root.attrs, { "data-hash": hash }, attrs);
   const fixed = { state: { textContent: change ? changed(change) : state }, list, search: new Node("input"), role: new Node("select"), add: new Node("button") };
   const parent = { postMessage: m => sent.push(m) };
   const id = i => fixed[i] ?? list.all().find(n => n.attrs.id === i) ?? null;
@@ -46,6 +46,23 @@ export function openPage(hash = "", change = null) {
   new Function("document", "parent", "window", "CSS", "ResizeObserver", script)(document, parent,
     { addEventListener(k, f) { const was = on[k]; on[k] = was ? e => { was(e); f(e); } : f; }, scrollTo() {}, scrollY: 0 }, { escape: x => x }, ResizeObserver);
   return { id, list, sent, on, parent, resized: () => observers.forEach(f => f()) };
+}
+
+/** What the tests of the skill question and the writing help do on either page. `p` is what openPage gave. */
+export function hands(p) {
+  const shown = n => { for (; n; n = n.parent) if (n.hidden) return false; return true; };
+  const find = t => p.list.all().filter(n => n.tag === "button" && n.textContent === t && shown(n));
+  const h = {
+    buttons: find, press: t => { const [b] = find(t); if (!b) throw new Error("no button: " + t); b.onclick(); },
+    has: t => find(t).length > 0, text: () => p.list.textContent,
+    type: (i, v) => { const n = p.id(i); n.value = v; (n.on.input ?? n.onchange)(); },
+    tick: (i, v = true) => { p.id(i).checked = v; p.id(i).onchange?.(); },
+    reply: m => p.on.message({ source: p.parent, data: { jitb: 1, ...m } }),
+    last: type => p.sent.filter(m => m.type === type).at(-1),
+    saved: () => h.last("save")?.data.changes, count: type => p.sent.filter(m => m.type === type).length,
+    answer: d => h.reply({ type: "drafts", id: h.last("help").id, drafts: { why: "Same work.", already: false, was: "", ...d } }),
+  };
+  return h;
 }
 
 export async function runTests(tests) {

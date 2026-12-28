@@ -1,7 +1,7 @@
 // Runs the script of the Bullets page with a small stand-in document. test_bulletspage.py sends the page on stdin.
 // Its bank has two wordings of te-1: the other one adds "with weekly releases" and carries the tag "extra".
 import assert from "node:assert/strict";
-import { openPage, runTests } from "./page_dom.mjs";
+import { hands, openPage, runTests } from "./page_dom.mjs";
 
 function open(change) {
   const { id, list, sent, on, parent } = openPage("", change);
@@ -11,7 +11,129 @@ function open(change) {
     saved: () => sent.filter(m => m.type === "save").at(-1)?.data.changes };
 }
 
+const KIBANA = { word: "kibana", name: "Kibana", kind: "new", role: "Testco", at: [] };
+function editing(attrs) {   // the edit form of te-3, which has no other wording
+  const p = openPage("", null, attrs), h = hands(p);
+  p.list.all().find(n => n.attrs["data-edit"] === "te-3").onclick();
+  return { p, h };
+}
+function refused(ask) {
+  const { p, h } = editing(); h.type("f-text", "Tuned reports with kibana."); h.press("Save bullet");
+  h.reply({ type: "saved", ok: false, error: "'kibana' is not in facts.toml", ask });
+  return { p, h };
+}
+const CLAUDE = { "data-claude": "1" };
+function adding(role = "Testco") {
+  const p = openPage("r=" + role, null, CLAUDE), h = hands(p); p.id("add").onclick();
+  return { p, h };
+}
+function noted(open = adding) {
+  const o = open(CLAUDE); o.h.press("Help me write it"); o.h.type("n-did", "made dashboards in kibana"); o.h.press("Write it for me");
+  return o;
+}
+
 const tests = {
+  "a missing skill is a question, and yes sends both"() {
+    const { p, h } = refused([KIBANA]);
+    assert.match(h.text(), /Have you used Kibana at Testco\?/); assert.doesNotMatch(h.text(), /facts\.toml/); assert.equal(h.has("Save bullet"), false);
+    h.type("a-name", "Elastic Kibana"); h.tick("a-r0"); h.press("Yes, add Elastic Kibana and save");
+    assert.equal(h.saved().edit.text, "Tuned reports with kibana.");
+    assert.deepEqual(h.saved().learn, [{ word: "kibana", name: "Elastic Kibana", roles: ["Examplecorp"] }]);
+  },
+  "other companies start unticked, and the bullet's own is not listed"() {
+    const { p, h } = refused([KIBANA]);
+    assert.deepEqual(p.list.all().filter(n => n.attrs.id?.startsWith("a-r")).map(n => [n.checked, n.parent.textContent]), [[false, "Examplecorp"], [false, "Samplesoft"]]);
+    h.press("Yes, add Kibana and save"); assert.deepEqual(h.saved().learn[0].roles, []);
+  },
+  "no goes back to the bullet and adds nothing"() {
+    const { p, h } = refused([KIBANA]); h.press("No, change the bullet");
+    assert.equal(h.count("save"), 1); assert.doesNotMatch(h.text(), /Have you used/); assert.equal(h.has("Save bullet"), true);
+    assert.equal(p.id("f-text").value, "Tuned reports with kibana.");
+  },
+  "two skills are asked one at a time and saved together"() {
+    const { h } = refused([KIBANA, { word: "Redis", name: "Redis", kind: "role", role: "Testco", at: ["Examplecorp"] }]);
+    h.press("Yes, add Kibana"); assert.equal(h.count("save"), 1);
+    assert.match(h.text(), /Did you use Redis at Testco too\?/); assert.match(h.text(), /at Examplecorp only/);
+    h.press("Yes, add Testco and save"); assert.deepEqual(h.saved().learn.map(x => x.name), ["Kibana", "Redis"]);
+  },
+  "working knowledge asks to make it strong"() {
+    const { h } = refused([{ word: "PowerShell", name: "PowerShell", kind: "depth", role: "Testco", at: ["Testco"] }]);
+    assert.match(h.text(), /working knowledge/); h.press("Yes, make it strong and save"); assert.equal(h.saved().learn[0].name, "PowerShell");
+  },
+  "a yes that is refused says why and keeps the text"() {
+    const { p, h } = refused([KIBANA]); h.press("Yes, add Kibana and save");
+    h.reply({ type: "saved", ok: false, error: "Kibana is on the never-claim list" });
+    assert.match(p.id("savemsg").textContent, /never-claim/); assert.equal(h.has("Save bullet"), true); assert.equal(p.id("f-text").value, "Tuned reports with kibana.");
+  },
+  "a name is needed"() {
+    const { h } = refused([KIBANA]); h.type("a-name", " "); h.press("Yes, add it and save"); assert.equal(h.count("save"), 1); assert.match(h.text(), /name the skill/i);
+  },
+  "the wording just changed is the one shown"() {
+    const id = JSON.parse(openPage("", d => { d.fresh = ""; }).id("state").textContent).groups.find(g => g.length > 1);
+    assert.match(openPage().list.textContent, /with weekly releases/);
+    const p = openPage("", d => { d.fresh = id.find(i => i === "te-1"); });
+    assert.doesNotMatch(p.list.textContent, /with weekly releases/);
+    p.list.all().find(n => n.tag === "button" && n.textContent === "Merge").onclick();
+    assert.match(p.id("f-text").value, /with weekly releases/);   // a merge still starts from the fullest
+  },
+  "a link to a bullet marks it and is used once"() {
+    const p = openPage("b=te-3"), marked = p.list.all().filter(n => (n.attrs.class ?? "").includes("aimed"));
+    assert.equal(marked.length, 1); assert.match(marked[0].textContent, /slowest report/);
+    p.id("search").value = "x"; p.id("search").on.input(); assert.doesNotMatch(p.sent.filter(m => m.type === "state").at(-1).hash, /b=/);
+  },
+  "without Claude there is no help button"() { assert.equal(editing().h.has("Help me write it"), false); assert.equal(editing(CLAUDE).h.has("Help me write it"), true); },
+  "notes are sent with the company and the bullet"() {
+    const { h } = noted(editing);
+    const m = h.last("help"); assert.equal(m.about.role, "Testco"); assert.equal(m.about.bullet, "te-3"); assert.equal(m.about.did, "made dashboards in kibana");
+    assert.match(m.about.text, /slowest report/); assert.equal(m.about.place, ""); assert.equal(h.has("Stop"), true);
+  },
+  "help needs a few words first"() {
+    const { h } = adding(); h.press("Help me write it"); h.press("Write it for me"); assert.equal(h.count("help"), 0); assert.match(h.text(), /few words/);
+  },
+  "a new bullet is suggested and used"() {
+    const { p, h } = noted(); h.answer({ place: "new", options: [{ text: "Built Kibana dashboards.", note: "Leads with the work" }, { text: "Second.", note: "" }] });
+    assert.match(h.text(), /Best place: a new bullet/); assert.match(h.text(), /Same work\./);
+    h.press("Use this"); assert.equal(p.id("f-text").value, "Built Kibana dashboards."); assert.equal(h.count("save"), 0);
+    h.press("Save bullet"); assert.equal(h.saved().add.text, "Built Kibana dashboards.");
+  },
+  "a suggested bullet opens with the new words in it"() {
+    const { p, h } = noted(), was = "Optimised SQL Server queries.";
+    h.answer({ place: "te-3", was, options: [{ text: "Optimised SQL Server queries, watched in Kibana.", note: "" }] });
+    assert.match(h.text(), /Best place: add it to this bullet/);
+    assert.deepEqual(p.list.all().filter(n => n.tag === "ins").map(n => n.textContent.trim()), ["queries, watched in Kibana."]);
+    assert.deepEqual(p.list.all().filter(n => n.tag === "del").map(n => n.textContent.trim()), ["queries."]);
+    h.press("Use this"); h.press("Save bullet"); assert.equal(h.saved().edit.id, "te-3"); assert.match(h.saved().edit.text, /watched in Kibana/);
+  },
+  "a draft that says it quite differently is shown without marks"() {
+    const { p, h } = noted();
+    h.answer({ place: "te-3", was: "Tuned the queries behind the reports, cutting the slowest from 40s to 5s.", options: [{ text: "Cut the slowest report from 40s to 5s by tuning queries and helping with indexes.", note: "" }] });
+    assert.equal(p.list.all().filter(n => ["ins", "del"].includes(n.tag)).length, 0); assert.match(h.text(), /Cut the slowest report from 40s to 5s by tuning/);
+  },
+  "another place asks again for it"() {
+    const { p, h } = noted(); h.answer({ place: "te-3", was: "x", options: [{ text: "y", note: "" }] });
+    const other = p.list.all().filter(n => n.attrs.name === "h-to"); assert.ok(other.length > 1);
+    other.at(-1).checked = true; other.at(-1).onchange();
+    assert.equal(h.last("help").about.place, "new"); assert.equal(h.count("help"), 2);
+  },
+  "the edit form turns a detail that does not belong into a new bullet"() {
+    const { p, h } = noted(editing); h.answer({ place: "new", options: [{ text: "Built Kibana dashboards.", note: "" }] });
+    h.press("Use as a new bullet"); h.press("Save bullet"); assert.equal(h.saved().add.role, "Testco"); assert.equal(h.saved().add.text, "Built Kibana dashboards.");
+  },
+  "stop, a failure and a late answer"() {
+    const { h } = noted(), id = h.last("help").id; h.press("Stop"); assert.equal(h.count("stop"), 1); assert.equal(h.has("Write it for me"), true);
+    h.reply({ type: "drafts", id, drafts: { place: "new", why: "", already: false, was: "", options: [{ text: "Late.", note: "" }] } }); assert.doesNotMatch(h.text(), /Late/);
+    h.press("Write it for me"); h.reply({ type: "failed", error: "Stopped." }); assert.equal(h.has("Stop"), true);
+    h.reply({ type: "failed", id: h.last("help").id, error: "Claude is busy." }); assert.match(h.text(), /Claude is busy/); assert.equal(h.has("Write it for me"), true);
+  },
+  "notes that were not used are not lost to a save or a tab"() {
+    const { h } = adding(); h.type("f-text", "Built it."); h.press("Help me write it"); h.type("n-did", "notes"); assert.equal(h.last("dirty").value, true);
+    h.press("Save bullet"); assert.equal(h.count("save"), 0); assert.match(h.text(), /notes/);
+    h.press("Write it myself"); h.press("Save bullet"); assert.equal(h.count("save"), 1);
+  },
+  "a bullet that says it already"() {
+    const { h } = noted(editing); h.answer({ place: "te-3", already: true, was: "x", options: [] });
+    assert.match(h.text(), /already says this/); assert.equal(h.has("Use this"), false);
+  },
   "wordings of one achievement are one entry"() {
     const p = open();
     assert.equal(p.buttons("Merge").length, 1);

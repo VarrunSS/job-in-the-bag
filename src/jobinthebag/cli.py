@@ -11,6 +11,7 @@ from pathlib import Path
 from jobinthebag import (
     __version__,
     bulletedit,
+    bullethelp,
     dashboard,
     db,
     demo,
@@ -22,6 +23,7 @@ from jobinthebag import (
     outcomes,
     profileedit,
     setupedit,
+    skillask,
     stats,
     workflow,
 )
@@ -325,6 +327,16 @@ def cmd_bullets_show(args: argparse.Namespace) -> int:
 
 def cmd_bullets_set(args: argparse.Namespace) -> int:
     print(bulletedit.save(get_home(), *_base_and_changes(args, "bullets"), db.utcnow()))
+    return 0
+
+
+def cmd_bullets_prompt(args: argparse.Namespace) -> int:
+    print(json.dumps({"prompt": bullethelp.prompt(get_home(), _json_arg(args))}, ensure_ascii=True))
+    return 0
+
+
+def cmd_bullets_drafts(args: argparse.Namespace) -> int:
+    print(json.dumps(bullethelp.drafts(get_home(), _json_arg(args)), ensure_ascii=True))
     return 0
 
 
@@ -719,6 +731,14 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--json")
     x.add_argument("--file")
     s.set_defaults(func=cmd_bullets_set)
+    for name, func, about in (
+            ("prompt", cmd_bullets_prompt, "print what to ask Claude to turn notes into a bullet; asks nothing itself"),
+            ("drafts", cmd_bullets_drafts, 'check what Claude wrote against the notes: {"about": {...}, "answer": {...}}')):
+        s = bsub.add_parser(name, help=about)
+        x = s.add_mutually_exclusive_group(required=True)
+        x.add_argument("--json")
+        x.add_argument("--file", help="a file, or - for standard input")
+        s.set_defaults(func=func)
     bsub.add_parser("undo", help="put back the bullets as they were before the last save").set_defaults(func=cmd_bullets_undo)
     g = sub.add_parser("facts", help="read or change your facts, as the desktop app does")
     fsub = g.add_subparsers(dest="facts_command", required=True)
@@ -803,6 +823,8 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except JobInTheBagError as e:
         print(f"error: {str(e).splitlines()[0] if str(e) else 'failed'}", file=sys.stderr)
+        if isinstance(e, skillask.NeedsSkill):   # the app turns this into a question
+            print("ask: " + json.dumps(e.ask, ensure_ascii=True), file=sys.stderr)
         return 1
     except Exception as e:  # a bug, not a user mistake
         print(f"internal error: {type(e).__name__}: {e}", file=sys.stderr)

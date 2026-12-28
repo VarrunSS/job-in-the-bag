@@ -234,6 +234,47 @@ const tests = {
     assert.deepEqual(JSON.parse(app.input[0]), { text: "my resume", answer: { name: "A" } });
     assert.deepEqual(app.sent, [{ jitb: 1, type: "draft", draft: { checked: true } }]);
   },
+  async "notes for a bullet go to Claude with the engine's question, and the engine checks the answer"() {
+    const sample = asks({ place: "new" }), about = { role: "Testco", did: "x" };
+    const app = await open({ sample, replies: { "bullets prompt": [{ out: '{"prompt":"WRITE"}' }], "bullets drafts": [{ out: '{"place":"new","options":[]}' }] } });
+    app.tab("bullets"); await app.settle(); app.calls.length = app.input.length = app.sent.length = 0;
+    app.say({ type: "help", id: 4, about }); await app.settle();
+    assert.equal(sample.asked[0].text, "WRITE");
+    assert.deepEqual(app.calls, [["bullets", "prompt", "--file", "-"], ["bullets", "drafts", "--file", "-"]]);
+    assert.deepEqual(app.input.map(t => JSON.parse(t)), [about, { about, answer: { place: "new" } }]);
+    assert.deepEqual(app.sent, [{ jitb: 1, type: "drafts", id: 4, drafts: { place: "new", options: [] } }]);
+  },
+  async "help that fails says so in the form, and only Bullets and Gaps may ask"() {
+    const sample = asks({}, { error: "rate_limited" }), app = await open({ sample, replies: { "bullets prompt": [{ code: 1, err: "error: write a few words" }, { out: '{"prompt":"P"}' }] } });
+    app.say({ type: "help", id: 1, about: {} }); await app.settle(); assert.deepEqual(sample.asked, []);
+    app.tab("gaps"); await app.settle(); app.sent.length = 0;
+    app.say({ type: "help", id: 2, about: {} }); await app.settle();
+    assert.deepEqual([app.sent[0].type, app.sent[0].id, app.sent[0].error], ["failed", 2, "Write a few words"]);
+    app.say({ type: "help", id: 3, about: {} }); await app.settle(); assert.match(app.sent[1].error, /busy/); assert.equal(app.sent[1].id, 3);
+    app.say({ type: "help", id: "x", about: "y" }); await app.settle(); assert.equal(app.sent.length, 2);
+  },
+  async "help can be stopped, and leaving the tab stops it"() {
+    let go; const app = await open({ sample: asks({}, { wait: new Promise(r => { go = r; }) }), replies: { "bullets prompt": [{ out: '{"prompt":"P"}' }] } });
+    app.tab("gaps"); await app.settle(); app.sent.length = 0;
+    app.say({ type: "help", id: 1, about: {} }); await app.settle(); app.say({ type: "stop" }); go(); await app.settle();
+    assert.equal(app.sent.some(m => m.type === "drafts"), false); app.tab("jobs"); await app.settle(); assert.equal(app.shown(), "jobs");
+  },
+  async "pages are told that Claude can be asked"() {
+    const app = await open(); app.tab("bullets"); await app.settle(); assert.match(app.front().srcdoc, /data-claude="1"/);
+  },
+  async "a refused save hands the page the skills to ask about"() {
+    const app = await preferences({ replies: { "profile set": [{ code: 1, err: "error: 'kibana' is not in facts.toml\nask: [{\"name\":\"Kibana\"}]" }, { code: 1, err: "error: no\nask: nonsense" }] } });
+    app.save(); await app.settle();
+    assert.deepEqual(app.sent.at(-1), { jitb: 1, type: "saved", ok: false, error: "'kibana' is not in facts.toml", ask: [{ name: "Kibana" }] });
+    app.save(); await app.settle(); assert.equal(app.sent.at(-1).ask, undefined); assert.equal(app.sent.at(-1).error, "No");
+  },
+  async "a link to a bullet opens Bullets at it"() {
+    const app = await open(); app.tab("gaps"); await app.settle();
+    app.say({ type: "tab", view: "bullets", at: "te-3" }); await app.settle();
+    assert.equal(app.shown(), "bullets"); assert.match(app.front().srcdoc, /data-hash="b=te-3"/);
+    app.tab("gaps"); await app.settle(); app.say({ type: "tab", view: "bullets", at: '"><x' }); await app.settle();
+    assert.doesNotMatch(app.front().srcdoc, /<x/);
+  },
   async "when Claude is not there or not allowed the page can say what to do"() {
     for (const [sample, error] of [[null, /does not work/], [asks({}, { error: "not_granted" }), /not allowed/]]) {
       const app = await setup({ sample }); app.say({ type: "ask", text: "x" }); await app.settle();

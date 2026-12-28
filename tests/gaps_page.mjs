@@ -1,14 +1,15 @@
 // Runs the script of the Gaps page with a small stand-in document. test_gapspage.py sends the page on stdin.
 import assert from "node:assert/strict";
-import { openPage, runTests } from "./page_dom.mjs";
+import { hands, openPage, runTests } from "./page_dom.mjs";
 
 function open() {
-  const { id, list, sent } = openPage();
+  const { id, list, sent, on, parent } = openPage();
   const page = {
     id, press: t => list.all().find(n => n.tag === "button" && n.textContent === t).onclick(),
     tick: (i, v) => { id(i).checked = v; id(i).onchange(); },
     set: (i, v) => { const n = id(i); n.value = v; (n.on.input ?? n.onchange)(); },
     save: () => { page.press("Save answer"); return sent.filter(m => m.type === "save").at(-1)?.data.changes; },
+    reply: m => on.message({ source: parent, data: { jitb: 1, ...m } }), changes: () => sent.filter(m => m.type === "save").at(-1)?.data.changes,
     said: () => id("savemsg").textContent,
   };
   page.press("Yes");
@@ -24,7 +25,43 @@ function twoRoles() {
   return p;
 }
 
+function helped() {
+  const p = openPage("", null, { "data-claude": "1" }), h = hands(p); h.press("Yes");
+  return { p, h };
+}
+
 const tests = {
+  "with Claude the notes come before the place"() {
+    const { p, h } = helped(); h.tick("f-r1");
+    assert.equal(h.has("Write it for me"), true); assert.match(h.text(), /What did you use it for\?/);
+    assert.equal(p.id("f-which").parent.parent.hidden, true);
+    h.type("n-did", "streamed search results"); h.press("Write it for me");
+    assert.deepEqual([h.last("help").about.role, h.last("help").about.skill, h.last("help").about.bullet], ["Testco", "RxJS", ""]);
+    h.answer({ place: "te-3", was: "Old.", options: [{ text: "Old, with RxJS.", note: "" }] }); h.press("Use this");
+    assert.equal(p.id("f-text").value, "Old, with RxJS."); h.press("Save answer");
+    assert.deepEqual(h.saved().bullet, { id: "te-3", text: "Old, with RxJS." });
+  },
+  "a new bullet suggested here is for the company it was asked about"() {
+    const { p, h } = helped(); h.tick("f-r0"); h.tick("f-r1"); h.type("n-did", "search"); h.press("Write it for me");
+    assert.equal(h.count("help"), 0); assert.match(h.text(), /choose the company/i);
+    p.id("f-where").value = "Testco"; p.id("f-where").onchange(); h.press("Write it for me"); assert.equal(h.last("help").about.role, "Testco");
+    h.answer({ place: "new", options: [{ text: "Built search with RxJS.", note: "" }] }); h.press("Use this"); h.press("Save answer");
+    assert.deepEqual(h.saved().bullet, { role: "Testco", text: "Built search with RxJS." });
+  },
+  "the skill alone can still be saved, but not over unused notes"() {
+    const { h } = helped(); h.tick("f-r1"); h.press("Save answer"); assert.equal(h.saved().bullet, null);
+    const b = helped().h; b.tick("f-r1"); b.type("n-did", "search"); b.press("Save answer"); assert.equal(b.count("save"), 0); assert.match(b.text(), /notes/);
+  },
+  "a missing skill is asked here too"() {
+    const p = openNew(); p.tick("f-r1", true); p.set("f-text", "Built it in kibana."); p.save();
+    p.reply({ type: "saved", ok: false, error: "x", ask: [{ word: "kibana", name: "Kibana", kind: "new", role: "Testco", at: [] }] });
+    p.press("Yes, add Kibana and save"); assert.deepEqual(p.changes().learn, [{ word: "kibana", name: "Kibana", roles: [] }]); assert.equal(p.changes().topic, "rxjs");
+  },
+  "what the last answer wrote is one click away"() {
+    const p = openPage("", d => { d.saw = "te-3"; d.saw_role = "Testco"; }), h = hands(p);
+    h.press("See it in Bullets"); assert.deepEqual([h.last("tab").view, h.last("tab").at], ["bullets", "te-3"]);
+    assert.equal(hands(openPage()).has("See it in Bullets"), false);
+  },
   "with one role the bullet is for it"() {
     const p = openNew(); p.tick("f-r1", true); p.set("f-text", "Built it.");
     assert.deepEqual(p.save().bullet, { role: "Testco", text: "Built it." });

@@ -18,6 +18,8 @@ _CSS = """
 .card .acts{flex-wrap:wrap;margin:10px 0 0}
 .row .acts{margin:0}
 .fields[hidden],.field[hidden]{display:none}
+.byhand>*{flex:1 1 100%;grid-column:1/-1}
+.wrote{grid-column:1/-1;margin:0;display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap}
 .name{font-weight:650}
 .row p.name{margin:0}
 .has{color:var(--muted);font-size:13px}
@@ -58,9 +60,15 @@ function openYes(t){
     typed[mode==='up'&&mine?mine.id:mode]=text.value;mode=to;mine=b;
     var key=to==='up'&&b?b.id:to;text.value=typed[key]!==undefined?typed[key]:to==='up'&&b?b.text:'';changed();}
   var words=field('Bullet','f-text',[text],'One sentence, true as written. It is checked against your facts when you save.');
-  var whichField=field('Which bullet?','f-which',[which],'Optional. Your new detail goes into it, so you do not end up with two of the same.'),whereField=field('For the role','f-where',[where]);
-  var bullet=h('div',{class:'fields'},[h('div',{class:'field',role:'group','aria-label':'Where should this go?'},[
-    h('label',{text:'Where should this go?'}),h('div',{class:'checks'},ways.map(function(w){return w.node;}))]),whichField,words,whereField]);
+  var whichField=field('Which bullet?','f-which',[which],'Optional. Your new detail goes into it, so you do not end up with two of the same.'),whereField=field('For the company','f-where',[where]);
+  var help=helper({open:true,role:function(){return where.value;},skill:function(){return name.value.trim();},bullet:'',text:function(){return '';},changed:changed,
+    turned:function(){show();},
+    use:function(place,said){
+      picked=where.value;turn(place==='new'?'new':'up',state.bullets.filter(function(b){return b.id===place;})[0]||null);
+      text.value=said;changed();text.focus();}});
+  var hand=h('div',{class:'fields hand'},[h('div',{class:'field',role:'group','aria-label':'Where should this go?'},[
+    h('label',{text:'Where should this go?'}),h('div',{class:'checks'},ways.map(function(w){return w.node;}))]),whichField,words]);   /* what to choose without help */
+  var bullet=h('div',{class:'fields byhand'},[h('p',{class:'hint whole',text:'A bullet is optional. Without one, only the skill is saved.'}),whereField,help.node,hand]);
   var no=h('p',{class:'hint'});
   function strong(){   /* the ticked roles a bullet may show it in */
     if(had&&had.placement.length)return [];
@@ -82,16 +90,17 @@ function openYes(t){
     some.forEach(function(b){which.appendChild(h('option',{value:b.id,text:b.role+': '+short(b.text)}));});
     which.value=mine?mine.id:'';
     ways.forEach(function(w){w.on.checked=w.to===mode;});
-    whichField.hidden=mode!=='up';whereField.hidden=mode!=='new';words.hidden=mode==='up'&&!mine;
+    hand.hidden=help.isOpen();whereField.hidden=help.isOpen()?can.length<2:mode!=='new';
+    whichField.hidden=mode!=='up';words.hidden=mode==='up'&&!mine;
     bullet.hidden=!can.length&&!text.value.trim();   /* what was typed never disappears */
     no.textContent=can.length?'':had&&had.placement.length?'Your facts keep '+had.name+' out of bullets.'
       :rows.some(function(r){return r.on.checked;})?'Working knowledge cannot go in a bullet.':'';
   }
-  [name,text].forEach(function(n){n.addEventListener('input',changed);});
+  [name,text].forEach(function(n){n.addEventListener('input',changed);});name.addEventListener('change',help.again);
   depth.onchange=changed;
   which.onchange=function(){turn('up',state.bullets.filter(function(b){return b.id===which.value;})[0]||null);};
   where.onchange=function(){picked=where.value;changed();};show();
-  touched=edit({key:t.key,label:'Yes to '+t.name,save:'Save answer',chips:[],ready:true,
+  touched=edit({key:t.key,label:'Yes to '+t.name,save:'Save answer',chips:[],ready:true,text:text,help:help,
     first:rows.filter(function(r){return !r.on.disabled;}).map(function(r){return r.on;})[0]||text,
     nodes:[field('Skill','f-name',[name],'As it should read on a resume.'),
       h('div',{class:'field',role:'group','aria-label':'Where you used it'},[h('label',{text:'Where?'}),
@@ -141,8 +150,13 @@ function rest(title,topics){
       return h('div',{class:'row'},[h('div',{class:'body'},[h('p',{class:'name',text:t.name}),
         h('div',{class:'muted small',text:t.jobs+(t.jobs===1?' job':' jobs')})]),h('div',{class:'acts'},[go])]);}))]);
 }
+function wrote(){   /* the bullet the last answer added or changed */
+  if(!state.saw)return null;
+  return h('p',{class:'wrote'},[h('span',{text:'Your last answer is in a bullet at '+state.saw_role+'. '}),
+    button('See it in Bullets',function(){send({type:'tab',view:'bullets',at:state.saw});})]);}
 function draw(){
   clear();
+  var last=wrote();if(last)list.appendChild(last);
   list.appendChild(now?topicCard(now):h('section',{class:'card'},[h('h2',{text:'Nothing new to answer'}),
     h('p',{class:'muted',text:'Topics appear here when a review finds something a job wants and your resume does not show.'})]));
   var n=state.untagged,side=[rest('Up next',fresh),rest('Skipped',skipped),n?h('section',{class:'card'},[h('h2',{text:'Not grouped yet'}),

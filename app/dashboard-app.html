@@ -11,7 +11,7 @@
   This page holds no personal data. Once installed, it runs the engine on this computer
   (`jobinthebag dashboard --app`) and shows the page it prints in a sandboxed frame. Buttons in
   that frame only ask; this page checks each request and runs a fixed list of engine commands.
-  Only the first-time setup asks Claude for anything: to sort the resume the person gives it.
+  It asks Claude for two things only: to sort the resume the person gives it, and to help word a bullet from their notes.
 -->
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0e1020);--card:light-dark(#fff,#181a2f);--ink:light-dark(#14162b,#eceefb);--mute:light-dark(#585d76,#a3a7c2);--line:light-dark(#e3e5f0,#2a2d4a);--acc:light-dark(#4f46e5,#9b95ff);--bad:light-dark(#b42318,#f87171);--ok:light-dark(#116932,#4ade80);--btn:light-dark(#4f46e5,#5b52ee)}
@@ -285,7 +285,7 @@ function pageOf(html, view) {
   const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.hash) || "";
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
   const scroll = at.y > 0 && view !== "setup" ? ` data-scroll="${at.y}"` : "";
-  return html.replace('<html lang="en">', `<html lang="en"${theme}${hash}${scroll}>`);
+  return html.replace('<html lang="en">', `<html lang="en" data-claude="1"${theme}${hash}${scroll}>`);
 }
 
 // Get the other half of the Resume tab ready in back. It only reads, so it may run beside a step; load() makes it void.
@@ -351,14 +351,19 @@ const saveIt = (args, isSave, input) => step(async () => {
   if (keeping) await keeping;
   const r = await engine(args, input);
   if (r.code !== 0) {
-    if (isSave) { answer(reason(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
+    if (isSave) { answer(reason(r), toAsk(r)); say(""); } else say("Could not undo. " + reason(r), "bad");
     return;
   }
   const line = (lines(r.out)[0] || "Done").replace(/^./, c => c.toUpperCase());
   const warning = lines(r.out).find(s => s.startsWith("warning:"));
   if (await load(line, line)) say(line + (warning ? ` (${warning})` : ""), warning ? "stay" : "ok");
 });
-function answer(error) { front.contentWindow?.postMessage({ jitb: 1, type: "saved", ok: false, error }, "*"); }
+function answer(error, ask) { tell({ type: "saved", ok: false, error, ...(ask ? { ask } : {}) }); }
+// The engine's questions about skills a bullet names, on a line of their own after the error.
+function toAsk(r) {
+  const line = lines(r.err).find(s => s.startsWith("ask: "));
+  try { const list = line && JSON.parse(line.slice(5)); return Array.isArray(list) ? list : null; } catch { return null; }
+}
 const canSave = what => what === view && Object.hasOwn(SAVES, view);
 function save(m) {
   const d = m.data;
@@ -540,10 +545,18 @@ const ASK = {   // what to say for each way asking Claude can fail
   invalid_json: "Claude's answer could not be read. Try again.", prompt_too_large: "That is too long for Claude to read at once.",
 };
 const STUCK = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed"];
-async function askClaude(text, signal) {
-  const stop = (error, stuck) => { throw { say: error, stuck }; };
+const stop = (error, stuck) => { throw { say: error, stuck }; };
+async function theSample() {
   const sample = await claude.use("sample").catch(() => null);
   if (!sample) stop("Asking Claude does not work in this window.", true);
+  return sample;
+}
+async function answerOf(sample, text, options) {   // what Claude replied as JSON, or null after a Stop
+  try { return await sample.json(text, options); }
+  catch (e) { if (e?.code === "cancelled") return null; return stop(ASK[e?.code] || "Claude could not be reached. Try again.", STUCK.includes(e?.code)); }
+}
+async function askClaude(text, signal) {
+  const sample = await theSample();
   const options = { signal };
   if (!text.trim()) {
     if (!pictures.length) stop("There is nothing to read yet.");
@@ -551,20 +564,31 @@ async function askClaude(text, signal) {
     if (!most) stop("Claude cannot read pictures here. Paste the text of your resume instead.");
     options.images = pictures.slice(0, most);
   }
-  let found;
-  try { found = await sample.json(prompt + (text.trim() ? text : "It is in the attached pictures, one for each page."), options); }
-  catch (e) { if (e?.code === "cancelled") return null; stop(ASK[e?.code] || "Claude could not be reached. Try again.", STUCK.includes(e?.code)); }
+  const found = await answerOf(sample, prompt + (text.trim() ? text : "It is in the attached pictures, one for each page."), options);
+  if (found === null) return null;
   const r = await engine(["setup", "draft", "--file", "-"], JSON.stringify({ text, answer: found }));
   if (r.code !== 0) stop(reason(r));
   return JSON.parse(r.out);
 }
 
+// Notes for a bullet: the engine writes the question and checks what comes back. The page puts it in its form; nothing is saved.
+async function helpWrite(about, signal) {
+  const ask = async (name, data) => {
+    const r = await engine(["bullets", name, "--file", "-"], JSON.stringify(data));
+    if (r.code !== 0) stop(reason(r));
+    return JSON.parse(r.out);
+  };
+  const { prompt } = await ask("prompt", about);
+  if (signal.aborted) return null;
+  const answer = await answerOf(await theSample(), prompt, { signal });
+  return answer === null || signal.aborted ? null : ask("drafts", { about, answer });
+}
 // Reading a file and asking Claude can take minutes, so the page stays usable: its Stop button ends the wait.
-async function reading(act) {
-  if (busy) { tell({ type: "failed", error: "Wait for the current step to finish, then try again." }); return; }
+async function reading(act, id) {   // id: which question of the page this answers
+  if (busy) { tell({ type: "failed", id, error: "Wait for the current step to finish, then try again." }); return; }
   const mine = asking = new AbortController(); busy = true;
   try { const m = await act(mine.signal); if (m && !mine.signal.aborted) tell(m); }
-  catch (e) { if (!mine.signal.aborted) tell({ type: "failed", error: e?.say || e?.message || "Something went wrong.", stuck: e?.stuck === true }); }
+  catch (e) { if (!mine.signal.aborted) tell({ type: "failed", id, error: e?.say || e?.message || "Something went wrong.", stuck: e?.stuck === true }); }
   finally { if (asking === mine) { asking = null; busy = false; } }
 }
 // The review of the resume is kept after each step, without a word unless it fails. One at a time, and only the latest.
@@ -722,7 +746,18 @@ window.addEventListener("message", e => {
     return;
   }
   if (m.type === "data") { dataMessage(m); return; }
-  if (m.type === "tab") { if (VIEWS.includes(m.view) || m.view === "setup") leaving(() => openTab(m.view)); return; }
+  if (m.type === "help") {
+    if (view !== shown || !["bullets", "gaps"].includes(view) || !Number.isInteger(m.id) || !m.about || typeof m.about !== "object") return;
+    reading(async signal => { const drafts = await helpWrite(m.about, signal); return drafts && { type: "drafts", id: m.id, drafts }; }, m.id);
+    return;
+  }
+  if (m.type === "stop" && ["bullets", "gaps"].includes(view)) { stopAsking(); return; }
+  if (m.type === "tab") {
+    const at = m.view === "bullets" && typeof m.at === "string" && /^[A-Za-z0-9._-]{1,80}$/.test(m.at) ? m.at : "";   // a bullet to go to
+    if (at && view === shown) { leaving(() => { places.bullets = { hash: "b=" + at }; openTab("bullets"); }); return; }
+    if (VIEWS.includes(m.view) || m.view === "setup") leaving(() => openTab(m.view));
+    return;
+  }
   if (["read", "ask", "stop", "keep"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
   if (m.type === "open") { openPath(m.path).then(why => { if (why) say(why, "bad"); }); return; }
   if (m.type === "url") { const why = openUrl(m.url); if (why) say(why, "bad"); return; }
