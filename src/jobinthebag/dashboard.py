@@ -366,7 +366,7 @@ flex-direction:column;gap:2px;background:var(--card);border:1px solid var(--line
 #pager{align-items:center;justify-content:center;gap:14px;margin:16px 0 0}
 .js #pager.needs-js{display:flex}
 .js #pager[hidden]{display:none}
-button:disabled{opacity:.45;cursor:default;border-color:var(--line);color:var(--text);filter:none}
+:root button:disabled:disabled{background:var(--mute-bg);border-color:var(--line);color:var(--muted);cursor:default;filter:none}   /* over every kind of button */
 @media (max-width:900px){
 .job{grid-template-columns:38px minmax(0,1fr)}
 .job .where,.job .acts{grid-column:2;margin-top:6px}

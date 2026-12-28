@@ -726,5 +726,24 @@ class AppModeTests(DashboardCase):
         json.dumps(payload, ensure_ascii=True)
 
 
+class SwitchedOffButtons(unittest.TestCase):
+    """A button that is switched off must still be readable: it says what will be possible."""
+
+    @staticmethod
+    def light(colour):
+        parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def test_the_words_stand_out_in_both_themes(self):
+        rule = re.search(r"button:disabled[^{]*\{([^}]*)\}", dashboard._CSS)[1]
+        self.assertNotIn("opacity", rule)      # it fades the words with the button
+        used = dict(re.findall(r"(?:^|;)(color|background):var\(--([\w-]+)\)", rule))
+        for theme in (dashboard._LIGHT, dashboard._DARK):
+            colours = dict(re.findall(r"--([\w-]+):(#[0-9a-f]{6})", theme))
+            low, high = sorted(self.light(colours[used[k]]) for k in ("color", "background"))
+            self.assertGreaterEqual((high + 0.05) / (low + 0.05), 4.5)
+
+
 if __name__ == "__main__":
     unittest.main()
