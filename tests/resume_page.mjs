@@ -16,7 +16,7 @@ const tests = {
   "the resume is there in its order, and a hidden section is one line"() {
     const { h } = start(), t = h.text();
     before(t, "Sam Example", "Summary"); before(t, "Summary", "Skills"); before(t, "Skills", "Experience"); before(t, "Experience", "Projects");
-    assert.match(t, /Testco/); assert.match(t, /Jun 2019 to Feb 2022/); assert.match(t, /Mar 2022 to Present/); assert.match(t, /Tech stack: C#/);
+    assert.match(t, /Testco/); assert.match(t, /Jun 2019 to Feb 2022/); assert.match(t, /Mar 2022 to Present/); before(t, "Mentored three", "Tech stack: C#");
     assert.match(t, /Education is hidden/); assert.doesNotMatch(t, /Example University/);
   },
   "a line that is not in Bullets says so and can be added there"() {

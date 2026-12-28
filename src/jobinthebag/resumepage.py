@@ -16,16 +16,17 @@ box-shadow:0 1px 3px rgba(0,0,0,.18),0 10px 34px rgba(0,0,0,.14);font-size:15px;
 .sheet p{margin:0;overflow-wrap:anywhere}
 .sheet .who{font-size:27px;font-weight:700;line-height:1.2}
 .sheet .role{font-size:16px;font-weight:600}
+.sheet .stack{margin:2px 0 16px;color:var(--muted)}
 .sheet ul{margin:0;padding-left:20px}
 .sheet li{margin:0 0 5px;overflow-wrap:anywhere}
-.part{display:flex;gap:16px;align-items:flex-start;margin:0 -12px;padding:5px 12px;border-radius:8px}
+.part{position:relative;display:flex;gap:16px;align-items:flex-start;margin:0 -12px;padding:5px 12px;border-radius:8px}
 .part .body{flex:1;min-width:0}
-.part .acts{flex:none;opacity:0}
+.part .acts{position:absolute;top:4px;right:8px;opacity:0}   /* over the text, so that the sheet has no gaps */
 .part:hover,.part:focus-within{background:var(--hover);box-shadow:0 0 0 1px var(--line)}
 .part:hover .acts,.part:focus-within .acts{opacity:1}
-@media (hover:none){.part .acts{opacity:1}}
+@media (hover:none){.part .acts{position:static;flex:none;opacity:1}}
 .part.aside{align-items:center;color:var(--muted);background:var(--mute-bg);margin-top:18px}
-.part.aside .acts{opacity:1}
+.part.aside .acts{position:static;opacity:1}
 .sheet .editor{margin:8px -12px;padding:16px;border:1px solid var(--accent);border-radius:12px}
 .sheet .adds{display:flex;flex-wrap:wrap;gap:8px;margin:28px 0 0;padding:16px 0 0;border-top:1px solid var(--line)}
 .kind{flex:1 1 100%;margin:0;color:var(--muted);font-size:13.5px}
@@ -164,7 +165,7 @@ function openJob(j){   /* j is null for a new one */
   touched=form({key:j?'job:'+j.company:'+job',name:j?j.company:'new job',kind:'Goes on every new resume as it is, except the tech stack line, which may be chosen for each job.',
     watch:(j?[]:[f.company]).concat([f.position,f.location,f.start,f.end,f.context]),chips:[stack],
     need:(j?[]:[[f.company,'name the company first.']]).concat([[f.position,'write the job title first.'],[f.start,'write when it started first.']]),
-    nodes:[j?h('p',{class:'hint kind',text:j.company+'. The company cannot be renamed, because your bullets and skills go by its name.'}):field('Company','f-company',[f.company],'It cannot be renamed later.'),
+    nodes:[j?h('div',{class:'field'},[h('h3',{text:j.company}),h('p',{class:'hint',text:'The company cannot be renamed, because your bullets and skills go by its name.'})]):field('Company','f-company',[f.company],'It cannot be renamed later.'),
       half(field('Job title','f-position',[f.position])),half(field('Place','f-location',[f.location])),
       half(field('Start','f-start',[f.start],'2022-03 or 2022')),half(field('End','f-end',[f.end],'Empty for a job you still have.')),
       field('Lines under the heading','f-context',[f.context],'Such as the client or the team. One on each line.'),stack.node],
@@ -251,11 +252,11 @@ function entries(key,look){return state[key].map(function(x,i){
 function job(j){
   var n=ofJob(j.company).length,them=n===1?'Its bullet is':'Its '+n+' bullets are',c=state.jobs.length>1?{ask:'Remove '+j.company+'?',change:{remove_job:j.company},
     hint:!n?'':state.more_tracks?them+' removed from Bullets too, unless another track has this company. Your facts stay.':them+' removed from Bullets too. Your facts stay.'}:null;
-  return [part('job:'+j.company,j.company,[h('h3',{text:j.position+', '+j.company+' ('+dates(j)+')'}),p(j.location,'muted')].concat(j.context.map(function(t){return p(t);}),
-      [j.stack.length?p('Tech stack: '+j.stack.join(', '),'muted'):null]),function(){openJob(j);},c),
+  return [part('job:'+j.company,j.company,[h('h3',{text:j.position+', '+j.company+' ('+dates(j)+')'}),p(j.location,'muted')].concat(j.context.map(function(t){return p(t);})),function(){openJob(j);},c),
     part('bullets:'+j.company,'bullets of '+j.company,j.bullets.length?[h('ul',{},j.bullets.map(function(b){
       return h('li',{},[h('span',{text:b.text}),b.id?null:tag('Not in your Bullets','warn')]);}))]
-      :[p(n?'No bullets are chosen for this job.':'This job has no bullets yet.','muted'),n?null:h('div',{class:'top'},[button('New bullet',function(){toBullets(j.company,'');})])],function(){openBullets(j);})];
+      :[p(n?'No bullets are chosen for this job.':'This job has no bullets yet.','muted'),n?null:h('div',{class:'top'},[button('New bullet',function(){toBullets(j.company,'');})])],function(){openBullets(j);}),
+    j.stack.length?p('Tech stack: '+j.stack.join(', '),'stack'):null].filter(Boolean);
 }
 var SHOW={
   summary:function(){return [part('summary','Summary',[p(state.summary)],function(){openTop('summary');})];},
