@@ -110,6 +110,35 @@ class HtmlTests(RenderCase):
         changed["sections"][0]["lines"].pop()
         self.assertNotEqual(tracer.fixed_parts(changed), tracer.fixed_parts(track))   # a plan cannot change them
 
+    def headings(self, resume):
+        """The section headings of each of the three outputs, in order."""
+        page = re.findall(r"<h2>(.*?)</h2>", render.render_html(resume))
+        typst = re.findall(r'#heading\(level: 2\)\[#"(.*?)"\]', render.render_typst(resume))
+        lines = render.render_text(resume).split("\n")
+        return page, typst, [n for line in lines for n in page if line == n.upper()]
+
+    def test_the_order_is_the_same_in_all_three(self):
+        r = {**self.resume, "education": [{"institution": "Example University"}], "projects": [{"name": "Planner"}],
+             "sections": [{"name": "Languages", "lines": ["French"]}, {"name": "Awards", "lines": ["One"]}],
+             "meta": {"order": ["summary", "section:Awards", "experience", "gone", "projects", "skills"]}}
+        want = ["Summary", "Awards", "Experience", "Projects", "Skills", "Education", "Languages"]
+        for got in self.headings(r):
+            self.assertEqual(got, want)
+        self.assertEqual(render.section_keys(r), ["summary", "section:Awards", "experience", "projects", "skills", "education",
+                                                  "section:Languages"])
+
+    def test_naming_the_usual_order_changes_nothing(self):
+        r = {**self.resume, "sections": [{"name": "Languages", "lines": ["French"]}]}
+        named = {**r, "meta": {**r.get("meta", {}), "order": render.section_keys(r)}}
+        for f in (render.render_html, render.render_text, render.render_typst):
+            self.assertEqual(f(r), f(named))
+
+    def test_two_sections_with_one_name_both_print(self):
+        r = {**self.resume, "sections": [{"name": "Awards", "lines": ["One"]}, {"name": "Languages", "lines": ["French"]},
+                                        {"name": "Awards", "lines": ["Two"]}], "meta": {"order": ["section:Awards"]}}
+        for got in self.headings(r):
+            self.assertEqual((got[:2], got[-1]), (["Awards", "Awards"], "Languages"))
+
     def test_file_stem_is_name_resume_without_company_or_role(self):
         self.assertEqual(render.file_stem(self.resume), "SamExample_Resume")
         self.assertEqual(render.file_stem({"basics": {"name": "Jane Q Doe"}}), "JaneQDoe_Resume")

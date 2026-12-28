@@ -18,6 +18,8 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
+from jobinthebag.resume.base import SECTION
+
 TEMPLATES = Path(__file__).resolve().parent.parent / "data" / "templates"
 SECTION_LABELS = {"summary": "Summary", "skills": "Skills", "experience": "Experience",
                   "projects": "Projects", "education": "Education"}
@@ -71,6 +73,25 @@ def section_label(resume: dict[str, Any], key: str) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else SECTION_LABELS[key]
 
 
+def _place(resume: dict[str, Any]) -> Callable[[str], int]:
+    """Where a section goes: its place in meta.order, and after all of those when the order does not name it."""
+    order = (resume.get("meta") or {}).get("order") or []
+    return lambda key: order.index(key) if key in order else len(order)
+
+
+def _arranged(resume: dict[str, Any], pieces: list[tuple[str, Any]]) -> list[Any]:
+    """The pieces of (section key, piece) in the user's order. Pieces the order does not name keep theirs."""
+    place = _place(resume)
+    return [piece for _, piece in sorted(pieces, key=lambda p: place(p[0]))]
+
+
+def section_keys(resume: dict[str, Any]) -> list[str]:
+    """The keys of the sections the resume has, in the order they print."""
+    keys = ["summary", "skills", "experience", *(k for k in ("projects", "education") if resume.get(k)),
+            *(SECTION + s["name"] for s in resume.get("sections", []))]
+    return sorted(dict.fromkeys(keys), key=_place(resume))
+
+
 def summary_lines(work: dict[str, Any]) -> list[str]:
     """work[].summary as lines: it is one string or a list of strings."""
     value = work.get("summary")
@@ -115,14 +136,14 @@ def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
     contact = []
     for text, link in contact_items(b):
         contact.append(f'<a href="{_e(link)}">{_e(text)}</a>' if link and _safe_link(link) else _e(text))
-    secs: list[str] = []
+    secs: list[tuple[str, str]] = []
     lab = lambda key: _e(section_label(resume, key))      # noqa: E731
     if b.get("summary"):
-        secs.append(f"<section>\n<h2>{lab('summary')}</h2>\n<p>{_e(b['summary'])}</p>\n</section>\n")
+        secs.append(("summary", f"<section>\n<h2>{lab('summary')}</h2>\n<p>{_e(b['summary'])}</p>\n</section>\n"))
     if resume.get("skills"):
         rows = "".join(f"<p><strong>{_e(s['name'])}:</strong> {_e(', '.join(s['keywords']))}</p>\n"
                        for s in resume["skills"])
-        secs.append(f'<section class="skills">\n<h2>{lab("skills")}</h2>\n{rows}</section>\n')
+        secs.append(("skills", f'<section class="skills">\n<h2>{lab("skills")}</h2>\n{rows}</section>\n'))
     if resume.get("work"):
         arts = ""
         for w in resume["work"]:
@@ -134,7 +155,7 @@ def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
                      + _ul(w.get("highlights", []))
                      + (f'<p class="techstack"><strong>Tech stack:</strong> {_e(stack)}</p>\n' if stack else "")
                      + "</article>\n")
-        secs.append(f"<section>\n<h2>{lab('experience')}</h2>\n{arts}</section>\n")
+        secs.append(("experience", f"<section>\n<h2>{lab('experience')}</h2>\n{arts}</section>\n"))
     if resume.get("projects"):
         arts = ""
         for p in resume["projects"]:
@@ -142,7 +163,7 @@ def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
             if p.get("description"):
                 arts += f'<p class="desc">{_e(p["description"])}</p>\n'
             arts += _ul(p.get("highlights", [])) + "</article>\n"
-        secs.append(f"<section>\n<h2>{lab('projects')}</h2>\n{arts}</section>\n")
+        secs.append(("projects", f"<section>\n<h2>{lab('projects')}</h2>\n{arts}</section>\n"))
     if resume.get("education"):
         arts = ""
         for ed in resume["education"]:
@@ -153,16 +174,17 @@ def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
             if rng:
                 arts += f'<p class="meta">{_e(rng)}</p>\n'
             arts += "</article>\n"
-        secs.append(f"<section>\n<h2>{lab('education')}</h2>\n{arts}</section>\n")
+        secs.append(("education", f"<section>\n<h2>{lab('education')}</h2>\n{arts}</section>\n"))
     for s in resume.get("sections", []):   # certifications, languages and the like, printed as the user wrote them
-        secs.append(f"<section>\n<h2>{_e(s['name'])}</h2>\n" + "".join(f"<p>{_e(t)}</p>\n" for t in s["lines"]) + "</section>\n")
+        secs.append((SECTION + s["name"], f"<section>\n<h2>{_e(s['name'])}</h2>\n"
+                     + "".join(f"<p>{_e(t)}</p>\n" for t in s["lines"]) + "</section>\n"))
     title = f"Resume {b.get('name', '')}".strip()
     return Template((TEMPLATES / "resume.html").read_text(encoding="utf-8")).safe_substitute(
         title=_e(title), paper=_e(paper), name=_e(b.get("name", "")),
         label=f'<p class="headline">{_e(b["label"])}</p>\n' if b.get("label") else "",
         contact=(f'<p class="contact">{" | ".join(contact)}</p>\n' if contact else "")
         + (f'<p class="rtw">{_e(b["rightToWork"])}</p>\n' if b.get("rightToWork") else ""),
-        sections="".join(secs))
+        sections="".join(_arranged(resume, secs)))
 
 
 # ---------------------------------------------------------------- plain text for the critic
@@ -174,30 +196,28 @@ def render_text(resume: dict[str, Any]) -> str:
     if b.get("rightToWork"):
         out.append(b["rightToWork"])
     up = lambda key: section_label(resume, key).upper()      # noqa: E731
-    out += ["", up("summary"), b.get("summary", ""), ""]
-    out.append(up("skills"))
-    out += [f"{s['name']}: {', '.join(s['keywords'])}" for s in resume.get("skills", [])]
-    out += ["", up("experience")]
+    secs = [("summary", [up("summary"), b.get("summary", ""), ""]),
+            ("skills", [up("skills"), *(f"{s['name']}: {', '.join(s['keywords'])}" for s in resume.get("skills", [])), ""])]
+    jobs = [up("experience")]
     for w in resume.get("work", []):
-        out.append(f"{w['position']}, {w['name']} ({date_range(w)})")
-        out += summary_lines(w)
-        out += [f"- {h}" for h in w.get("highlights", [])]
+        jobs.append(f"{w['position']}, {w['name']} ({date_range(w)})")
+        jobs += summary_lines(w)
+        jobs += [f"- {h}" for h in w.get("highlights", [])]
         if tech_stack_text(w):
-            out.append("Tech stack: " + tech_stack_text(w))
-        out.append("")
+            jobs.append("Tech stack: " + tech_stack_text(w))
+        jobs.append("")
+    secs.append(("experience", jobs))
     if resume.get("projects"):
-        out.append(up("projects"))
+        lines = [up("projects")]
         for p in resume["projects"]:
-            out.append(p["name"] + (": " + p["description"] if p.get("description") else ""))
-            out += [f"- {h}" for h in p.get("highlights", [])]
-        out.append("")
+            lines.append(p["name"] + (": " + p["description"] if p.get("description") else ""))
+            lines += [f"- {h}" for h in p.get("highlights", [])]
+        secs.append(("projects", [*lines, ""]))
     if resume.get("education"):
-        out.append(up("education"))
-        for ed in resume["education"]:
-            out.append(f"{ed.get('studyType', '')} {ed.get('area', '')}, {ed['institution']}".strip())
-        out.append("")
-    for s in resume.get("sections", []):
-        out += [s["name"].upper(), *s["lines"], ""]
+        secs.append(("education", [up("education"), *(f"{ed.get('studyType', '')} {ed.get('area', '')}, {ed['institution']}".strip()
+                                                      for ed in resume["education"]), ""]))
+    secs += [(SECTION + s["name"], [s["name"].upper(), *s["lines"], ""]) for s in resume.get("sections", [])]
+    out += ["", *(line for lines in _arranged(resume, secs) for line in lines)]
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -220,41 +240,43 @@ def render_typst(resume: dict[str, Any], paper: str = "A4") -> str:
     if b.get("rightToWork"):
         body.append(f"#{_ts(b['rightToWork'])}")
     h2 = lambda key: f"#heading(level: 2)[#{_ts(section_label(resume, key))}]"      # noqa: E731
+    secs: list[tuple[str, list[str]]] = []
     if b.get("summary"):
-        body += [h2("summary"), f"#{_ts(b['summary'])}"]
+        secs.append(("summary", [h2("summary"), f"#{_ts(b['summary'])}"]))
     if resume.get("skills"):
-        body.append(h2("skills"))
-        body += [f'#text(weight: "bold")[#{_ts(s["name"] + ":")}] #{_ts(", ".join(s["keywords"]))}\\'
+        secs.append(("skills", part := [h2("skills")]))
+        part += [f'#text(weight: "bold")[#{_ts(s["name"] + ":")}] #{_ts(", ".join(s["keywords"]))}\\'
                  for s in resume["skills"]]
     if resume.get("work"):
-        body.append(h2("experience"))
+        secs.append(("experience", part := [h2("experience")]))
         for w in resume["work"]:
-            body.append(f'#heading(level: 3)[#{_ts(w["position"] + ", " + w["name"])}]')
+            part.append(f'#heading(level: 3)[#{_ts(w["position"] + ", " + w["name"])}]')
             meta = " | ".join(x for x in (date_range(w), w.get("location", "")) if x)
             if meta:
-                body.append(f"#{_ts(meta)}")
-            body += [f"#{_ts(t)}" for t in summary_lines(w)]
-            body += [f"- #{_ts(h)}" for h in w.get("highlights", [])]
+                part.append(f"#{_ts(meta)}")
+            part += [f"#{_ts(t)}" for t in summary_lines(w)]
+            part += [f"- #{_ts(h)}" for h in w.get("highlights", [])]
             if tech_stack_text(w):
-                body.append(f'#text(weight: "bold")[#"Tech stack:"] #{_ts(tech_stack_text(w))}')
+                part.append(f'#text(weight: "bold")[#"Tech stack:"] #{_ts(tech_stack_text(w))}')
     if resume.get("projects"):
-        body.append(h2("projects"))
+        secs.append(("projects", part := [h2("projects")]))
         for p in resume["projects"]:
-            body.append(f'#heading(level: 3)[#{_ts(p["name"])}]')
+            part.append(f'#heading(level: 3)[#{_ts(p["name"])}]')
             if p.get("description"):
-                body.append(f"#{_ts(p['description'])}")
-            body += [f"- #{_ts(h)}" for h in p.get("highlights", [])]
+                part.append(f"#{_ts(p['description'])}")
+            part += [f"- #{_ts(h)}" for h in p.get("highlights", [])]
     if resume.get("education"):
-        body.append(h2("education"))
+        secs.append(("education", part := [h2("education")]))
         for ed in resume["education"]:
             title = ", ".join(x for x in (f"{ed.get('studyType', '')} {ed.get('area', '')}".strip(),
                                           ed["institution"]) if x)
-            body.append(f'#heading(level: 3)[#{_ts(title)}]')
+            part.append(f'#heading(level: 3)[#{_ts(title)}]')
             rng = date_range(ed, current_word="")
             if rng:
-                body.append(f"#{_ts(rng)}")
+                part.append(f"#{_ts(rng)}")
     for s in resume.get("sections", []):
-        body += [f"#heading(level: 2)[#{_ts(s['name'])}]", *(f"#{_ts(t)}" for t in s["lines"])]
+        secs.append((SECTION + s["name"], [f"#heading(level: 2)[#{_ts(s['name'])}]", *(f"#{_ts(t)}" for t in s["lines"])]))
+    body += [line for lines in _arranged(resume, secs) for line in lines]
     return Template((TEMPLATES / "resume.typ").read_text(encoding="utf-8")).safe_substitute(
         doc_title=_ts(f"Resume {b.get('name', '')}".strip()), doc_author=_ts(b.get("name", "")),
         paper="us-letter" if paper == "Letter" else "a4", body="\n\n".join(body))
