@@ -1312,7 +1312,7 @@ def _load_tailor_data(home: Path, profile: Profile, track_name: str, plan_in: Pa
     docx = tfile.with_suffix(".docx")
     if profile.render.template == "auto" and rtemplate.map_path(docx).is_file():
         sha = _sha(docx)        # the file's own hash, so a template changed after the import still shows as changed
-        if behind := base.out_of_step(track, sha):
+        if behind := base.out_of_step(track, rtemplate.import_id(docx)):
             sha = ""
         else:
             try:

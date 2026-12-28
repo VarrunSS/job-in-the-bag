@@ -4,6 +4,7 @@ A bullet gets the same checks as one from the gap interview. When a bullet is ed
 if it changed. What did not change is not a reason to refuse: an old problem there comes back as a warning."""
 from __future__ import annotations
 
+import json
 import tomllib
 from datetime import datetime
 from pathlib import Path
@@ -13,7 +14,7 @@ from jobinthebag import fileedit, gapwrite, skillask, tomledit, workflow
 from jobinthebag.config import bullets_path, facts_path, load_profile, track_docx_path, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import fit, model
-from jobinthebag.resume.base import fill
+from jobinthebag.resume.base import by_id, fill, lines
 from jobinthebag.resume.tracer import source_text_problems, wordings
 from jobinthebag.resume.validate import validate_profile_data
 
@@ -281,6 +282,21 @@ def _with_skills(home: Path, kind: str, value: Any, learn: Any, text: str, bank:
     return text, "\n".join([first, *rest]), before, after
 
 
+def follow(home: Path, ids: set[str], now: datetime) -> None:
+    """Before these bullets change: a main resume that shows one of them as text gets the ids of its bullets, so that the
+    change reaches it. It reads the same as before. Refused while a scout run works from that resume."""
+    profile, bank = load_profile(home), model.load_bullets(bullets_path(home))
+    for t in profile.tracks:
+        path = track_json_path(home, t)
+        try:
+            track = model.load_track(path)
+        except ResumeError:
+            continue      # a track without its own main resume
+        if any(line["id"] in ids for w in track["work"] if "bullets" not in w for line in lines(w, bank)):
+            fileedit.check_no_open_step(home, profile, now)
+            fileedit._write(path, (json.dumps(by_id(track, bank), ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     """Make one change: {"add": {...}}, {"edit": {"id", ...}}, {"merge": {"ids", ...}},
     {"delete": "<id>"} or {"most": {"<track>": {"<company>": number or None}}}. Beside add, edit and merge, "learn" may add skills the
@@ -311,14 +327,18 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
     if data == raw:
         return message
     new = model.bullets_from(tomllib.loads(text), path)   # as every other command will read it
+    after = {b.id: b.text for b in new}
+    changed = {b.id for b in bank if after.get(b.id) != b.text}
     if facts_after == facts_before:
         workflow.keep_all(home)
+        follow(home, changed, now)
         fileedit.replace(home, path, raw, text)
         return message
     was = {m for level, m in validate_profile_data(home) if level == "FAIL"}
     facts = model.facts_from(tomllib.loads(facts_after), facts_path(home))
     skillask.refuse([m for level, m in validate_profile_data(home, facts, new) if level == "FAIL" and m not in was])
     workflow.keep_all(home)
+    follow(home, changed, now)
     fileedit.replace_all(home, [(facts_path(home), facts_before.encode("utf-8"), facts_after), (path, raw, text)], PAIR)
     return message
 

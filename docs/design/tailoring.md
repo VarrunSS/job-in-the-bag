@@ -27,7 +27,7 @@ Two facts forms are richer, and the plain forms keep working:
 The app's fields in a track (`resume/base.py` reads them; the design is in [my-resume.md](my-resume.md)):
 - `work[].bullets[]` lists the bullets the main resume shows: an id from `bullets.toml`, or `{"text": ...}` for a line that is not in the bank. The words come from the bank, so an edited bullet is current here too. Without this field, `highlights` is used as it is. A merge of wordings keeps the merged bullet's place.
 - `meta.order` and `meta.hidden` name sections: `summary`, `skills`, `experience`, `projects`, `education`, or `section:<name>`. Summary, skills and experience cannot be hidden.
-- `meta.word` is `{"sha", "parts"}`: what was changed in the app since the DOCX with that hash was imported. While it matches the present file, resumes use the built-in layout.
+- `meta.word` is `{"import", "parts"}`: what was changed in the app since that import of the DOCX (its hash and the `imported` value of its map, which is new for each import). While it matches the present one, resumes use the built-in layout.
 
 Fixed context lines, all copied from the track and never changed by a plan (`fixed-fields` fails any difference):
 - `basics.rightToWork` (a jsonresume extension, text) is rendered as its own line under the contact line.

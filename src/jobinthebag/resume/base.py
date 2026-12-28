@@ -23,7 +23,7 @@ def lines(work: dict[str, Any], bank: list[Bullet]) -> list[dict[str, str]]:
     used: set[str] = set()
     if "bullets" not in work:
         by_text = {_plain(b.text): b.id for b in reversed(mine)}
-        for text in work.get("highlights", []):
+        for text in filter(str.strip, work.get("highlights", [])):
             found = by_text.get(_plain(text), "")
             out.append({"id": "" if found in used else found, "text": text})
             used.add(found)
@@ -35,6 +35,16 @@ def lines(work: dict[str, Any], bank: list[Bullet]) -> list[dict[str, str]]:
         elif (b := by_id.get(entry)) and b.id not in used:   # one that is gone from the bank is skipped
             used.add(b.id)
             out.append({"id": b.id, "text": b.text})
+    return out
+
+
+def by_id(track: dict[str, Any], bank: list[Bullet]) -> dict[str, Any]:
+    """The track with each job's bullets as ids. A line that is not in the bank stays as text."""
+    out = copy.deepcopy(track)
+    for w in out["work"]:
+        if "bullets" not in w:
+            w["bullets"] = [line["id"] or {"text": line["text"]} for line in lines(w, bank)]
+        w.pop("highlights", None)
     return out
 
 
@@ -60,10 +70,10 @@ WORD_PARTS = {"contact": "contact details", "jobs": "jobs", "education": "educat
               "order": "order of the sections"}      # what a Word file prints by itself, in words
 
 
-def out_of_step(track: dict[str, Any], sha: str) -> list[str]:
-    """What was changed in the app since the Word file with this hash was imported."""
+def out_of_step(track: dict[str, Any], imported: str) -> list[str]:
+    """What was changed in the app since this import of the Word file (`docx_template.import_id`)."""
     word = (track.get("meta") or {}).get("word") or {}
-    return list(word["parts"]) if sha and word.get("sha") == sha else []
+    return list(word["parts"]) if imported and word.get("import") == imported else []
 
 
 def edited(track: dict[str, Any]) -> bool:

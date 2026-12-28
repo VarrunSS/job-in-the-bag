@@ -272,6 +272,46 @@ class TextParts(ResumeEditCase):
             with self.subTest(changes=changes):
                 self.refused(changes, ".")
 
+    def test_what_did_not_change_never_blocks_a_save(self):
+        def old(t):
+            t["education"] = [{"institution": "Old Uni", "endDate": "Expected 2013", "area": "Maths"}, {"institution": "New Uni"}]
+            t["projects"] = [{"name": "Long", "description": "x" * 700}, {"name": "Short"}]
+            t["skills"].append({"name": "N" * 250, "keywords": ["C#"]})
+            t["sections"] = [{"name": "S" * 80, "lines": ["One"]}]
+            t["basics"]["rightToWork"] = "y" * 300
+        self.write(old)
+
+        def sent(key, i, **values):
+            return {key: [{**e, "was": n, **(values if n == i else {})} for n, e in enumerate(self.now()[key])]}
+        self.save(sent("education", 1, subject="Physics"))
+        self.save(sent("education", 0, subject="Pure maths"))
+        self.assertEqual(self.track()["education"][0], {"institution": "Old Uni", "endDate": "Expected 2013", "area": "Pure maths"})
+        self.save(sent("projects", 1, description="A tool."))
+        self.save(sent("skills", 0, keywords=["C#"]))
+        self.save({"section": {"was": 0, "name": "S" * 80, "lines": ["Two"]}})
+        self.save(self.contact(phone="1"))
+        self.assertEqual(self.track()["basics"]["rightToWork"], "y" * 300)
+        self.save(sent("education", 0, start="2010"))
+        self.refused(sent("education", 0, start="Spring"), "write the dates of Old Uni")
+        self.refused(sent("projects", 0, description="x" * 701), "at most 600")
+
+    def test_an_empty_line_in_the_file_is_left_out(self):
+        self.write(lambda t: t["work"][0]["highlights"].insert(0, " "))
+        self.save({"headline": "Engineer"})
+        self.assertTrue(all(b if isinstance(b, str) else b["text"].strip() for b in self.track()["work"][0]["bullets"]))
+
+    def test_changing_a_link_keeps_what_the_page_does_not_show(self):
+        profiles = [{"network": "LinkedIn", "username": "sam", "url": "https://example.com/in"}, {"network": "GitHub", "username": "sam"},
+                    {"url": "https://example.com/blog"}]
+        def old(t):
+            t["basics"].pop("url", None)
+            t["basics"]["profiles"] = profiles
+        self.write(old)
+        self.save(self.contact(links=["https://example.com/in", "https://example.com/new"]))
+        self.assertEqual(self.track()["basics"]["profiles"], [profiles[0], {"url": "https://example.com/new"}, profiles[1]])
+        self.assertNotIn("url", self.track()["basics"])
+        self.assertEqual(self.now()["contact"]["links"], ["https://example.com/in", "https://example.com/new"])
+
     def test_a_failure_half_way_changes_nothing(self):
         before, real, n = self.files(), fileedit._write, []
 
@@ -357,6 +397,35 @@ class Jobs(ResumeEditCase):
                         {"edit": {**{k: b[k] for k in ("id", "skills", "tags", "tracks")}, "text": "Added a contract test suite."}}, NOW)
         self.assertIn("- Added a contract test suite.\n", self.text())
         self.assertTrue(self.now()["can_undo"])
+
+    def test_a_change_in_bullets_shows_before_the_first_save_here(self):
+        def bank(changes):
+            return bulletedit.save(self.home, bulletedit.current(self.home)["base"], changes, NOW)
+
+        def shown():
+            return next(j for j in self.now()["jobs"] if j["company"] == "Examplecorp")["bullets"]
+        before = shown()
+        first, second = before[0]["id"], before[1]["id"]
+        raw = self.file.read_bytes()
+        bank({"add": {"role": "Examplecorp", "text": "Ran the weekly planning meeting.", "skills": [], "tags": [], "tracks": ["A"]}})
+        self.assertEqual(self.file.read_bytes(), raw)      # nothing on the resume changed
+        text = before[0]["text"].replace("Cut", "Reduced", 1)
+        self.assertNotEqual(text, before[0]["text"])
+        old = next(b for b in bulletedit.current(self.home)["bullets"] if b["id"] == first)
+        bank({"edit": {k: text if k == "text" else old[k] for k in ("id", "text", "tags", "skills", "tracks")}})
+        bank({"delete": second})
+        self.assertEqual(shown(), [{"id": first, "text": text}, *before[2:]])
+        self.assertFalse(self.now()["can_undo"])           # it is not a save of this page
+        bulletedit.undo(self.home, NOW)
+        self.assertEqual([b["id"] for b in shown()], [b["id"] for b in before])
+
+    def test_a_shown_bullet_waits_for_scoring(self):
+        self.add_job(status="fetched")
+        self.assertEqual(self.nxt()["action"], "score")
+        files = self.files()
+        with self.assertRaisesRegex(JobInTheBagError, "scoring or tailoring"):
+            bulletedit.save(self.home, bulletedit.current(self.home)["base"], {"delete": "ex-1"}, NOW)
+        self.assertEqual(self.files(), files)
 
     def test_bullets_that_cannot_be_used(self):
         self.refused({"bullets": {"company": "Examplecorp", "list": ["te-1"]}}, "Examplecorp")

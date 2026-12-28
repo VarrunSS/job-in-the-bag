@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import re
+import secrets
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
@@ -551,6 +552,14 @@ def fill(template: Path | str, tmap: dict[str, Any], resume: dict[str, Any], out
 def map_path(docx: Path | str) -> Path:
     docx = Path(docx)
     return docx.with_name(docx.name + ".map.json")
+
+
+def import_id(docx: Path) -> str:
+    """Another text for each import, also of the same file, and for a file changed since; "" when none was imported."""
+    try:
+        return sha256_file(docx) + str(json.loads(map_path(docx).read_text(encoding="utf-8")).get("imported", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
 
 
 @dataclass
@@ -1233,5 +1242,6 @@ def import_template(source: Path | str, dest: Path | str, track: dict[str, Any],
         dest.write_bytes(source.read_bytes())
     analysis.tmap["template"] = dest.name
     analysis.tmap["sha256"] = sha256_file(dest)
+    analysis.tmap["imported"] = secrets.token_hex(8)
     map_path(dest).write_text(json.dumps(analysis.tmap, indent=2) + "\n", encoding="utf-8")
     return analysis

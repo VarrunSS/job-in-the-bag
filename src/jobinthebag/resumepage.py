@@ -73,6 +73,10 @@ function mover(node,items,i,moved){
     e.preventDefault();var from=dragged.from;dragged=null;if(from!==i){move(items,from,i);moved(i);}});
   return node;
 }
+function follow(start,way,end){   /* at the top or the bottom one arrow is off, so the focus goes to the other */
+  var other=way==='down'?'up':'down',n=document.getElementById(start+(way||'up')+end);
+  by(start+(n&&n.disabled?other:way||'up')+end);
+}
 function arrows(name,items,i,ids,moved){   /* ids: the start of each button's id; the focus follows what was moved */
   var up=button('\\u2191',function(){move(items,i,i-1);moved(i-1,'up');},'','Move up: '+name),down=button('\\u2193',function(){move(items,i,i+1);moved(i+1,'down');},'','Move down: '+name);
   up.id=ids('up');down.id=ids('down');up.disabled=i===0;down.disabled=i===items.length-1;
@@ -182,7 +186,7 @@ function ofJob(name){return state.bank.filter(function(b){return b.role===name;}
 function toBullets(company,text){send({type:'tab',view:'bullets',fresh:{role:company,text:text}});}
 function openBullets(j){
   var items=j.bullets.slice(),place=null,open={},touched=function(){},box=h('div',{class:'lines'}),name=j.company;   /* place: the row to switch, or the number of rows to add one */
-  function moved(i,way){show();touched();by('b-'+(way||'up')+'-'+i);}
+  function moved(i,way){show();touched();follow('b-',way,'-'+i);}
   function pool(){
     var search=h('input',{type:'search',id:'p-search',maxlength:'100',placeholder:'Search your other bullets of '+name,'aria-label':'Search your other bullets of '+name}),found=h('div',{class:'found'});
     function used(b){return items.some(function(x){return x.id===b.id;});}
@@ -240,7 +244,7 @@ function openArrange(){
       box.appendChild(mover(h('div',{class:'line'+(off?' off':'')},[h('p',{text:head(k)+(off?' (hidden)':'')}),
         h('div',{class:'acts'},[hide].concat(arrows(head(k),layout.order,i,function(way){return 's-'+way+'-'+k;},moved)))]),layout.order,i,moved));});
   }
-  function moved(i,way){var k=layout.order[i];show();draw();touched();by('s-'+(way||'up')+'-'+k);}
+  function moved(i,way){var k=layout.order[i];show();draw();touched();follow('s-',way,'-'+k);}
   show();
   touched=form({key:'arrange',name:'order of the sections',kind:'Every new resume uses this order. A hidden section is left out of them and stays here.',watch:[],
     first:{focus:function(){by('s-down-'+layout.order[0]);}},nodes:[box],save:'Save order',
@@ -285,7 +289,7 @@ function draw(){
   clear();
   if(failed)list.appendChild(h('p',{class:'note bad',role:'status',text:failed}));
   if(state.more_tracks)list.appendChild(p('You have more than one resume track. This is the first one, '+state.track+'.','note'));
-  if(word.length)list.appendChild(p('Your Word file does not have the changes to your '+listed(word)+'. Until it does, new resumes use the built-in layout. Change the file in Word, then ask Claude to import it again.','note'));
+  if(word.length)list.appendChild(p('Your Word file does not have the changes to your '+listed(word)+'. Until it does, new resumes use the built-in layout. Export resumes that are ready first: one checked with the old file has to be tailored again. Then change the file in Word, and ask Claude to import it.','note'));
   if(arranging)list.appendChild(h('section',{class:'card arranger'},[h('h2',{text:'Arrange sections'}),editor.node]));
   var sheet=h('div',{class:'sheet'},[
     part('contact','contact details',[p(c.name,'who'),p([c.place,c.phone,c.email].concat(c.links).filter(Boolean).join(' | '),'muted'),p(c.authorization,'muted')],openContact),

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -288,6 +289,19 @@ class CliTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(list(argv))
         return code, out.getvalue(), err.getvalue()
+
+    def test_importing_the_same_file_again_ends_out_of_step(self):
+        self.assertEqual(self.run_cli("template", "import", str(self.src), "--track", "a")[0], 0)
+        now = datetime(2026, 1, 5, tzinfo=UTC)
+        for hidden in (["projects"], []):
+            page = resumeedit.current(self.home)
+            resumeedit.save(self.home, page["base"], {"arrange": {"order": page["order"], "hidden": hidden}}, now)
+        self.assertEqual(resumeedit.current(self.home)["word"], ["order"])
+        track = (self.home / "tracks" / "a.json").read_bytes()
+        code, out, err = self.run_cli("template", "import", str(self.src), "--track", "a")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(resumeedit.current(self.home)["word"], [])
+        self.assertEqual((self.home / "tracks" / "a.json").read_bytes(), track)      # so an open step stays good
 
     def test_import_prints_the_report_and_writes_the_template_and_map(self):
         before = dt.sha256_file(self.src)

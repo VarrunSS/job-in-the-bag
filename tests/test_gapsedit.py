@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import bulletedit, cli, dashboard, db, factsedit, fileedit, gaps, gapsedit
+from jobinthebag import bulletedit, cli, dashboard, db, factsedit, fileedit, gaps, gapsedit, resumeedit
 from jobinthebag.config import db_path, job_work_dir
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import model
@@ -389,6 +389,8 @@ class GapsEditTest(unittest.TestCase):
         new = next(b for b in bank if b.id == old.id)
         self.assertEqual((len(bank), new.text, new.skills), (count, old.text[:-1] + ", with live search in RxJS.", [*old.skills, "RxJS"]))
         self.assertIn("a changed bullet for Examplecorp", self.current()["last_save"])
+        page = resumeedit.current(self.home)      # the main resume had this bullet as text, and shows the change
+        self.assertIn({"id": old.id, "text": new.text}, page["jobs"][0]["bullets"])
         gapsedit.undo(self.home, NOW)
         self.assertEqual(self.read(), self.original)
 

@@ -204,7 +204,7 @@ def _meta_problems(meta: Any) -> list[str]:
     if not out:
         out += [f"meta.hidden cannot name {k}: every resume has it" for k in ALWAYS_SHOWN if k in meta.get("hidden", [])]
     word = meta.get("word")
-    if word is not None and not (isinstance(word, dict) and _is_text(word.get("sha")) and _text_list(word.get("parts"))):
+    if word is not None and not (isinstance(word, dict) and _is_text(word.get("import")) and _text_list(word.get("parts"))):
         out.append("meta.word must be an object with sha and parts")
     labels = meta.get("labels")
     if labels is None:

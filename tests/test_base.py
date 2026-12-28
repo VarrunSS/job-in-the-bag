@@ -69,14 +69,14 @@ class Fill(unittest.TestCase):
 class Problems(unittest.TestCase):
     def test_good_ones_pass(self):
         t = track(job(bullets=["ex-1", {"text": "Ran it."}]), meta={"order": ["summary", "gone"], "hidden": ["education"],
-                                                                   "word": {"sha": "ab", "parts": ["contact"]}})
+                                                                   "word": {"import": "ab", "parts": ["contact"]}})
         self.assertEqual(model.track_problems(t), [])
 
     def test_bad_ones_are_named(self):
         for bullets in ("ex-1", [""], [{"text": " "}], [{"words": "x"}], [3]):
             self.assertTrue(any("bullets" in p for p in model.track_problems(track(job(bullets=bullets)))), bullets)
         for meta in ({"order": "summary"}, {"hidden": [1]}, {"hidden": ["summary"]}, {"hidden": ["skills"]}, {"hidden": ["experience"]},
-                     {"word": []}, {"word": {"sha": 1, "parts": []}}, {"word": {"sha": "a"}}):
+                     {"word": []}, {"word": {"import": 1, "parts": []}}, {"word": {"import": "a"}}):
             self.assertTrue(model.track_problems(track(job(), meta=meta)), meta)
 
 

@@ -28,7 +28,7 @@ const tests = {
   "more tracks and a Word file that is out of step are said"() {
     assert.doesNotMatch(start().h.text(), /Word file|more than one/);
     const { h } = start(s => { s.more_tracks = true; s.word = ["contact", "jobs"]; });
-    assert.match(h.text(), /more than one resume track.*A/); assert.match(h.text(), /Word file.*contact details and jobs/);
+    assert.match(h.text(), /more than one resume track.*A/); assert.match(h.text(), /Word file.*contact details and jobs/); assert.match(h.text(), /Export resumes that are ready first/);
   },
   "showing a hidden section saves the arrangement"() {
     const { h } = start(); h.press("Show");
@@ -142,6 +142,12 @@ const tests = {
     p.id("s-hide-projects").onclick(); assert.match(sheet(), /Projects is hidden/); p.id("s-hide-education").onclick(); assert.match(sheet(), /Example University/);
     assert.equal(saves(p), 0); h.press("Save order");
     assert.deepEqual(h.saved().arrange, { order: ["summary", "experience", "skills", "projects", "education", "section:Languages"], hidden: ["projects"] }); assert.ok(label);
+  },
+  "the focus stays on what reached the top or the bottom"() {
+    const { h, p, edit } = start(); p.id("arrange").onclick();
+    p.id("s-up-skills").onclick(); assert.equal(p.id("s-up-skills").disabled, true); assert.equal(p.id("s-down-skills").focused, true);
+    h.press("Cancel"); edit("bullets:Examplecorp");
+    p.id("b-up-1").onclick(); assert.equal(p.id("b-down-0").focused, true);
   },
   "cancelling an arrangement puts the sheet back"() {
     const { h, p } = start(); p.id("arrange").onclick(); p.id("s-down-summary").onclick(); h.press("Cancel");

@@ -17,7 +17,7 @@ from jobinthebag import bulletedit, fileedit, mydata, skillask, tomledit, workfl
 from jobinthebag.config import bullets_path, facts_path, load_profile, profile_path, track_docx_path, track_json_path
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import docx_template, model, tracer
-from jobinthebag.resume.base import SECTION, fill, lines, out_of_step
+from jobinthebag.resume.base import SECTION, by_id, fill, lines, out_of_step
 from jobinthebag.resume.render import SECTION_LABELS, contact_items, section_keys, section_label, summary_lines
 
 BY = "resume-"      # the backups of this page, apart from those of the pages that edit the same files
@@ -58,10 +58,9 @@ def _files(home: Path) -> list[Path]:
     return [track_json_path(home, load_profile(home).tracks[0]), bullets_path(home), facts_path(home), profile_path(home)]
 
 
-def _word_sha(home: Path) -> str:
-    """The hash of the imported Word file, or "" when there is none."""
-    docx = track_docx_path(home, load_profile(home).tracks[0])
-    return workflow._sha(docx) if docx_template.map_path(docx).is_file() else ""
+def _word_import(home: Path) -> str:
+    """Which import of a Word file is in use, or "" when there is none."""
+    return docx_template.import_id(track_docx_path(home, load_profile(home).tracks[0]))
 
 
 def _job(w: dict[str, Any], bank: list[model.Bullet]) -> dict[str, Any]:
@@ -76,17 +75,28 @@ def _contact(basics: dict[str, Any]) -> dict[str, Any]:
             "authorization": basics.get("rightToWork") or ""}
 
 
+def _skill_group(s: dict[str, Any]) -> dict[str, Any]:
+    return {"name": s["name"], "keywords": s["keywords"]}
+
+
+def _project(p: dict[str, Any]) -> dict[str, Any]:
+    return {"name": p["name"], "description": p.get("description") or "", "lines": p.get("highlights", [])}
+
+
+def _school(e: dict[str, Any]) -> dict[str, Any]:
+    return {"institution": e["institution"], "subject": e.get("area") or "", "degree": e.get("studyType") or "",
+            "start": e.get("startDate") or "", "end": e.get("endDate") or ""}
+
+
 def _parts(track: Track, bank: list[model.Bullet]) -> dict[str, Any]:
     """The main resume in the parts the page edits."""
     b = track["basics"]
     return {
         "contact": _contact(b), "headline": b["label"], "summary": b["summary"],
-        "skills": [{"name": s["name"], "keywords": s["keywords"]} for s in track.get("skills", [])],
+        "skills": [_skill_group(s) for s in track.get("skills", [])],
         "jobs": [_job(w, bank) for w in track["work"]],
-        "projects": [{"name": p["name"], "description": p.get("description") or "", "lines": p.get("highlights", [])}
-                     for p in track.get("projects", [])],
-        "education": [{"institution": e["institution"], "subject": e.get("area") or "", "degree": e.get("studyType") or "",
-                       "start": e.get("startDate") or "", "end": e.get("endDate") or ""} for e in track.get("education", [])],
+        "projects": [_project(p) for p in track.get("projects", [])],
+        "education": [_school(e) for e in track.get("education", [])],
         "sections": [{"name": s["name"], "lines": s["lines"]} for s in track.get("sections", [])],
         "order": section_keys(track), "hidden": [k for k in section_keys(track) if k in (track.get("meta") or {}).get("hidden", [])]}
 
@@ -100,7 +110,7 @@ def current(home: Path) -> dict[str, Any]:
     track, bank, facts = model.load_track(file), model.load_bullets(bullets_path(home)), model.load_facts(facts_path(home))
     mine = [b for b in bank if b.role in model.work_names(track)]
     groups = {b.id: n for n, group in enumerate(tracer.wordings(mine)) for b in group}
-    sha = _word_sha(home)
+    word = _word_import(home)
     try:
         undo_files = fileedit.group_undo(home, _files(home), BY)
     except JobInTheBagError:
@@ -111,7 +121,7 @@ def current(home: Path) -> dict[str, Any]:
         "pages": round(tracer.estimate_pages(fill(track, bank), profile.export.paper), 1),
         "known": [{"name": s.name, "roles": s.roles, "skills": not s.placement or "skills" in s.placement} for s in facts.skills.values()],
         "bank": [{"id": b.id, "role": b.role, "text": b.text, "group": groups[b.id]} for b in mine],
-        "word": out_of_step(track, sha) if sha else None, "start_over": mydata.start_over(home),
+        "word": out_of_step(track, word) if word else None, "start_over": mydata.start_over(home),
         "can_undo": bool(undo_files), "last_save": _last_save(track, bank, undo_files) if undo_files else ""}
 
 
@@ -153,12 +163,20 @@ def _check(e: _Edit, texts: list[str], old: list[str]) -> None:
             skillask.refuse(found)
 
 
-def _dates(value: dict[str, Any], what: str) -> dict[str, str]:
-    start, end = _line(value["start"], "the start date"), _line(value["end"], "the end date")
-    for d in (start, end):
-        _need(not d or (model.DATE_RE.match(d) and 1 <= int((d.split("-") + ["1"])[1]) <= 12), f"write the dates of {what} as 2022-03 or 2022")
+def _kept(sent: dict[str, Any], shown: dict[str, Any], key: str, check: Callable[[Any], Any]) -> Any:
+    """What was sent for `key`. Its form is checked only when it is not what the page showed: old text never blocks a save."""
+    return sent[key] if key in shown and sent[key] == shown[key] else check(sent[key])
+
+
+def _dates(value: dict[str, Any], what: str, shown: dict[str, Any]) -> dict[str, str]:
+    start, end = (_kept(value, shown, k, lambda v, k=k: _line(v, f"the {k} date")) for k in ("start", "end"))
+    if shown and (start, end) == (shown["start"], shown["end"]):
+        return {"startDate": start, "endDate": end}
+    for key, d in (("start", start), ("end", end)):
+        _need(not d or d == shown.get(key) or (model.DATE_RE.match(d) and 1 <= int((d.split("-") + ["1"])[1]) <= 12), f"write the dates of {what} as 2022-03 or 2022")
     short = min(len(start), len(end))
-    _need(not (start and end) or end[:short] >= start[:short], f"{what} ends before it starts")
+    dated = model.DATE_RE.match(start) and model.DATE_RE.match(end)
+    _need(not dated or end[:short] >= start[:short], f"{what} ends before it starts")
     return {"startDate": start, "endDate": end}
 
 
@@ -195,15 +213,17 @@ def _texts(node: Any) -> list[str]:
 def _set_contact(e: _Edit, value: Any) -> str:
     sent, basics = _keys(value, "name email phone place links authorization", "your contact details"), e.track["basics"]
     old = _contact(basics)
-    new = {k: _line(sent[k], what, need=k == "name") for k, what in (
+    new = {k: _kept(sent, old, k, lambda v, k=k, what=what: _line(v, what, need=k == "name")) for k, what in (
         ("name", "your name"), ("email", "the email address"), ("phone", "the phone number"), ("place", "the place"),
-        ("authorization", "your right to work"))} | {"links": _list(sent["links"], "the links", SHORT)}
+        ("authorization", "your right to work"))} | {"links": _kept(sent, old, "links", lambda v: _list(v, "the links", SHORT))}
     _check(e, _texts(new), _texts(old))
     changed = {k: v for k, v in new.items() if v != old[k]}
     if "links" in changed:
-        known = {p.get("url"): p for p in basics.get("profiles", [])}
-        first, rest = (new["links"] or [""])[0], new["links"][1:]
-        basics = _put(basics, {"url": first, "profiles": [known.get(u) or {"url": u} for u in rest]})
+        profiles, links = basics.get("profiles", []), list(new["links"])
+        known = {p["url"]: p for p in profiles if p.get("url")}
+        own = links.pop(0) if links and basics.get("url") else ""      # without a link of its own, all are profiles
+        unseen = [p for p in profiles if not p.get("url")]             # the page does not show these
+        basics = _put(basics, {"url": own, "profiles": [*(known.get(u) or {"url": u} for u in links), *unseen]})
     if "place" in changed:
         basics = _put(basics, {"location": {"city": new["place"]} if new["place"] else {}})
     names = {"name": "name", "email": "email", "phone": "phone", "authorization": "rightToWork"}
@@ -249,8 +269,9 @@ def _set_skills(e: _Edit, value: Any) -> str:
     old = e.track.get("skills", [])
     had, out = [k for s in old for k in s["keywords"]], []
     for sent, was in _entries(value, "name keywords", old, "skills"):
-        name = _line(sent["name"], "the name of a skill group", need=True)
-        words = fileedit.words("Skills", sent["keywords"])
+        shown = _skill_group(was) if was else {}
+        name = _kept(sent, shown, "name", lambda v: _line(v, "the name of a skill group", need=True))
+        words = _kept(sent, shown, "keywords", lambda v: fileedit.words("Skills", v))
         _need(words, f"{name} needs at least one skill")
         _check(e, [name, *words], [*(s["name"] for s in old), *had])
         _items_ok(e, words, had, "skills lines")
@@ -270,19 +291,23 @@ def _set_entries(e: _Edit, key: str, entries: list[dict[str, Any]]) -> None:
 
 
 def _set_projects(e: _Edit, value: Any) -> str:
-    _set_entries(e, "projects", [_put(was, {"name": _line(s["name"], "the name of a project", need=True),
-                                            "description": _line(s["description"], "the description", LONG),
-                                            "highlights": _list(s["lines"], "the lines of a project")})
-                                 for s, was in _entries(value, "name description lines", e.track.get("projects", []), "projects")])
+    out = []
+    for s, was in _entries(value, "name description lines", e.track.get("projects", []), "projects"):
+        shown = _project(was) if was else {}
+        out.append(_put(was, {"name": _kept(s, shown, "name", lambda v: _line(v, "the name of a project", need=True)),
+                              "description": _kept(s, shown, "description", lambda v: _line(v, "the description", LONG)),
+                              "highlights": _kept(s, shown, "lines", lambda v: _list(v, "the lines of a project"))}))
+    _set_entries(e, "projects", out)
     return "saved your projects"
 
 
 def _set_education(e: _Edit, value: Any) -> str:
     out = []
     for s, was in _entries(value, "institution subject degree start end", e.track.get("education", []), "education"):
-        name = _line(s["institution"], "the school or university", need=True)
-        out.append(_put(was, {"institution": name, "area": _line(s["subject"], "the subject"), "studyType": _line(s["degree"], "the degree"),
-                              **_dates(s, name)}))
+        shown = _school(was) if was else {}
+        name = _kept(s, shown, "institution", lambda v: _line(v, "the school or university", need=True))
+        out.append(_put(was, {"institution": name, "area": _kept(s, shown, "subject", lambda v: _line(v, "the subject")),
+                              "studyType": _kept(s, shown, "degree", lambda v: _line(v, "the degree")), **_dates(s, name, shown)}))
     _set_entries(e, "education", out)
     e.word = "education"
     return "saved your education"
@@ -311,7 +336,8 @@ def _rekey(track: Track, old: str, new: str | None) -> None:
 def _set_section(e: _Edit, value: Any) -> str:
     sent, all_ = _keys(value, "was name lines", "a section"), e.track.setdefault("sections", [])
     was = _was(sent, all_)
-    name, rows = _line(sent["name"], "the name of the section", 60, need=True), _list(sent["lines"], "a section")
+    name = _kept(sent, was, "name", lambda v: _line(v, "the name of the section", 60, need=True))
+    rows = _kept(sent, was, "lines", lambda v: _list(v, "a section"))
     _need(rows, f"{name} needs at least one line")
     others = [s["name"].casefold() for i, s in enumerate(all_) if i != sent["was"]]
     _need(name == was.get("name") or name.casefold() not in others, f"you already have a section called {name}")
@@ -364,8 +390,11 @@ def _find(e: _Edit, company: Any) -> dict[str, Any]:
 
 
 def _job_values(e: _Edit, sent: dict[str, Any], company: str, old: dict[str, Any]) -> dict[str, Any]:
-    out = {"position": _line(sent["position"], "the job title", need=True), "location": _line(sent["location"], "the location"),
-           **_dates(sent, company), "summary": _list(sent["context"], "the context lines"), "techStack": fileedit.words("The tech stack", sent["stack"])}
+    shown = _job(old, []) if old else {}
+    out = {"position": _kept(sent, shown, "position", lambda v: _line(v, "the job title", need=True)),
+           "location": _kept(sent, shown, "location", lambda v: _line(v, "the location")), **_dates(sent, company, shown),
+           "summary": _kept(sent, shown, "context", lambda v: _list(v, "the context lines")),
+           "techStack": _kept(sent, shown, "stack", lambda v: fileedit.words("The tech stack", v))}
     _need(out["startDate"], f"{company} needs a start date, such as 2022-03")
     _check(e, _texts(out), _texts(old))
     _items_ok(e, out["techStack"], old.get("techStack", []), "tech stack lines", company)
@@ -466,16 +495,6 @@ _CHANGES: dict[str, Callable[[_Edit, Any], str]] = {
 _ASKS = ("headline", "summary")      # their unknown words are asked about
 
 
-def _by_id(track: Track, bank: list[model.Bullet]) -> Track:
-    """The track with each job's bullets as ids. A line that is not in the bank stays as text."""
-    out = copy.deepcopy(track)
-    for w in out["work"]:
-        if "bullets" not in w:
-            w["bullets"] = [line["id"] or {"text": line["text"]} for line in lines(w, bank)]
-        w.pop("highlights", None)
-    return out
-
-
 def _with_skills(start: Callable[[], _Edit], kind: str, value: Any, learn: Any) -> tuple[_Edit, str]:
     """The headline or summary, with the skills the user confirmed for it."""
     path = facts_path(start().home)
@@ -523,12 +542,12 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
         e = start()
         message = _CHANGES[kind](e, changes[kind])
     others = {p: t for p, t in e.texts.items() if t.encode("utf-8") != before[p]}
-    if _by_id(e.track, bank) == _by_id(old, bank) and not others:
+    if by_id(e.track, bank) == by_id(old, bank) and not others:
         return "no changes to save"
-    track = _by_id(e.track, bank)
-    sha = _word_sha(home)
-    if e.word and sha:
-        _meta(track, word={"sha": sha, "parts": list(dict.fromkeys([*out_of_step(track, sha), e.word]))})
+    track = by_id(e.track, bank)
+    word = _word_import(home)
+    if e.word and word:
+        _meta(track, word={"import": word, "parts": list(dict.fromkeys([*out_of_step(track, word), e.word]))})
     skillask.refuse(model.track_problems(track))
     if bullets_path(home) in others:
         model.bullets_from(tomllib.loads(others[bullets_path(home)]), bullets_path(home))      # as every other command will read it

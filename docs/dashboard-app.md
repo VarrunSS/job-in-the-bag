@@ -73,7 +73,7 @@ The **Resume** tab opens on **My resume**: the main resume that every tailored o
 - **The headline and summary are checked against your facts.** A skill you have not listed is asked about, as in Bullets, with the companies where you used it. Skills and tech stack lines take only skills that are in Facts.
 - **A company cannot be renamed,** because your bullets and skills go by its name. Removing a job removes its bullets from Bullets too, and says how many first. Your facts stay.
 - **Arrange sections** moves the sections, and hides projects, education or any of your own sections. A hidden section stays here and is left out of new resumes.
-- **Your own Word file:** it prints your contact details, jobs and education by itself. When you change one of those here, the page says that the file is behind, and new resumes use the built-in layout until you change the file in Word and import it again.
+- **Your own Word file:** it prints your contact details, jobs and education by itself. When you change one of those here, the page says that the file is behind, and new resumes use the built-in layout until you change the file in Word and import it again. Export resumes that are ready before you import: one checked with the old file has to be tailored again.
 - **Resumes you have already tailored stay as they are.** Tailor a job again to use an edit in it.
 - **Undo last save** says what it will undo and asks first. Saving waits for a scout run, as in Preferences.
 

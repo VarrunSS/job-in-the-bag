@@ -71,7 +71,7 @@ The open part says which kind it is in one line. Jobs, projects, education entri
 - These changes are made to the job as a whole and saved together.
 - Taking a bullet off the main resume leaves it in Bullets. Deleting it in Bullets takes it off the main resume too: an id with no bullet is skipped, so undoing the delete brings it back in its place. Merging puts the merged bullet where the first of its wordings was.
 - A bullet's text cannot be edited here. **Edit in Bullets** opens that bullet there, and **New bullet** opens an empty form there for that company. A new bullet is not put on the main resume by itself.
-- A main resume from before this has only text (`highlights`). A line that matches a bullet of that company counts as that bullet. A line that matches none is shown with "Not in your Bullets". It can be switched for one that is, taken off, or added to Bullets, which opens the form there with the text filled in. Until then it stays as it is. The ids are written at the first save on this page.
+- A main resume from before this has only text (`highlights`). A line that matches a bullet of that company counts as that bullet. A line that matches none is shown with "Not in your Bullets". It can be switched for one that is, taken off, or added to Bullets, which opens the form there with the text filled in. Until then it stays as it is. The ids are written at the first save on this page, or in Bullets or Gaps just before one of those bullets changes, so that the change shows here. That waits for a scout run which is scoring.
 
 ## Checks on a save
 - **Everywhere:** nothing from the never-claim list, and no broken or hidden characters.
@@ -103,7 +103,7 @@ A track may point at a plain text file, which setup fills with the text of the o
 ## A Word file as the design
 An imported Word file has its own name, contact lines, job headings, education and other sections. It also has its own order of sections. An edit to those in the app does not change the file.
 
-- The save goes through, and the page then says which parts were changed here since the file was imported, and how to fix it: change the file, then `template import`. The engine remembers those parts at the save, since the file's own wording may have differed from the start.
+- The save goes through, and the page then says which parts were changed here since the file was imported, and how to fix it: change the file, then `template import`. Each import counts, also of a file that already had the change. A resume that is ready was checked with the old file, so the page says to export those first. The engine remembers those parts at the save, since the file's own wording may have differed from the start.
 - Until then, new resumes use the built-in layout. A resume in a plainer design is better than one with an old phone number.
 - Headline, summary, skills, bullets, tech stack lines and projects reach the Word file as they do now, so they never cause this.
 
