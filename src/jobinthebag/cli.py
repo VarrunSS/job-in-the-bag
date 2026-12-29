@@ -23,6 +23,7 @@ from jobinthebag import (
     outcomes,
     profileedit,
     resumeedit,
+    runlock,
     setupedit,
     skillask,
     stats,
@@ -70,7 +71,8 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def cmd_next(args: argparse.Namespace) -> int:
-    action = workflow.next_action(get_home())
+    home = get_home()
+    action = workflow.next_action(home, driver=runlock.check_driver(home, os.environ))
     if args.json:
         print(json.dumps(action, ensure_ascii=False))
     elif action["action"] == "done":
@@ -82,6 +84,7 @@ def cmd_next(args: argparse.Namespace) -> int:
 
 
 def cmd_submit(args: argparse.Namespace) -> int:
+    runlock.check_driver(get_home(), os.environ)
     raw = _read_text(args.file) if args.file else args.json
     try:
         result = json.loads(raw)
@@ -92,6 +95,7 @@ def cmd_submit(args: argparse.Namespace) -> int:
 
 
 def cmd_skip(args: argparse.Namespace) -> int:
+    runlock.check_driver(get_home(), os.environ)
     print(workflow.skip(get_home(), args.action_id))
     return 0
 

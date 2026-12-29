@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import db, fileedit, gaps, tomledit, workflow
+from jobinthebag import db, fileedit, gaps, runlock, tomledit, workflow
 from jobinthebag.config import (
     Profile,
     bullets_path,
@@ -198,6 +198,9 @@ def backups(home: Path) -> list[dict[str, Any]]:
 
 
 def _running(home: Path, now: datetime) -> bool:
+    """A paused run does not count: nothing works on it."""
+    if runlock.held(home):
+        return True
     if not db_path(home).is_file():
         return False
     try:
@@ -208,7 +211,7 @@ def _running(home: Path, now: datetime) -> bool:
         conn = db.connect(db_path(home))
         try:
             run = db.open_run(conn)
-            return run is not None and not workflow._is_stale(run, profile, now)
+            return run is not None and not workflow._is_stale(run, profile, now) and not workflow.is_paused(run)
         finally:
             conn.close()
     except (sqlite3.Error, DBError) as e:
@@ -218,6 +221,8 @@ def _running(home: Path, now: datetime) -> bool:
 
 
 def _check_idle(home: Path, now: datetime) -> None:
+    if runlock.held(home):
+        raise JobInTheBagError("stop the scout first, then try again")
     if _running(home, now):
         raise JobInTheBagError("a scout run is not finished; let it finish in Claude, then try again")
 
@@ -277,6 +282,14 @@ class _Failed(JobInTheBagError):
         self.reason = reason
 
 
+def _end_paused(home: Path, now: datetime) -> None:
+    """Close a run that waits to be continued, so that a backup does not bring it back."""
+    if db_path(home).is_file():
+        with contextlib.suppress(DBError, sqlite3.DatabaseError):     # a damaged database has no run
+            workflow.end_paused(home, now)
+    (runlock.run_dir(home) / "state.json").unlink(missing_ok=True)
+
+
 @contextlib.contextmanager
 def _alone(home: Path) -> Iterator[None]:
     """One clear, restore or delete at a time, also across programs. The system drops the lock when a program ends."""
@@ -284,23 +297,11 @@ def _alone(home: Path) -> Iterator[None]:
         yield
         return
     _vault(home).mkdir(exist_ok=True)
-    with open(_vault(home) / "lock", "a+b") as f:
-        try:
-            if sys.platform == "win32":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as e:
-            raise JobInTheBagError("another clear, restore or delete is still running; wait a moment, then try again") from e
-        try:
+    try:
+        with runlock.hold(_vault(home) / "lock"):
             yield
-        finally:
-            if sys.platform == "win32":
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    except runlock.Held as e:
+        raise JobInTheBagError("another clear, restore or delete is still running; wait a moment, then try again") from e
 
 
 def _patiently(act: Callable[[], None]) -> None:
@@ -608,6 +609,7 @@ def clear(home: Path, kind: str, now: datetime) -> str:
             if why := _not_alone(home):
                 raise JobInTheBagError(why)
             _keep_tailored(home)
+        _end_paused(home, now)
         _clear(home, kind, items, now)
     return f"cleared {_SAID[kind]}" + ". The backup is on this computer until you delete it"
 
@@ -626,6 +628,7 @@ def restore(home: Path, ident: Any, now: datetime) -> str:
             _check_fits(home, about)
             _keep_tailored(home)
         items = _items(home, about["kind"])
+        _end_paused(home, now)
         kept = _clear(home, about["kind"], items, now) if items else None
         try:
             missing = _put_back(home, folder, now)

@@ -800,6 +800,21 @@ def pause(home: Path, now: datetime | None = None) -> str:
         conn.close()
 
 
+def is_paused(run: sqlite3.Row) -> bool:
+    return bool(json.loads(run["counts"]).get(_PAUSED))
+
+
+def end_paused(home: Path, now: datetime) -> None:
+    conn = db.connect(db_path(home))
+    try:
+        run = db.open_run(conn)
+        if run is not None and is_paused(run):
+            db.finish_run(conn, run["id"], now, "stopped, then closed by a clear or restore")
+            conn.commit()
+    finally:
+        conn.close()
+
+
 def _close_stale_run(conn: sqlite3.Connection, run: sqlite3.Row, now: datetime) -> None:
     """Close a run that was left open too long. Its open actions are closed as skipped without settling
     their jobs into final statuses; jobs that were mid-tailoring go back to where the cycle began (a manual

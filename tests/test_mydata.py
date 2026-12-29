@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-from jobinthebag import cli, dashboard, datapage, db, gaps, mydata, resumeedit, setupedit, workflow
+from jobinthebag import cli, dashboard, datapage, db, gaps, mydata, resumeedit, runlock, setupedit, workflow
 from jobinthebag.config import db_path, load_profile
 from jobinthebag.errors import JobInTheBagError
 from tests.resume_fixtures import copy_home
@@ -128,6 +128,44 @@ class ClearTest(Base):
         for kind in mydata.KINDS:
             self.refused("scout run", mydata.clear, kind, NOW)
         mydata.clear(self.home, "profile", NOW + timedelta(days=2))   # a run left open long ago does not count
+
+    def open_run(self, paused):
+        conn = db.connect(db_path(self.home))
+        rid = db.start_run(conn, NOW, NOW - timedelta(hours=1))
+        db.set_count(conn, rid, "_paused", db.iso(NOW) if paused else "")
+        conn.commit()
+        conn.close()
+
+    def finished(self):
+        conn = db.connect(db_path(self.home))
+        try:
+            return db.open_run(conn) is None
+        finally:
+            conn.close()
+
+    def test_clear_is_refused_while_the_scout_runs(self):
+        self.open_run(paused=True)
+        runlock.run_dir(self.home).mkdir()
+        with runlock.hold(runlock.run_dir(self.home) / "lock"):
+            for kind in mydata.KINDS:      # Windows lets nobody read a locked file, so `refused` cannot compare here
+                with self.assertRaisesRegex(JobInTheBagError, "stop the scout first"):
+                    mydata.clear(self.home, kind, NOW)
+        self.assertEqual(mydata.backups(self.home), [])
+        self.assertFalse(self.finished())
+
+    def test_clear_closes_a_paused_run_first(self):
+        self.open_run(paused=True)
+        runlock.write_state(self.home, {"end": "stopped"})
+        mydata.clear(self.home, "all", NOW)
+        self.assertEqual(runlock.read_state(self.home), {})
+        mydata.restore(self.home, self.ids()[0], NOW)
+        self.assertTrue(self.finished())
+
+    def test_deleting_a_backup_keeps_a_paused_run(self):
+        mydata.clear(self.home, "resume", NOW)
+        self.open_run(paused=True)
+        mydata.delete(self.home, self.ids()[0])
+        self.assertFalse(self.finished())
 
     def test_a_file_in_use_leaves_everything_as_it_was(self):
         real = os.rename
