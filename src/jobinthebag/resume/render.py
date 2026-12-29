@@ -350,14 +350,15 @@ def count_pdf_pages(source: bytes | str | Path) -> int:
 
 @dataclass
 class RenderResult:
-    renderer: str                       # "chromium", "typst" or "html"; "libreoffice" or "word" for a DOCX template
+    renderer: str                       # "chromium", "typst" or "html"; "libreoffice" or "word" when made from the DOCX
     html_path: Path | None
     pdf_path: Path | None = None
     pages: int | None = None
     note: str = ""
     tried: list[str] = field(default_factory=list)
-    docx_path: Path | None = None       # the filled DOCX, when the track has a template
+    docx_path: Path | None = None       # the Word file it was made from
     docx_checks: list[Any] = field(default_factory=list)    # tracer Results of the DOCX read-back checks
+    says: list[str] = field(default_factory=list)           # "note: ..." and "warning: ..." lines for the user
 
 
 def _usable(pdf: Path) -> bool:

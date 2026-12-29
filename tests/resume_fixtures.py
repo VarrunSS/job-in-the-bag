@@ -67,7 +67,8 @@ def nothing_found(name):
 
 def render_kw(runner, which=browser_found):
     """Keyword arguments that keep a test away from real programs."""
-    return {"runner": runner, "which": which, "exists": lambda p: False, "env": {}}
+    return {"runner": runner, "which": which, "exists": lambda p: False, "env": {}, "docx_which": nothing_found,
+            "docx_exists": lambda p: False, "docx_env": {}, "docx_word_probe": lambda: False}
 
 
 def mutated(plan: dict, **changes) -> dict:

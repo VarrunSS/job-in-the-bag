@@ -337,10 +337,10 @@ class RoundTrip(TailorCase):
         self.assertEqual(json.loads((wd / "plan.json").read_text(encoding="utf-8"))["summary"], FIXED["summary"])
         self.assertTrue((wd / "plan-v1.json").is_file())
 
-        # recheck: send makes the job ready; with auto_export off nothing is rendered
+        # recheck: send makes the job ready; with auto_export off there is a Word file and no PDF
         self.submit(r, SEND)
         self.assertEqual(self.job(key)["status"], "ready")
-        self.assertFalse(job_out_dir(self.home, key).exists())
+        self.assertEqual(sorted(p.name for p in job_out_dir(self.home, key).iterdir()), [workflow.JD_COPY_NAME, "SamExample_Resume.docx"])
         rep = self.nxt()
         self.assertEqual(rep["action"], "report")
         self.assertIn("Ready to send", rep["text"])
@@ -429,7 +429,7 @@ class Export(TailorCase):
         self.assertEqual(folder.parent.parent, out_dir(self.home))
         self.assertRegex(folder.parent.name, r"^\d{4}-\d{2}$")
         self.assertTrue(folder.name.startswith(f"{job['company']} - "))
-        self.assertTrue((job_out_dir(self.home, key) / "resume.html").is_file())
+        self.assertFalse((job_out_dir(self.home, key) / "resume.html").exists())   # only the way to the PDF
 
     def test_export_copies_the_job_description_into_the_folder(self):
         key = self.to_ready()
@@ -450,6 +450,7 @@ class Export(TailorCase):
     def test_no_copy_and_no_error_when_the_cached_job_description_is_gone(self):
         key = self.to_ready()
         (self.home / self.job(key)["jd_path"]).unlink()
+        (job_out_dir(self.home, key) / workflow.JD_COPY_NAME).unlink()      # made with the Word file
         workflow.export_job(self.home, key, now=NOW, render_kw=render_kw(FakeRunner(pages=2)))
         self.assertEqual(self.job(key)["status"], "exported")
         self.assertFalse((job_out_dir(self.home, key) / workflow.JD_COPY_NAME).exists())
@@ -528,7 +529,7 @@ class AutoExportOn(TailorCase):
 
         def broken(name):
             raise RuntimeError("renderer blew up")
-        self.submit(c, SEND, render_kw={"runner": FakeRunner(), "which": broken, "exists": lambda p: False, "env": {}})
+        self.submit(c, SEND, render_kw=render_kw(FakeRunner(), which=broken))
         self.assertEqual(self.job(key)["status"], "ready")
         rep = self.nxt()
         self.assertIn("auto export failed: RuntimeError: renderer blew up", rep["text"])
@@ -573,14 +574,14 @@ class AutoExportOff(TailorCase):
         self.assertNotIn("Exported (PDF paths)", rep["text"])
 
 
-class HtmlOnlyAutoExport(TailorCase):
+class WithNoPdfProgram(TailorCase):
     renderer, auto_export = "html", True
 
-    def test_exported_report_points_at_the_html(self):
+    def test_exported_report_points_at_the_word_file(self):
         key = self.to_ready()
         self.assertEqual(self.job(key)["status"], "exported")
         rep = self.nxt()
-        self.assertIn("resume.html (HTML: open it and print to PDF)", rep["text"])
+        self.assertIn("SamExample_Resume.docx (DOCX: open it in Word and save as PDF)", rep["text"])
 
 
 if __name__ == "__main__":

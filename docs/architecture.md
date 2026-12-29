@@ -78,8 +78,9 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `add` | Adds a job by hand (`--url`, `--company`, `--role`, `--location`), or pastes a description for a `needs_jd` job (`--key`, with `--jd-file` or `--jd-text`). |
 | `tailor KEY` | Queues a manual tailor for a job, outside the per-run cap. |
 | `check KEY [--plan F] [--track T]` | Runs the honesty, keyword and length checks on a job's plan. |
-| `render KEY [--plan F] [--track T]` | Writes the job's resume (DOCX from your template, or HTML) and PDF into its output folder. |
-| `export KEY [--force]` | Renders a ready job and sets it to `exported`. |
+| `render KEY [--plan F] [--track T]` | Writes the job's resume as a Word file and a PDF into its output folder. |
+| `word KEY [--json]` | Says where a tailored job's Word file is, and makes it if it is not there yet. |
+| `export KEY [--force]` | Makes the PDF of a ready job from its Word file and sets it to `exported`. An exported job can be exported again after a change in Word. |
 | `template import FILE --track T [--yes]` | Keeps your own DOCX resume as the look of a track's resumes. |
 | `mark KEY STATUS [--date D] [--note T]` | Records an outcome you report. |
 | `unmark KEY...` | Takes back the last outcome you marked on each job, all or none. |
@@ -179,7 +180,18 @@ A submit with a missing or malformed result is rejected with a clear message, an
 
 ## Your own resume as the template
 
-A track can carry a DOCX template (`tracks/<name>.docx` plus `<name>.docx.map.json`, made by `jobinthebag template import`); see "Your own resume as the template" in `docs/design/tailoring.md`. With one, `render` and `export` write `<Name>_Resume.docx` into the job's output folder (or `[export] file_name`) and a PDF converted from it by LibreOffice or Word, and `check.json` gains `template-text` and `docx-text` results. `[render] docx_converter` and `[render] template` control it.
+A track can carry a DOCX template (`tracks/<name>.docx` plus `<name>.docx.map.json`, made by `jobinthebag template import`); see "Your own resume as the template" in `docs/design/tailoring.md`. With one, the job's Word file is filled from it, and `check.json` gains `template-text` and `docx-text` results. `[render] docx_converter` and `[render] template` control it.
+
+## The Word file and the PDF
+
+`wordfile.ensure` puts `<Name>_Resume.docx` (or `[export] file_name`) and the job description into the job's output folder when a job becomes `ready` or `needs_review`. It comes from the track's DOCX template, or from the built-in layout in `resume/word.py`, which looks like `data/templates/resume.html`. Every new file is read back and must say what the built resume says. A file that cannot be written is an error in the report, never a failed job.
+
+`work/<key>/word.json` records the file's SHA-256 and the plan it was made from:
+- **A file the user changed** is kept as it is for as long as the job has the same plan, and `export` converts it. The message says that the changes were not checked against the facts.
+- **A new plan** gives a new file. A changed old one, and the old PDF, move to `Earlier versions` in the same folder.
+- **An unchanged file** is made again when the data it comes from changed.
+
+`export` converts a copy of the file with LibreOffice or Word, so a document that the user has open is never touched. With neither program, or with `[export] renderer = "html"`, the built-in layout makes the PDF or a web page, without the user's changes, and says so. When a program is there but fails on a changed file, the export stops: a PDF that silently misses the changes is worse than none.
 
 ## What the critic approved
 
@@ -255,7 +267,7 @@ The critic writes gaps as `{"topic", "text"}` objects (plain strings are still a
 
 - **The headline is the next thing to do:** how many resumes are ready to send. Applied, replies, interviews and the last run follow in one line.
 - **The gap prompt** says how many skills jobs ask for that the resume does not show. Later hides it until a new topic turns up (`gaps.prompt`).
-- **A job row has one main button at most,** the step that moves the job on (`_main_step`), then PDF. A More actions menu holds Open folder and Remove. The menu is a `details` element, placed by the script so that no box can clip it.
+- **A job row has one main button at most,** the step that moves the job on (`_main_step`), then Open resume, or PDF once there is one. A More actions menu holds Open resume after the export, Open folder and Remove. The menu is a `details` element, placed by the script so that no box can clip it.
 - **The status label is a menu** in the app: choosing another outcome marks the job.
 - **Opening things.** The job title links the posting (new tab). Double-clicking a row that has a resume folder opens it.
 - **Filters.** All, Send, Review, Paste description, Follow up, Applied and Filtered out, each with its count. Follow up has one button for the whole list, Mark all as no reply.

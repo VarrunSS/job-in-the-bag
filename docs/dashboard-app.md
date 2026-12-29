@@ -55,7 +55,11 @@ The job list follows by itself when a resume is ready and when the run ends. mac
 The **Jobs** tab opens with how many resumes are ready to send. Each job shows its next step as one button:
 
 - **Open to apply** opens the posting and the resume folder. The button then turns into **Mark applied**, and stays that way if you close the app.
-- **Export** makes the PDF first. **Tailor it**, **See issues** and **Paste description** are there when a job needs them.
+- **Open resume** opens the tailored resume in Word, from the moment it is tailored. Change it if you like, and save.
+- **Export** makes the PDF from that Word file, with your changes. They are not checked against your facts. If you change the file after the export, **Export** comes back.
+- When a job is tailored again, a Word file you had changed is kept in **Earlier versions** in the job's folder.
+- With no LibreOffice, and no Word on Windows, the PDF cannot include your changes. Save it as a PDF from the program you changed it in.
+- **Tailor it**, **See issues** and **Paste description** are there when a job needs them.
 - **The status label is a menu.** Use it to record a reply, an interview, an offer or a rejection.
 - **...** has **Open folder** and **Remove**. Double-clicking a row opens its folder too.
 - **Follow up** lists applications with no reply after 14 days. **Mark all as no reply** asks first.
@@ -186,7 +190,7 @@ After you change profiles, the Jobs tab says when some open jobs were scored aga
 ## What it can and cannot do
 
 - **The artifact holds only the page, never your data.** The app reads your profile folder on your computer each time.
-- **It runs only a fixed set of commands:** mark, open to apply, remove, undoing those, hiding the gap line, restore, export, check, saving or undoing preferences, the main resume, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
+- **It runs only a fixed set of commands:** mark, open to apply, open the resume, remove, undoing those, hiding the gap line, restore, export, check, saving or undoing preferences, the main resume, bullets, facts and gap answers, clearing your data and its backups, and the first-time setup.
 - **It asks Claude for two things only:** to sort your resume, during setup and when you choose **Read my resume**, and to help with a bullet when you choose **Write it for me**, **Try again** or another place for it.
 - **It opens only** resumes, their folders and job postings.
 

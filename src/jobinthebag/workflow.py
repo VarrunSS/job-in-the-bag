@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from jobinthebag import costs, db, gaps, lookback, triage
+from jobinthebag import costs, db, gaps, lookback, triage, wordfile
 from jobinthebag.config import (
     Profile,
     Track,
@@ -1670,6 +1670,8 @@ def _needs_review(conn: sqlite3.Connection, home: Path, key: str, run_id: int | 
                   flags=_flags(job, drop=REQUEST_FLAG) if job is not None else "[]")
     if run_id:
         db.bump(conn, run_id, "needs_review")
+    if job is not None:
+        _word_ready(conn, home, job, run_id)
 
 
 # ---------------------------------------------------------------- starting a tailor
@@ -1984,6 +1986,7 @@ def _make_ready(conn, home: Path, profile: Profile, job: sqlite3.Row, rid: int, 
     rbuild.write_json(wd / "ready-notes.json", {"notes": list(notes or [])})
     db.bump(conn, rid, "ready")
     msg = f"{key}: ready"
+    _word_ready(conn, home, job, rid)
     if profile.export.auto_export and (job["score"] or 0) >= max(profile.export.auto_score, profile.thresholds.tailor):
         try:
             res = _export(conn, home, profile, db.get_job(conn, key), resume, rid, now, render_kw, data)
@@ -1996,51 +1999,89 @@ def _make_ready(conn, home: Path, profile: Profile, job: sqlite3.Row, rid: int, 
 
 # ---------------------------------------------------------------- render and export
 
-def _render_resume(home: Path, profile: Profile, job: sqlite3.Row, resume: dict[str, Any],
-                   render_kw: dict[str, Any] | None, adhoc: bool = False,
-                   data: TailorData | None = None) -> rrender.RenderResult:
-    stem = rrender.file_stem(resume, profile.export.file_name)
-    folder = job_out_dir(home, job["key"] + ("-adhoc" if adhoc else ""), job["company"] or "", job["role"] or "")
-    kw = dict(render_kw or {})
-    docx_kw = {k[5:]: kw.pop(k) for k in [k for k in kw if k.startswith("docx_")]}   # docx_runner -> runner, ...
-    if data is None or data.template is None:
-        res = rrender.render_files(resume, folder, stem + ".pdf", paper=profile.export.paper,
-                                   renderer=profile.export.renderer, **kw)
-        if data and data.template_behind:
-            changed = ", ".join(base.WORD_PARTS.get(p, p) for p in data.template_behind)
-            res.note = (f"This is the built-in layout: your Word file does not have the changes made in the app ({changed}). "
-                        "Change it in Word and import it again to use it. " + res.note).strip()
-    else:
-        res = _render_from_template(profile, data.template, resume, folder, stem, kw, docx_kw)
+def _word_file(home: Path, profile: Profile, job: sqlite3.Row, resume: dict[str, Any], data: TailorData | None,
+               fresh: bool = False, suffix: str = "") -> wordfile.WordFile:
+    """The job's Word file, made when it is not there yet, with the job description beside it."""
+    folder = job_out_dir(home, job["key"] + suffix, job["company"] or "", job["role"] or "")
+    res = wordfile.ensure(folder, job_work_dir(home, job["key"]), rrender.file_stem(resume, profile.export.file_name), resume,
+                          data.template if data else None, profile.export.paper, fresh, suffix)
     _copy_jd(home, job["jd_path"], folder)
     return res
 
 
-def _render_from_template(profile: Profile, template: rtemplate.Template, resume: dict[str, Any], folder: Path,
-                          stem: str, kw: dict[str, Any], docx_kw: dict[str, Any]) -> rrender.RenderResult:
-    """Fill a copy of the user's DOCX, read it back, and make the PDF with Word or LibreOffice. With no working
-    converter the DOCX is kept and the built-in HTML and PDF are made too."""
-    folder.mkdir(parents=True, exist_ok=True)
-    docx = folder / (stem + ".docx")
-    pdf = folder / (stem + ".pdf")
-    for old in (docx, pdf):
-        if old.exists():
-            old.unlink()
-    rtemplate.fill(template.path, template.map, resume, docx)
-    check = tracer.docx_text_result(docx, template, resume)
-    if check.level == "FAIL":
-        docx.unlink()
-        raise WorkflowError("the DOCX did not pass the docx-text check, so nothing was exported: " + check.detail)
-    conv = rconvert.convert(docx, pdf, profile.render.docx_converter, **docx_kw)
-    if conv.pdf is not None:
-        pages = rrender.count_pdf_pages(conv.pdf) or None
-        return rrender.RenderResult(conv.converter, None, conv.pdf, pages, "", conv.tried, docx, [check])
-    res = rrender.render_files(resume, folder, stem + ".pdf", paper=profile.export.paper,
-                               renderer=profile.export.renderer, **kw)
-    res.docx_path, res.docx_checks = docx, [check]
-    res.tried = conv.tried + res.tried
-    res.note = (f"The filled DOCX is kept ({docx.name}); {conv.note or 'no DOCX converter was used'}. "
-                "The PDF, if any, is from the built-in resume layout, not your template. " + res.note).strip()
+def _word_ready(conn: sqlite3.Connection, home: Path, job: sqlite3.Row, rid: int | None) -> None:
+    """After tailoring: put the resume in the job's folder as a Word file, for the user to read. The status stands when
+    that fails; the file is made when the user opens it."""
+    wd = job_work_dir(home, job["key"])
+    if not (wd / "plan.json").is_file():
+        return
+    try:
+        profile = load_profile(home)
+        data = _load_tailor_data(home, profile, job["track"], wd)
+        resume, _rep = _evaluate(profile, data, wd / "plan.json")
+        if resume is not None:
+            _word_file(home, profile, job, resume, data, fresh=True)
+    except (JobInTheBagError, OSError) as e:
+        if rid:
+            _error(conn, rid, f"{job['key']}: no Word file yet: {e}")
+
+
+def word_file(home: Path, key: str) -> tuple[Path, bool]:
+    """The job's Word file, and whether it had to be made just now."""
+    profile, job, data, wd, plan, _ = _job_context(home, key, None, None)
+    there = job_out_dir(Path(home), key) / str(wordfile.made_from(wd).get("name") or "")
+    if there.is_file():      # as it is: opening a resume never changes it
+        return there, False
+    resume, rep = _evaluate(profile, data, plan)
+    if resume is None:
+        raise WorkflowError("the resume cannot be built: " + "; ".join(r.as_text() for r in rep.fails)[:300])
+    res = _word_file(Path(home), profile, job, resume, data)
+    return res.path, res.made
+
+
+def _render_resume(home: Path, profile: Profile, job: sqlite3.Row, resume: dict[str, Any],
+                   render_kw: dict[str, Any] | None, adhoc: bool = False,
+                   data: TailorData | None = None) -> rrender.RenderResult:
+    """Make the PDF from the job's Word file, as the user left it, with Word or LibreOffice. With neither, the PDF is of
+    the built-in layout."""
+    suffix, wd = "-adhoc" if adhoc else "", job_work_dir(home, job["key"])
+    kw = dict(render_kw or {})
+    docx_kw = {k[5:]: kw.pop(k) for k in [k for k in kw if k.startswith("docx_")]}   # docx_runner -> runner, ...
+    doc = _word_file(home, profile, job, resume, data, suffix=suffix)
+    folder, pdf = doc.path.parent, doc.path.with_suffix(".pdf")
+    says = []
+    if data and data.template_behind:
+        changed = ", ".join(base.WORD_PARTS.get(p, p) for p in data.template_behind)
+        says.append(f"note: this is the built-in layout: your Word file does not have the changes made in the app ({changed}). "
+                    "Change it in Word and import it again to use it")
+    if wordfile.is_open(doc.path):
+        says.append(f"warning: {doc.path.name} is open in Word. Changes you did not save are not in the PDF: save, then export again")
+    try:
+        how = "none" if profile.export.renderer == "html" and not (data and data.template) else profile.render.docx_converter
+        conv = rconvert.convert(doc.path, pdf, how, **docx_kw)
+        if conv.pdf is not None:
+            if doc.edited:
+                says.append("note: the PDF has the changes you made in Word. They were not checked against your facts")
+            res = rrender.RenderResult(conv.converter, None, conv.pdf, rrender.count_pdf_pages(conv.pdf) or None, "", conv.tried)
+        elif doc.edited and conv.failed:
+            raise WorkflowError(f"your changed Word file could not be made into a PDF ({'; '.join(conv.tried)}). "
+                                f"Try again, or open {doc.path.name} in Word and save it as a PDF in the same folder")
+        else:
+            res = rrender.render_files(resume, folder, pdf.name, paper=profile.export.paper, renderer=profile.export.renderer, **kw)
+            res.tried = conv.tried + res.tried
+            why = "The PDF, if any, is from the built-in resume layout, not your template. " if data and data.template else ""
+            res.note = f"The Word file is {doc.path.name}; {conv.note or 'no DOCX converter was used'}. {why}{res.note}".strip()
+            if res.pdf_path and res.html_path:      # it was only the way to the PDF
+                res.html_path.unlink(missing_ok=True)
+                res.html_path = None
+            if doc.edited:
+                says.append(f"warning: {'the PDF' if res.pdf_path else 'the web page'} does not have the changes you made in Word: that needs "
+                            f"Word or LibreOffice here. Open {doc.path.name} and save it as a PDF in the same folder")
+    except PermissionError as e:
+        raise WorkflowError(f"{pdf.name} is open in another program. Close it there, then try again") from e
+    res.docx_path, res.docx_checks, res.says = doc.path, doc.checks, says
+    if res.pdf_path:
+        wordfile.exported(wd, doc.path, suffix)
     return res
 
 
@@ -2144,7 +2185,8 @@ def _approval(conn: sqlite3.Connection, key: str) -> dict[str, Any] | None:
 
 def export_job(home: Path, key: str, force: bool = False, now: datetime | None = None,
                render_kw: dict[str, Any] | None = None) -> str:
-    """Render the resume and set the job to `exported`. Needs status ready, or --force with a passing check."""
+    """Make the PDF from the job's Word file and set the job to `exported`. Needs status ready (or exported, to do it again
+    after a change in Word), or --force with a passing check."""
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
     profile = load_profile(home)
@@ -2153,7 +2195,7 @@ def export_job(home: Path, key: str, force: bool = False, now: datetime | None =
         job = db.get_job(conn, key)
         if job is None:
             raise WorkflowError(f"no job {key}")
-        if job["status"] != READY and not (force and job["status"] in (TAILORED, NEEDS_REVIEW, EXPORTED)):
+        if job["status"] not in (READY, EXPORTED) and not (force and job["status"] in (TAILORED, NEEDS_REVIEW)):
             hint = "" if force else " (a tailored job that has not passed the critic needs --force)"
             raise WorkflowError(f"{key} has status {job['status']}, not ready{hint}")
         wd = job_work_dir(home, key)
@@ -2191,21 +2233,15 @@ def export_job(home: Path, key: str, force: bool = False, now: datetime | None =
                                 f"run `jobinthebag check {key}` to see why")
         res = _export(conn, home, profile, job, resume, None, now, render_kw, data)
         conn.commit()
-        return "\n".join([_render_message(key, res), *warnings])
+        return "\n".join([_render_message(key, res), *res.says, *warnings])
     finally:
         conn.close()
 
 
 def _render_message(key: str, res: rrender.RenderResult) -> str:
-    pages = f", {res.pages} page(s)" if res.pages else ""
-    if res.docx_path and res.html_path is None:           # the PDF was made from the DOCX
-        return f"{key}: PDF {res.pdf_path} ({res.renderer}{pages or ', page count not readable'}); DOCX {res.docx_path}"
-    if res.docx_path:                                     # no converter worked: DOCX kept, built-in resume as well
-        head = f"PDF {res.pdf_path} (built-in {res.renderer}{pages})" if res.pdf_path else "no PDF"
-        return f"{key}: {head}; HTML {res.html_path}; DOCX {res.docx_path}. {res.note}"
-    if res.pdf_path:
-        return f"{key}: PDF {res.pdf_path} ({res.renderer}{pages}); HTML {res.html_path}" + (f". {res.note}" if res.note else "")
-    return f"{key}: HTML {res.html_path}. {res.note}"
+    pages = f", {res.pages} page(s)" if res.pages else ", page count not readable"
+    head = f"PDF {res.pdf_path} ({res.renderer}{pages})" if res.pdf_path else f"no PDF; HTML {res.html_path}"
+    return f"{key}: {head}; DOCX {res.docx_path}" + (f". {res.note}" if res.note else "")
 
 
 # ---------------------------------------------------------------- report sections
@@ -2243,7 +2279,7 @@ def _exported_path(home: Path | None, job: sqlite3.Row) -> str:
     docs = sorted(folder.glob("*.docx"), key=lambda p: p.stat().st_mtime, reverse=True)
     if docs:
         return f"{docs[0]} (DOCX: open it in Word and save as PDF)"
-    return f"{folder / 'resume.html'} (HTML: open it and print to PDF)"
+    return str(folder)
 
 
 def _tailoring_report(conn: sqlite3.Connection, run: sqlite3.Row, c: dict[str, Any],

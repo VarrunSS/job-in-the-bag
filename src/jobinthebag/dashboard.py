@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from jobinthebag import db, gaps, stats
+from jobinthebag import db, gaps, stats, wordfile
 from jobinthebag.config import (
     Profile,
     bullets_path,
@@ -110,10 +110,11 @@ def _details(r: sqlite3.Row, group: str, now: datetime) -> tuple[str, bool]:
     return f" {DOT} ".join(parts), stale
 
 
-def _pdf(home: Path, key: str) -> str:
+def _pdf(home: Path, key: str, kind: str = "pdf") -> str:
+    """The job's PDF (or its Word file) relative to out/, or ""."""
     try:
         folder = job_out_dir(home, key)
-        found = sorted(p.name for p in folder.glob("*.pdf") if p.is_file())
+        found = sorted(p.name for p in folder.glob("*." + kind) if p.is_file() and not p.name.startswith("~$"))
         rel = folder.relative_to(out_dir(home)).as_posix()
     except (OSError, ValueError):
         return ""
@@ -199,6 +200,10 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
         when = applied_at.get(key)
         group = _group(status, bool(when))
         pdf = _pdf(home, key) if group in ("ready", "applied") and not removed else ""
+        wd = job_work_dir(home, key)
+        tailored = (group in ("ready", "applied", "review") and not removed and _SAFE_KEY.fullmatch(key)
+                    and (wd / "plan.json").is_file() and (wd / "resume.json").is_file())
+        changed = bool(pdf) and group == "ready" and wordfile.changed_since_export(wd, job_out_dir(home, key) / Path(pdf).name)
         issues = len(_issues_for(home, r)) if group == "review" else 0
         if group == "dropped":
             note = r["reason"] or ""
@@ -212,8 +217,8 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
         details, stale = _details(r, group, now)
         quiet = _age_days(when, now) if key in waiting else None
         followup = quiet is not None and quiet > FOLLOW_UP_DAYS and not removed
-        has_plan = group != "review" or (job_work_dir(home, key) / "plan.json").is_file()
-        commands = _commands(key, group, status, pdf, r["reason"] or "", has_plan)
+        has_plan = group != "review" or (wd / "plan.json").is_file()
+        commands = _commands(key, group, status, "" if changed else pdf, r["reason"] or "", has_plan)
         if removed:   # struck out on the page; Undo is its only action
             note += ", removed by you"
             commands = [{"label": "Undo", "command": f"jobinthebag unremove {key}"}] if _SAFE_KEY.fullmatch(key) else []
@@ -223,7 +228,8 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
                 commands.append({"label": "Mark no reply", "command": f"jobinthebag mark {key} no-reply"})
         jobs.append({"key": key, "company": r["company"], "role": r["role"], "score": r["score"],
                      "status": status, "label": STATUS_LABELS.get(status, status), "group": group,
-                     "note": note, "url": url if _WEB_URL.fullmatch(url) else "", "pdf": pdf,
+                     "note": note, "url": url if _WEB_URL.fullmatch(url) else "", "pdf": pdf, "changed": changed,
+                     "word": bool(tailored), "docx": _pdf(home, key, "docx") if tailored else "",
                      "folder": "" if group == "dropped" or not _SAFE_KEY.fullmatch(key) else _folder(home, key),
                      "commands": commands, "followup": followup, "applied_at": when or "",
                      "from_email": key in from_email, "found_at": r["found_at"] or "",
@@ -589,13 +595,14 @@ var root=document.documentElement;
 function send(m){m.jitb=1;try{parent.postMessage(m,'*');}catch(e){}}
 function company(el){var j=el.closest('.job'),c=j&&j.querySelector('.company');return c?c.textContent:'';}
 document.addEventListener('click',function(e){
-  var b=e.target.closest&&e.target.closest('[data-apply],[data-run],[data-open],[data-url],[data-cmd],[data-tab]');
+  var b=e.target.closest&&e.target.closest('[data-apply],[data-run],[data-open],[data-url],[data-cmd],[data-tab],[data-read]');
   if(!b)return;
   e.preventDefault();e.stopPropagation();
   if(b.hasAttribute('data-apply')){var o;try{o=JSON.parse(b.getAttribute('data-apply'));}catch(x){return;}
     send({type:'apply',key:o.key,url:o.url,path:o.path});return;}
   if(b.hasAttribute('data-run')){var a;try{a=JSON.parse(b.getAttribute('data-run'));}catch(x){return;}
     send({type:'run',args:a,label:company(b)});}
+  else if(b.hasAttribute('data-read'))send({type:'word',key:b.getAttribute('data-read'),label:company(b)});
   else if(b.hasAttribute('data-open'))send({type:'open',path:b.getAttribute('data-open')});
   else if(b.hasAttribute('data-url'))send({type:'url',url:b.getAttribute('data-url')});
   else if(b.hasAttribute('data-tab'))send({type:'tab',view:b.getAttribute('data-tab')});
@@ -645,6 +652,7 @@ _DOTS = '<circle cx="3" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx=
 _ACT_ICONS = {
     "Open posting": _svg('<path d="M9 2h5v5M14 2L7 9M12 9.5V13a1 1 0 01-1 1H3a1 1 0 01-1-1V5a1 1 0 011-1h3.5"/>'),
     "Open PDF": _svg('<path d="M9 1.5H4a1 1 0 00-1 1v11a1 1 0 001 1h8a1 1 0 001-1V5.5zM9 1.5v4h4"/>'),
+    "Open resume": _svg('<path d="M9 1.5H4a1 1 0 00-1 1v11a1 1 0 001 1h8a1 1 0 001-1V5.5zM9 1.5v4h4M5.5 8.5h5M5.5 11h5"/>'),
     "Open folder": _svg('<path d="M1.5 4a1 1 0 011-1h3.5l1.5 2h6a1 1 0 011 1v6.5a1 1 0 01-1 1h-11a1 1 0 01-1-1z"/>'),
     "Tailor it": _svg('<path d="M11 2l3 3-8.5 8.5H2.5v-3z"/>'),
     "Export": _svg('<path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11"/>'),
@@ -739,9 +747,17 @@ def _command_button(c: dict[str, str], prefix: str, app: bool, cls: str) -> str:
             f'{_ACT_ICONS.get(c["label"], "")}{esc(c["label"])}</button>')
 
 
+def _resume(j: dict[str, Any], app: bool, cls: str) -> str:
+    """The button that opens the Word file. The app makes the file first when there is none yet; a plain page cannot."""
+    if app:
+        return (f'<button type="button" class="{cls} needs-js" data-read="{esc(j["key"])}" title="Opens the tailored resume in Word">'
+                f'{_ACT_ICONS["Open resume"]}Open resume</button>')
+    return f'<a class="{cls}" href="{esc(quote(j["docx"], safe="/"))}">{_ACT_ICONS["Open resume"]}Open resume</a>'
+
+
 def _main_step(j: dict[str, Any], prefix: str, app: bool) -> str:
     """The one step that moves the job on."""
-    if app and j["group"] == "ready" and j["pdf"] and j["url"] and not j["opened"] and j["commands"]:
+    if app and j["group"] == "ready" and j["pdf"] and not j["changed"] and j["url"] and not j["opened"] and j["commands"]:
         target = json.dumps({"key": j["key"], "url": j["url"], "path": j["folder"]})
         return (f'<button type="button" class="needs-js primary" data-apply="{esc(target)}" '
                 f'title="Opens the posting and the folder with your resume">{_ACT_ICONS["Open posting"]}Open to apply</button>')
@@ -758,6 +774,8 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
     line, menu = [_main_step(j, prefix, app)], []
     if live and j["pdf"]:
         line.append(_link(j, "pdf", "PDF", app))
+    if live and j["word"] and (app or j["docx"]):   # before there is a PDF, reading it is the next thing to do
+        (menu if j["pdf"] else line).append(_resume(j, app, "btn item" if j["pdf"] else "btn"))
     if live and not app:   # the app has the status menu for these
         menu += [_command_button(c, prefix, app, "item needs-js") for c in j["commands"][0 if j["group"] == "applied" else 1:]]
     if live and j["folder"]:

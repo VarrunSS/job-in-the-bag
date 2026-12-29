@@ -74,7 +74,7 @@ gap_seconds = 20                     # wait between pages; doubled after LinkedI
 stale_hours = 12                     # a run left open longer than this is closed as stale and a fresh one starts
 
 [export]
-auto_export = false                  # true: render the PDF as soon as a job is ready; false: `jobinthebag export KEY`
+auto_export = false                  # true: make the PDF as soon as a job is ready; false: `jobinthebag export KEY`
 auto_score = 75                      # with auto_export: only jobs scoring this or more, never below thresholds.tailor
 paper = "A4"                         # "A4" or "Letter"
 renderer = "auto"                    # "auto" (Chrome, Edge or Chromium, then typst, then HTML only),
@@ -88,7 +88,7 @@ file_name = ""                       # exported file name without extension; "" 
 # template. JobInTheBag fills only the tailored text into a copy of it, so fonts, colours and layout stay yours.
 template = "auto"                    # "auto" = use a track's DOCX template when it has one; "builtin" = always the built-in look
 docx_converter = "auto"              # DOCX to PDF: "auto" (LibreOffice, then Word on Windows), "libreoffice", "word" or "none"
-                                     # (none keeps the DOCX and also renders the built-in HTML and PDF)
+                                     # (none keeps the DOCX and makes the PDF with [export] renderer)
 
 [costs]
 # Estimated model cost per action, in US dollars. These are rough numbers you tune, not a bill.

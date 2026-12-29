@@ -4,11 +4,14 @@ Order with `auto`: LibreOffice, then Word, then none. Nothing here sends the doc
 own program with possibly unsaved documents open, so the script that drives it follows strict rules:
 read-only open, no recent-files entry, close only its own document without saving, quit Word only if it was not
 running before and has no documents open, and on a timeout stop only a Word process this run started, by its PID.
+The programs get a copy under another name, never the file itself: a file the user has open would otherwise be their own
+window, and closing it would lose what they had not saved.
 """
 from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -30,21 +33,28 @@ WORD_SCRIPT = r'''param(
 )
 # Converts one DOCX to PDF with Word and leaves the user's Word as it was found.
 $ErrorActionPreference = 'Stop'
-$before = @(Get-Process -Name WINWORD -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-$wasRunning = $before.Count -gt 0
 $word = $null
 $doc = $null
 $alerts = $null
 $weStarted = $false
 $code = 0
+# One start at a time on this computer: two at once would each see two new Words, and neither would know its own.
+$gate = New-Object System.Threading.Mutex($false, 'Local\JobInTheBag.StartWord')
+$held = $false
 try {
+    try { $held = $gate.WaitOne(60000) } catch { $held = $true }    # a run that was stopped had it: it is ours now
+    $before = @(Get-Process -Name WINWORD -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     $word = New-Object -ComObject Word.Application
     # A WINWORD process that was not there before is one this run started. If Word handed us the user's running
     # instance there is no new process, and nothing here may quit it.
     $now = @(Get-Process -Name WINWORD -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     $mine = @($now | Where-Object { $before -notcontains $_ })
+    if ($mine.Count -gt 1) {    # the user opened Word in this same second: theirs was not started for automation
+        $mine = @($mine | Where-Object { (Get-CimInstance Win32_Process -Filter "ProcessId=$_").CommandLine -like '*/Automation*' })
+    }
     $weStarted = ($mine.Count -eq 1)
     if ($weStarted -and $PidFile) { Set-Content -LiteralPath $PidFile -Value $mine[0] -Encoding ascii }
+    if ($held) { $gate.ReleaseMutex(); $held = $false }
     $alerts = $word.DisplayAlerts
     $word.DisplayAlerts = 0
     $m = [Type]::Missing
@@ -56,6 +66,7 @@ catch {
     $code = 1
 }
 finally {
+    if ($held) { $gate.ReleaseMutex() }
     if ($doc -ne $null) { try { $doc.Close([ref]0) } catch { } }
     if ($word -ne $null) {
         try {
@@ -75,6 +86,7 @@ class Conversion:
     pdf: Path | None = None
     note: str = ""
     tried: list[str] = field(default_factory=list)
+    failed: bool = False                # a program was there, and could not do it
 
 
 # ---------------------------------------------------------------- finding the programs
@@ -195,6 +207,16 @@ def _word(powershell: str, docx: Path, pdf: Path, runner: Callable[..., Any], ti
     return f"Word exited with code {getattr(proc, 'returncode', '?')} and wrote no PDF" + (f" ({err[0][:120]})" if err else "")
 
 
+def _of_a_copy(program: Callable[..., str], exe: str, docx: Path, pdf: Path, runner: Callable[..., Any]) -> str:
+    with tempfile.TemporaryDirectory(prefix="jobinthebag-docx-", ignore_cleanup_errors=True) as tmp:
+        copy = Path(tmp).resolve() / f"resume-{os.getpid()}-{secrets.token_hex(3)}.docx"
+        try:
+            shutil.copyfile(docx, copy)
+        except OSError as e:
+            return f"could not read {docx.name}: {e.strerror or e}"
+        return program(exe, copy, pdf, runner)
+
+
 def convert(docx: Path | str, pdf: Path | str, mode: str = "auto", runner: Callable[..., Any] | None = None,
             which: Callable[[str], str | None] | None = None, exists: Callable[[str], bool] | None = None,
             env: dict[str, str] | None = None, platform: str | None = None,
@@ -202,7 +224,7 @@ def convert(docx: Path | str, pdf: Path | str, mode: str = "auto", runner: Calla
     """Make `pdf` from `docx`. `mode` is auto, libreoffice, word or none. Never raises for a missing program: the
     result's `converter` is "none", with the reasons in `tried` and `note`. `runner` replaces subprocess.run."""
     runner = runner or subprocess.run
-    docx, pdf = Path(docx), Path(pdf)
+    docx, pdf = Path(docx).resolve(), Path(pdf).resolve()
     res = Conversion("none")
     if mode == "none":
         res.note = "docx_converter is none"
@@ -213,15 +235,16 @@ def convert(docx: Path | str, pdf: Path | str, mode: str = "auto", runner: Calla
     for name in order:
         if name == "libreoffice":
             exe = find_libreoffice(which, exists, env, platform)
-            why = "LibreOffice not found" if not exe else _libreoffice(exe, docx, pdf, runner)
+            why = "LibreOffice not found" if not exe else _of_a_copy(_libreoffice, exe, docx, pdf, runner)
         else:
             exe = find_word(which, platform, word_probe)
             why = ("Word is not available (Windows with Word installed is needed)" if not exe
-                   else _word(exe, docx, pdf, runner))
+                   else _of_a_copy(_word, exe, docx, pdf, runner))
         if not why:
             res.converter, res.pdf = name, pdf
             return res
         res.tried.append(f"{name}: {why}")
+        res.failed = res.failed or bool(exe)
     res.note = ("no DOCX converter worked (" + "; ".join(res.tried) + "). Install LibreOffice, or use Windows with Word.") \
         if res.tried else "no converter was tried"
     return res

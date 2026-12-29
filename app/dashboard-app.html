@@ -704,16 +704,33 @@ async function runIt(args, label) {
     if (!lines(r.err).concat(lines(r.out)).every(s => s.startsWith("error:"))) showDetails(r);   // more than the one line
     return;
   }
-  const line = act.done(who, args, r.out), warning = lines(r.out).find(s => s.startsWith("warning:"));
+  const warning = lines(r.out).find(s => s.startsWith("warning:"));
+  const told = args[0] === "export" ? lines(r.out).map(s => /^(?:warning|note): (.)(.*?)\.?$/.exec(s)).filter(Boolean).map(m => ` ${m[1].toUpperCase()}${m[2]}.`).join("") : "";
+  const line = act.done(who, args, r.out) + told;
   if (args[0] === "check") showDetails(r);
   const undo = act.undo?.(args, r.out);
-  if (await load(line, line.slice(0, -1), undo)) say(line + (warning ? ` (${warning})` : ""), warning ? "stay" : "ok", undo);
+  if (await load(line, line.slice(0, -1), undo)) say(line + (warning && !told ? ` (${warning})` : ""), warning || told ? "stay" : "ok", undo);
 }
 const undoRun = args => step(async () => {
   closeAsk(); say("Undoing...", "busy");
   const r = await engine(args);
   if (r.code !== 0) { say("Could not undo. " + reason(r), "bad"); return; }
   if (await load("Undoing...", "Undone")) say("Undone.", "ok");
+});
+
+// Open the Word file of a tailored resume. The engine makes it first for a job from before there was one.
+const readResume = m => step(async () => {
+  if (typeof m.key !== "string" || !KEY.test(m.key)) { say("The app does not open that.", "bad"); return; }
+  const who = typeof m.label === "string" && m.label ? " for " + m.label.slice(0, 120) : "";
+  say(`Opening the resume${who}...`, "busy");
+  const r = await engine(["word", m.key, "--json"]);
+  let got = null;
+  try { got = JSON.parse(r.out); } catch {}
+  if (r.code !== 0 || !got || !/\.docx$/i.test(got.path)) { say("Could not open the resume. " + (r.code !== 0 ? reason(r) : "Update JobInTheBag, then try again."), "bad"); return; }
+  const why = await openPath(got.path);
+  if (why) { say(why, "bad"); return; }
+  if (got.made && !(await load("Opening the resume...", "The resume is open"))) return;   // the job has a folder now
+  say(`Opened the resume${who}. If you change it, save it in Word before you export.`, "ok");
 });
 
 // Open the posting and the folder with the resume, and remember it, so the job's next step is Mark applied.
@@ -740,8 +757,8 @@ function validRun(a) {
 // Both give back what went wrong, or "".
 async function openPath(rel) {
   if (!outDir || typeof rel !== "string" || !rel || /^[\\/]|^[A-Za-z]:|[\0<>"|?*]/.test(rel) || rel.split(/[\\/]/).includes("..")
-      || !(/\.pdf$/i.test(rel) || /\/$/.test(rel))) {
-    return "The app opens only resumes (PDF) and folders in your JobInTheBag output folder.";
+      || !(/\.(pdf|docx)$/i.test(rel) || /\/$/.test(rel))) {
+    return "The app opens only resumes (PDF or Word) and folders in your JobInTheBag output folder.";
   }
   const sep = plat === "win32" ? "\\" : "/";
   const full = outDir.replace(/[\\/]+$/, "") + sep + rel.replace(/[\\/]+$/, "").split("/").join(sep);
@@ -908,8 +925,9 @@ window.addEventListener("message", e => {
   if (m.type === "open") { openPath(m.path).then(why => { if (why) say(why, "bad"); }); return; }
   if (m.type === "url") { const why = openUrl(m.url); if (why) say(why, "bad"); return; }
   if (m.type === "scout") { if (view === shown && ["jobs", "setup"].includes(view) && typeof m.act === "string" && Object.hasOwn(SCOUT, m.act)) SCOUT[m.act](m); return; }
-  if (!["run", "apply"].includes(m.type) || view !== "jobs") return;
+  if (!["run", "apply", "word"].includes(m.type) || view !== "jobs") return;
   if (busy) { say("Wait for the current step to finish."); return; }
+  if (m.type === "word") { readResume(m); return; }
   if (m.type === "apply") { applyTo(m); return; }
   if (!validRun(m.args)) { say("The app does not run that.", "bad"); return; }
   const label = typeof m.label === "string" ? m.label.slice(0, 120) : "";

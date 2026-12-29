@@ -5,8 +5,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 from jobinthebag.resume import docx_convert as dc
 from jobinthebag.resume import render
@@ -79,7 +82,8 @@ class SelectionTests(unittest.TestCase):
         self.assertIn("--convert-to", cmd)
         self.assertEqual(cmd[cmd.index("--convert-to") + 1], "pdf")
         self.assertEqual(cmd[cmd.index("--outdir") + 1], str(self.dir))
-        self.assertEqual(cmd[-1], str(self.docx))
+        self.assertNotIn(str(self.docx), cmd)   # a copy of it
+        self.assertEqual(sorted(p.name for p in self.dir.glob("*.pdf")), ["r.pdf"])
 
     def test_libreoffice_is_found_in_the_standard_folders(self):
         env = {"ProgramFiles": r"C:\Program Files"}
@@ -180,7 +184,7 @@ class WordSafetyTests(unittest.TestCase):
                          env={}, platform="win32", word_probe=lambda: True)
         self.assertEqual(res.converter, "word")
         cmd = run.calls[0]
-        self.assertEqual(cmd[cmd.index("-InPath") + 1], str(docx))
+        self.assertRegex(cmd[cmd.index("-InPath") + 1], r"resume-\d+-[0-9a-f]+\.docx$")   # a copy of it
         self.assertEqual(cmd[cmd.index("-OutPath") + 1], str(d / "r.pdf"))
         self.assertIn("-NonInteractive", cmd)
         script = Path(cmd[cmd.index("-File") + 1])
@@ -240,6 +244,34 @@ class FontTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32" and dc.word_installed(), "Word is not installed here")
 class RealWordTests(unittest.TestCase):
+    def none_left(self, before):
+        """No Word of ours is left running. It takes a moment to close."""
+        end = time.monotonic() + 15
+        while dc.word_pids() - before and time.monotonic() < end:
+            time.sleep(0.3)
+        self.assertEqual(dc.word_pids() - before, set())
+
+    def test_two_at_once_leave_no_word_behind(self):
+        before = dc.word_pids()
+        with tempfile.TemporaryDirectory() as t, ThreadPoolExecutor(3) as pool:
+            for n in range(3):
+                shutil.copyfile(EXAMPLE_DOCX, Path(t) / f"{n}.docx")
+            done = list(pool.map(lambda n: dc.convert(Path(t) / f"{n}.docx", Path(t) / f"{n}.pdf", "word"), range(3)))
+        self.assertEqual([r.converter for r in done], ["word"] * 3, [r.tried for r in done])
+        self.none_left(before)
+
+    def test_a_word_the_user_opens_in_the_same_second_is_theirs(self):
+        """Stands in for it with a second process of the same name in the list, which was not started for automation."""
+        before = dc.word_pids()
+        with tempfile.TemporaryDirectory() as t:
+            shutil.copyfile(EXAMPLE_DOCX, Path(t) / "r.docx")
+            theirs = "$now = @($now) + $PID\n    $mine = @($now |"      # this PowerShell: new, and not /Automation
+            script = dc.WORD_SCRIPT.replace("$mine = @($now |", theirs, 1)
+            self.assertNotEqual(script, dc.WORD_SCRIPT)
+            with mock.patch.object(dc, "WORD_SCRIPT", script):
+                self.assertEqual(dc.convert(Path(t) / "r.docx", Path(t) / "r.pdf", "word").converter, "word")
+        self.none_left(before)
+
     def test_word_converts_the_example(self):
         before = dc.word_pids()
         tmp = tempfile.TemporaryDirectory()
@@ -250,7 +282,7 @@ class RealWordTests(unittest.TestCase):
         self.assertEqual(res.converter, "word", res.tried)
         self.assertGreaterEqual(render.count_pdf_pages(res.pdf), 1)
         self.assertTrue(res.pdf.read_bytes().startswith(b"%PDF"))
-        self.assertEqual(dc.word_pids() - before, set())        # no Word of ours is left running
+        self.none_left(before)
 
 
 @unittest.skipUnless(dc.find_libreoffice(), "LibreOffice is not installed here")

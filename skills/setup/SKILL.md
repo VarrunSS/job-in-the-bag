@@ -48,7 +48,7 @@ description: Set up JobInTheBag for a new user. Creates the private profile fold
    - Tell them what works best: one column, no tables, text boxes or images, and one paragraph per line. Also tell them the paper size in `[export] paper` ("A4" or "Letter") should match the DOCX.
    - Run `ENGINE template import "<file.docx>" --track <name>`. Show the report: the class of each paragraph, the fixed lines, and every warning or error. Never edit the user's DOCX or their track data to make the import pass; report each mismatch and let the user decide (an error means nothing was imported).
    - If they want to see it, add a job (or use a shortlisted one) and run `ENGINE render KEY`. Ask them to open the PDF (and the DOCX) and compare it with their original.
-   - The PDF is made with LibreOffice, or Word on Windows (`[render] docx_converter`). With neither, the DOCX is kept and the built-in PDF is made too. `ENGINE doctor` shows the converter found and any missing template fonts.
+   - The PDF is made with LibreOffice, or Word on Windows (`[render] docx_converter`). With neither, the DOCX is kept and the PDF has the built-in look. `ENGINE doctor` shows the converter found and any missing template fonts.
    - If they change the DOCX later, run `template import` again with `--yes`; exports of jobs approved before the change are refused until those jobs are tailored again.
    - Contact details, jobs or education changed in the dashboard app are not in the DOCX. Until the user changes the DOCX too and you import it again, resumes use the built-in layout.
 6. **Optional: the dashboard app.** Offer this only if the user uses the Claude desktop app and you have the claude-artifacts tools.

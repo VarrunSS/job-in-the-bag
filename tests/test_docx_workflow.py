@@ -16,7 +16,7 @@ from jobinthebag import cli, config, resumeedit, workflow
 from jobinthebag.config import job_out_dir, job_work_dir
 from jobinthebag.errors import ProfileError, WorkflowError
 from jobinthebag.resume import docx_template as dt
-from jobinthebag.resume import model
+from jobinthebag.resume import model, word
 from tests.resume_fixtures import EXAMPLE, EXAMPLE_DOCX, FakeRunner, edit_docx, render_kw
 from tests.test_docx_convert import FakeRun, which_only
 from tests.test_tailoring_workflow import NOW, TailorCase
@@ -114,7 +114,7 @@ class RenderWithTemplate(TemplateCase):
         msg = workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw(which=lambda n: None))
         self.assertEqual(self.job(key)["status"], "exported")
         self.assertEqual(len(self.out(key, ".docx")), 1)
-        self.assertTrue((job_out_dir(self.home, key) / "resume.html").is_file())
+        self.assertFalse((job_out_dir(self.home, key) / "resume.html").exists())   # only the way to the PDF
         self.assertEqual(len(self.out(key, ".pdf")), 1)
         self.assertIn("DOCX", msg)
         self.assertIn("built-in", msg)
@@ -123,15 +123,15 @@ class RenderWithTemplate(TemplateCase):
         key = self.to_ready()
         msg = workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw(FakeRun(soffice_ok=False)))
         self.assertIn("built-in", msg)
-        self.assertTrue((job_out_dir(self.home, key) / "resume.html").is_file())
+        self.assertFalse((job_out_dir(self.home, key) / "resume.html").exists())   # only the way to the PDF
 
     def test_the_built_in_look_is_used_when_the_setting_says_so(self):
         p = self.home / "profile.toml"
         p.write_text(p.read_text(encoding="utf-8") + '\n[render]\ntemplate = "builtin"\n', encoding="utf-8")
         key = self.to_ready()
         workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw())
-        self.assertEqual(self.out(key, ".docx"), [])
-        self.assertTrue((job_out_dir(self.home, key) / "resume.html").is_file())
+        self.assertIn("SUMMARY", "".join(word.read(self.out(key, ".docx")[0])).upper())
+        self.assertNotEqual(word.read(self.out(key, ".docx")[0]), word.read(self.home / "tracks" / "a.docx"))
         self.assertNotIn("template-text", [r.name for r in workflow.check_job(self.home, key).results])
 
     def test_docx_converter_none_keeps_the_docx_without_running_a_converter(self):
@@ -148,10 +148,11 @@ class RenderWithTemplate(TemplateCase):
         (self.home / "tracks" / "a.docx.map.json").unlink()
         key = self.to_ready()
         workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw())
-        self.assertEqual(self.out(key, ".docx"), [])
+        self.assertIn("Sam Example", word.read(self.out(key, ".docx")[0]))
 
     def test_a_docx_that_fails_its_read_back_blocks_the_export(self):
         key = self.to_ready()
+        self.out(key, ".docx")[0].unlink()      # so that it is made again
         real = dt.fill
 
         def tampered(template, tmap, resume, out):
@@ -222,8 +223,7 @@ class EditedInTheApp(TemplateCase):
         key = self.to_ready()
         self.assertTrue(workflow.check_job(self.home, key).passed)
         msg = workflow.export_job(self.home, key, now=NOW, render_kw=docx_kw())
-        self.assertEqual(self.out(key, ".docx"), [])
-        self.assertIn("7946 0999", (job_out_dir(self.home, key) / "resume.html").read_text(encoding="utf-8"))
+        self.assertIn("7946 0999", " ".join(word.read(self.out(key, ".docx")[0])))
         self.assertIn("contact details", msg)
         self.assertIn("built-in layout", msg)
 

@@ -843,6 +843,30 @@ const tests = {
     app.say({ type: "open", path: "2026-12/A/R.pdf" }); await app.settle();
     assert.deepEqual(app.opened, ["D:\\out\\2026-12\\A\\R.pdf"]);
   },
+  async "open resume asks the engine for the word file and opens it"() {
+    const made = { "word li:1": [{ out: JSON.stringify({ path: "2026-12/A/R.docx", made: true }) }, { out: JSON.stringify({ path: "2026-12/A/R.docx", made: false }) }] };
+    const app = await open({ replies: made }); app.calls.length = 0;
+    app.say({ type: "word", key: "li:1", label: "Acme" }); await app.settle();
+    assert.deepEqual(app.opened, ["D:\\out\\2026-12\\A\\R.docx"]);
+    assert.deepEqual(app.calls, [["word", "li:1", "--json"], ["dashboard", "--app"]]);   // made just now: the row has a folder
+    assert.match(app.$("msg").textContent, /Opened the resume for Acme/);
+    app.calls.length = 0; app.say({ type: "word", key: "li:1" }); await app.settle();
+    assert.deepEqual(app.calls, [["word", "li:1", "--json"]]);
+  },
+  async "an export says what the engine noted about the word file"() {
+    const out = "li:1: PDF x\nwarning: R.docx is open in Word\nnote: the PDF has the changes you made in Word";
+    const app = await open({ replies: { "export li:1": [{ out }] } });
+    app.say({ type: "run", args: ["export", "li:1"], label: "Acme" }); await app.settle();
+    assert.equal(app.$("msg").textContent, "Exported the resume for Acme. R.docx is open in Word. The PDF has the changes you made in Word.");
+  },
+  async "open resume says what is wrong"() {
+    const app = await open({ replies: { "word li:1": [{ code: 1, err: "error: the resume cannot be built: x" }, { out: "{}" }, { out: JSON.stringify({ path: "../x.docx" }) }] } });
+    for (const why of [/cannot be built/, /Update JobInTheBag/, /opens only resumes/]) {
+      app.say({ type: "word", key: "li:1" }); await app.settle(); assert.match(app.$("msg").textContent, why);
+    }
+    app.calls.length = 0; app.say({ type: "word", key: "--json" }); await app.settle();
+    assert.deepEqual(app.calls, []); assert.deepEqual(app.opened, []);
+  },
 };
 
 let failed = 0;

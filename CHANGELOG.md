@@ -12,7 +12,8 @@ The first public version.
 - **Job descriptions:** a configurable chain. By default it tries only the company's public board. A signed-out browser pane and the public LinkedIn page are opt-in. Reading public LinkedIn pages is off unless you turn it on.
 - **Tailoring:** resumes built from an approved bullet bank, with a headline and summary written for the job's main needs, and checked by an honesty tracer against a facts ledger.
 - **Review:** an independent critic, one round of fixes, and an optional recheck.
-- **Export:** local PDF rendering with Chrome, Edge, Chromium or typst, or your own DOCX as the template through LibreOffice or Word.
+- **Word file first:** tailoring saves each resume as a Word file, from your own DOCX or the built-in layout. You can read and change it, and **Open resume** in the app opens it.
+- **Export:** makes the PDF from that Word file, your changes included, with LibreOffice or Word. Without them, Chrome, Edge, Chromium or typst makes it from the built-in layout.
 - **Gap interview:** turns what the critics could not find into confirmed facts and approved bullets.
 - **Dashboard:** one offline page that says how many resumes are ready to send and gives each job its next step, with filters, search, and light and dark themes. It fits narrow windows. It can also run as an app installed from the Claude desktop app, where its buttons mark outcomes, remove jobs, export and open resumes, and marks and removals can be undone.
 - **Open to apply:** in the app, one button opens the posting and the resume folder, and then turns into **Mark applied**. The commands behind it and Undo are `opened`, `unmark` and `unremove`.

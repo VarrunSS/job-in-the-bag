@@ -40,6 +40,7 @@ from jobinthebag.config import (
     inbox_dir,
     jd_dir,
     load_profile,
+    out_dir,
     profile_path,
     track_docx_path,
     track_json_path,
@@ -207,7 +208,7 @@ def cmd_render(args: argparse.Namespace) -> int:
         print(f"pdf: {res.pdf_path} (renderer {res.renderer}, {res.pages or '?'} page(s)"
               + ("" if res.pages or not res.docx_path else ", page count not readable: the length check is an estimate")
               + ")")
-        if res.docx_path and res.html_path:
+        if res.note:
             print(f"note: {res.note}")
     else:
         print(f"pdf: none. {res.note}")
@@ -215,6 +216,15 @@ def cmd_render(args: argparse.Namespace) -> int:
         print(f"note: the check has {len(rep.fails)} FAIL(s); run `jobinthebag check {args.key}` before sending this")
     for w in rep.warns:
         print(f"warn: {w.as_text()}")
+    for line in res.says:
+        print(line)
+    return 0
+
+
+def cmd_word(args: argparse.Namespace) -> int:
+    home = get_home()
+    path, made = workflow.word_file(home, args.key)
+    print(json.dumps({"path": path.relative_to(out_dir(home)).as_posix(), "made": made}) if args.json else str(path))
     return 0
 
 
@@ -651,8 +661,8 @@ def _doctor_docx(home: Path, profile, line) -> None:
     lo, word = rconvert.find_libreoffice(), rconvert.find_word()
     found = f"LibreOffice {lo}" if lo else "Word (Windows PowerShell)" if word else ""
     line("ok" if found else "warn",
-         "DOCX converter: " + (found if found else "none found (a DOCX template is kept as a DOCX, and the built-in "
-                                                    "PDF is made too; install LibreOffice, or use Windows with Word)"))
+         "DOCX converter: " + (found if found else "none found (a PDF cannot include changes you make in a resume's "
+                                                    "Word file; install LibreOffice, or use Windows with Word)"))
     if not profile:
         return
     installed = None
@@ -740,12 +750,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--plan", help="use this plan file (copied to the job's work folder)")
     s.add_argument("--track", help="track name, when the job has none")
     s.set_defaults(func=cmd_check)
-    s = sub.add_parser("render", help="write a job's resume (DOCX from your template, or HTML) and PDF into <home>/out/<YYYY-MM>/<Company> - <Role> (<key>)/")
+    s = sub.add_parser("render", help="write a job's resume as a Word file and a PDF into <home>/out/<YYYY-MM>/<Company> - <Role> (<key>)/")
     s.add_argument("key")
     s.add_argument("--plan")
     s.add_argument("--track")
     s.set_defaults(func=cmd_render)
-    s = sub.add_parser("export", help="render a ready job and set it to exported")
+    s = sub.add_parser("word", help="say where a tailored job's Word file is, and make it if it is not there yet")
+    s.add_argument("key")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_word)
+    s = sub.add_parser("export", help="make the PDF of a ready job from its Word file, with your changes, and set it to exported")
     s.add_argument("key")
     s.add_argument("--force", action="store_true", help="export a job that is not ready, if its check passes")
     s.set_defaults(func=cmd_export)

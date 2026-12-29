@@ -90,7 +90,7 @@ Ready to send (render with `jobinthebag export KEY`):
 Estimated model cost this run: $1.31
 ```
 
-Add `--keep` to keep the dashboard and the tailored resume (a PDF if you have Chrome, Edge, Chromium or typst, otherwise HTML).
+Add `--keep` to keep the dashboard and the tailored resume (a Word file, and a PDF if you have a program that makes one).
 
 > [!TIP]
 > If `python` is not found, use `python3` on macOS and Linux, or `py -3` on Windows. The same goes for every command below.
@@ -103,8 +103,8 @@ Add `--keep` to keep the dashboard and the tailored resume (a PDF if you have Ch
 |---|---|
 | [Claude Code](https://claude.com/claude-code) | Runs the pipeline and makes the judgment calls |
 | Python 3.11 or newer | Runs the engine. There are no packages to install |
-| Chrome, Edge, Chromium or [typst](https://typst.app) (optional) | Makes PDFs. Without one, resumes are saved as HTML |
-| LibreOffice, or Word on Windows (optional) | Only to use your own DOCX resume as the template |
+| LibreOffice, or Word on Windows (optional) | Makes the PDF from the Word file of a resume, with the changes you made in it |
+| Chrome, Edge, Chromium or [typst](https://typst.app) (optional) | Makes the PDF when there is no LibreOffice or Word. It cannot include changes you made in the Word file |
 
 ### Set up
 
@@ -131,7 +131,7 @@ Everything it saves goes into your private profile folder, `~/.jobinthebag`, nev
 Run `/jobinthebag:scout` once a day, by hand or [on a schedule](docs/scheduling.md). Then:
 
 1. **Read the report** or open the dashboard. It lists the shortlist, with a score and a reason for each job, and the resumes that are ready.
-2. **Check each ready resume.** Export the ones you like with `export KEY`, which saves an ATS-friendly PDF named `<YourName>_Resume.pdf`.
+2. **Check each ready resume.** Tailoring saves it as a Word file, `<YourName>_Resume.docx`, in the job's folder. Read it, and change it in Word if you like. Then `export KEY` makes the PDF from that file.
 3. **Apply yourself,** then record it with `mark KEY applied`. `/jobinthebag:sync-status` can find receipts, replies and rejections in your email for you.
 4. **Now and then, run `/jobinthebag:gaps`**, or open the Gaps tab in the dashboard app. It asks about skills that jobs wanted and your resume did not show, so future resumes can include them if they are true.
 
@@ -167,7 +167,8 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |
 | `data show`, `clear`, `restore`, `delete` | Clears your profile, your resume alone, or everything into a backup, and restores or deletes a backup |
 | `gaps show`, `set`, `undo`, `later` | Reads the gap topics that wait for you, stores one answer, takes back the last one, and hides the gap prompt on the dashboard until a new gap turns up |
-| `export KEY` | Makes the PDF for a job that is ready |
+| `word KEY` | Shows where the Word file of a tailored resume is |
+| `export KEY` | Makes the PDF from that Word file, with your changes |
 | `tailor KEY` | Tailors a job in the next run, outside the per-run limit and even below the threshold |
 | `mark KEY applied` | Records that you applied, or an outcome such as `interview` or `rejected` |
 | `unmark KEY` | Takes back your last `mark` |
@@ -289,8 +290,8 @@ Yes. Locations, currency and salary floor are your settings. Alert emails are pa
 **Can I use it without Claude Code?**
 The demo and the terminal commands work on their own. Scoring, tailoring and critiques need Claude.
 
-**I got HTML instead of a PDF.**
-Install Chrome, Edge, Chromium or typst, then run `doctor` to confirm it is found.
+**There is no PDF.**
+Making one needs LibreOffice, Word on Windows, Chrome, Edge, Chromium or typst. Without them, open the Word file in the program you use and save it as a PDF there.
 
 **A resume says `needs review`.**
 The honesty check failed 3 times, usually because a job asks for something your facts don't show. Check the job, add the true facts with `/jobinthebag:gaps`, and run `tailor KEY` again.
