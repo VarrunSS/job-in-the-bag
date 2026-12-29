@@ -86,10 +86,14 @@ class CardTest(unittest.TestCase):
         self.says(html, "The scout is finished", "2 resumes ready", "31 new jobs", "It took 12 minutes")
         self.assertEqual(self.acts(html), ["see", "close"])
         html = self.card("finished", ready=0, new=0, took=30, pages_waiting=9, notes=[
-            {"code": "mail"}, {"code": "refused", "names": ["Bash", "<b>odd</b>"]}, {"code": "budget"}, {"code": "new one"}])
-        self.says(html, "No new jobs since the last run", "less than a minute", "9 jobs wait for their page to be read", ">Continue in Claude<",
-                  "Your email was not read", "run another command", "&lt;b&gt;odd", "cost limit")
+            {"code": "mail", "why": "no mail tool"}, {"code": "refused", "names": ["Bash", "<b>odd</b>"]}, {"code": "budget"}, {"code": "new one"}])
+        self.says(html, "No new jobs. It took less than a minute", "9 jobs wait for their page to be read", ">Continue in Claude<",
+                  "Your email was not read. Connect Gmail", "run another command", "&lt;b&gt;odd", "cost limit")
         self.assertEqual(self.acts(html), ["pages", "close"])
+        self.says(self.card("finished", ready=0, new=0), "No new jobs since the last run")
+        html = self.card("finished", notes=[{"code": "mail", "why": "saving was <b>refused</b>"}])      # Gmail itself was fine
+        self.says(html, "Your email was not read: saving was &lt;b&gt;refused&lt;/b&gt;. The next run looks back over those days.")
+        self.assertNotIn("Connect Gmail", html)
         self.says(self.card("finished", notes=[{"code": "source"}]), "could not be read")
         self.says(self.card("finished", notes=[{"code": "mailbox"}]), "Your mailbox was not read")
 

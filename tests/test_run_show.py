@@ -267,13 +267,14 @@ class ShowTest(TailorCase):
         self.agree()
         self.finished(_mail_unread="no mail tool", _unread=True, _budget_hit=True)
         self.write(run=1, ended=db.iso(NOW), refused=["Bash"])
-        self.assertEqual(self.show()["notes"], [{"code": "mail"}, {"code": "refused", "names": ["Bash"]}, {"code": "budget"}])
+        self.assertEqual(self.steps(self.show())[0], ("done", "not read"))
+        self.assertEqual(self.show()["notes"], [{"code": "mail", "why": "no mail tool"}, {"code": "refused", "names": ["Bash"]}, {"code": "budget"}])
         p = self.home / "profile.toml"
         text = p.read_text(encoding="utf-8")
         self.assertEqual(text.count("[sources.email_alerts]\nenabled = false"), 1)
         p.write_text(text.replace("[sources.email_alerts]\nenabled = false", '[sources.email_alerts]\nenabled = true\nmode = "imap"\nsenders = ["a@example.com"]\n'
                                   'imap_user = "me@example.com"\nimap_password_env = "JOBINTHEBAG_TEST_PW"'), encoding="utf-8")
-        self.assertEqual(self.show()["notes"][0], {"code": "mailbox"})
+        self.assertEqual(self.show()["notes"][0], {"code": "mailbox", "why": "no mail tool"})
 
     def test_it_writes_nothing(self):
         def tree():

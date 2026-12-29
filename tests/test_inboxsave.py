@@ -95,7 +95,27 @@ class InboxSaveTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"JOBINTHEBAG_HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.config)}), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["inbox", "save", str(self.good), "abc"]), 0)
-        self.assertEqual(out.getvalue().strip(), "saved abc.json")
+        self.assertEqual(out.getvalue().strip(), "saved 1 email")
+
+    def test_many_emails_with_one_command(self):
+        bad = self.folder / "bad.txt"
+        bad.write_text("no", encoding="utf-8")
+
+        def run(*args):
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, {"JOBINTHEBAG_HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.config)}), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                return cli.main(["inbox", "save", *map(str, args)]), out.getvalue() + err.getvalue()
+        self.assertEqual(run(self.good, "a1", self.good, "a2"), (0, "saved 2 emails\n"))
+        code, said = run(bad, "b1", self.good, "b2")      # one that fails does not stop the others
+        self.assertEqual(code, 1)
+        self.assertIn("saved 1 of 2 emails", said)
+        self.assertIn("b1: the file is not an email", said)
+        self.assertEqual({p.stem for p in (self.home / "inbox").iterdir()}, {"a1", "a2", "b2"})
+        code, said = run(self.good, "c1", self.good)
+        self.assertEqual(code, 1)
+        self.assertIn("a message id after each file", said)
+        self.assertFalse((self.home / "inbox" / "c1.json").exists())
 
 
 if __name__ == "__main__":

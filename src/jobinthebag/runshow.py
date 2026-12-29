@@ -149,7 +149,7 @@ def _details(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
     new, got, short = _new(counts), counts.get("fetched", 0), counts.get("shortlisted", 0)
     waiting = len(db.jobs_by_status(conn, workflow.NEEDS_JD))
     jds = ", ".join(t for t in (f"{got} ready" if got else "", f"{waiting} waiting" if waiting else "") if t)
-    return [f"{new} new job{'' if new == 1 else 's'}" if new else "", jds,
+    return [f"{new} new job{'' if new == 1 else 's'}" if new else "not read" if counts.get(workflow._MAIL_WHY) else "", jds,
             f"{short} shortlisted" if short else "none shortlisted" if counts.get("scored") else "", _resumes(conn, home, profile, run, counts), ""]
 
 
@@ -169,5 +169,5 @@ def _resumes(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
 def _notes(counts: dict[str, Any], state: dict[str, Any], profile: Profile) -> list[dict[str, Any]]:
     refused = [n for n in state.get("refused") or [] if isinstance(n, str)] if isinstance(state.get("refused"), list) else []
     mail = "mailbox" if profile.sources.get("email_alerts", {}).get("mode") == "imap" else "mail"
-    notes: list[dict[str, Any]] = [{"code": mail}] if counts.get(workflow._MAIL_WHY) else [{"code": "source"}] if counts.get(workflow._UNREAD) else []
+    notes: list[dict[str, Any]] = [{"code": mail, "why": _text(counts[workflow._MAIL_WHY])}] if counts.get(workflow._MAIL_WHY) else [{"code": "source"}] if counts.get(workflow._UNREAD) else []
     return notes + ([{"code": "refused", "names": refused}] if refused else []) + ([{"code": "budget"}] if counts.get(workflow._BUDGET) else [])

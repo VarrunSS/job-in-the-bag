@@ -105,7 +105,7 @@ def cmd_skip(args: argparse.Namespace) -> int:
 
 
 def cmd_inbox_save(args: argparse.Namespace) -> int:
-    print(inboxsave.save(get_home(), args.file, args.id))
+    print(inboxsave.save_all(get_home(), args.pairs))
     return 0
 
 
@@ -692,9 +692,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_skip)
     g = sub.add_parser("inbox", help="save an alert email for the next step to read, as the scout's mail helper does")
     isub = g.add_subparsers(dest="inbox_command", required=True)
-    s = isub.add_parser("save", help="take an email that Claude Code kept as a tool result")
-    s.add_argument("file")
-    s.add_argument("id", help="the message id; it names the saved file")
+    s = isub.add_parser("save", help="save emails that Claude Code kept as tool results")
+    s.add_argument("pairs", nargs="+", metavar="FILE ID", help="a file and the email's message id, then the next file and id")
     s.set_defaults(func=cmd_inbox_save)
     g = sub.add_parser("run", help="run the scout in the background, as the desktop app does")
     rusub = g.add_subparsers(dest="run_command", required=True)

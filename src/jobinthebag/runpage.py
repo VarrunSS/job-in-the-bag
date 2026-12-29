@@ -4,6 +4,7 @@
 A page shows it only when the app says that it knows the card, with `data-scout` on its root."""
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from jobinthebag import runner
@@ -188,14 +189,17 @@ def _took(seconds: int) -> str:
 
 
 def _finished(info: dict[str, Any]) -> str:
+    unread = any(n["code"] in ("mail", "mailbox", "source") for n in info["notes"])
     found = [_n(info["ready"], "resume") + " ready"] if info["ready"] else []
-    found.append(_n(info["new"], "new job") if info["new"] else "no new jobs since the last run" if found else "No new jobs since the last run")
+    found.append(_n(info["new"], "new job") if info["new"] else ("no" if found else "No") + " new jobs" + ("" if unread else " since the last run"))
     wait = info["pages_waiting"]
     notes = [_note(f"{_n(wait, 'job waits', 'jobs wait')} for {'its' if wait == 1 else 'their'} page to be read. That works only in a Claude chat.")] if wait else []
     for n in info["notes"]:
         if n["code"] == "refused":
             what = " or ".join(dict.fromkeys(_TOOLS.get(name) or f"use {esc(name)}" for name in n["names"]))
             notes.append(_note(f"Claude was not allowed to {what}, so it went on without that."))
+        elif n["code"] == "mail" and not re.search(r"no mail tool|connect|sign", n["why"], re.I):
+            notes.append(_note(f"Your email was not read: {esc(n['why'].rstrip('.'))}. The next run looks back over those days."))
         elif n["code"] in _NOTES:
             notes.append(_note(_NOTES[n["code"]]))
     acts = (("see",) if info["ready"] else ()) + (("pages",) if wait else ()) + ("close",)

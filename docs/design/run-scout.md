@@ -218,3 +218,4 @@ The exact wording of small messages, how the watcher is cut loose on each system
 - **When Claude cannot be ended, no end is written,** so the card never says stopped for a Claude that goes on.
 - **The app remembers a closed result by when its run started,** because run numbers begin again after **Clear everything**.
 - **A real run was stopped and continued** on 2026-12-29 with a made-up profile and one job, in folders with a space, a quote, an accent and brackets in their names. It was stopped while the resume was being written, went on with the same run, and ended with one resume ready and nothing refused.
+- **`inbox save` takes many emails at once.** In the first run with a real mailbox (2026-12-29) the mail helper read 33 alerts and then tried to save them with one script, which the permission list refused. The helper is now told the exact form of the command, and the card gives the real reason when email was not read.

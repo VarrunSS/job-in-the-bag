@@ -47,6 +47,23 @@ def save(home: Path, file: str, mail_id: str, results: Path | None = None) -> st
     return f"saved {mail_id}.json"
 
 
+def save_all(home: Path, pairs: list[str], results: Path | None = None) -> str:
+    """Save several emails: a file and its message id, then the next. One that fails does not stop the others."""
+    if len(pairs) % 2:
+        raise JobInTheBagError("give a message id after each file")
+    failed = []
+    for file, mail_id in zip(pairs[::2], pairs[1::2], strict=True):
+        try:
+            save(home, file, mail_id, results)
+        except JobInTheBagError as e:
+            failed.append(f"{mail_id[:100]}: {e}")
+    many = len(pairs) // 2
+    emails = f"{many} email{'' if many == 1 else 's'}"
+    if failed:
+        raise JobInTheBagError(f"saved {many - len(failed)} of {emails}; " + "; ".join(failed))
+    return f"saved {emails}"
+
+
 def _mail(path: Path) -> dict[str, Any] | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
