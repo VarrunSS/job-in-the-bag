@@ -5,6 +5,7 @@ A page shows it only when the app says that it knows the card, with `data-scout`
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
 from jobinthebag import runner
@@ -28,6 +29,14 @@ CSS = """
 #scout .folded{display:none}
 :root[data-scout=later] #scout .ask{display:none}
 :root[data-scout=later] #scout .folded{display:flex}
+#scout .back{display:none;margin-top:10px;font-size:14px}
+:root[data-back] #scout .back{display:block}
+#scout .back summary{cursor:pointer;color:var(--accent);font-weight:550;width:fit-content}
+#scout .back label{display:flex;align-items:center;gap:4px 8px;padding:5px 0;width:fit-content;cursor:pointer}
+#scout .back input[type=radio]{accent-color:var(--accent);margin:0;width:16px;height:16px;flex:none}
+#scout .back label:last-child{flex-wrap:wrap}
+#scout .back input[type=date]{font:inherit;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text)}
+#scout .back fieldset{border:0;margin:6px 0 0;padding:0}
 #scout ol{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px 16px;font-size:14px}
 #scout li[data-mark]{display:flex;gap:9px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere}
 #scout li b{display:block;font-weight:550}
@@ -47,19 +56,33 @@ CSS = """
 SCRIPT = """
 (function(){
 var rootEl=document.documentElement;
-function tell(act){try{parent.postMessage({jitb:1,type:'scout',act:act},'*');}catch(e){}}
+function tell(act,since){var m={jitb:1,type:'scout',act:act};if(since)m.since=since;try{parent.postMessage(m,'*');}catch(e){}}
+function picked(){   /* the day to look back to; null when a date is asked for and none is there */
+  var c=document.getElementById('scout'),r=c&&c.querySelector('.back input[type=radio]:checked');if(!r)return '';
+  if(r.value!=='date')return r.value;
+  var d=c.querySelector('.back input[type=date]');if(d.value&&d.checkValidity())return d.value;
+  d.focus();if(d.reportValidity)d.reportValidity();return null;
+}
+document.addEventListener('input',function(e){
+  var t=e.target,c=t.closest&&t.closest('.back');if(!c)return;
+  if(t.type==='date')c.querySelector('input[value=date]').checked=true;
+  var r=c.querySelector('input[type=radio]:checked'),v=r.value==='date'?c.querySelector('input[type=date]').value:r.value;
+  document.getElementById('lookfrom').textContent=v?new Date(v+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}):r.value==='date'?'the date you pick':r.getAttribute('data-day');
+});
 function to(act){var c=document.getElementById('scout'),b=c&&c.querySelector('button[data-scout="'+act+'"]');if(b)b.focus();}
 document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('button[data-scout]');if(!b)return;
   var act=b.getAttribute('data-scout');
   if(act==='later'||act==='open'){rootEl.setAttribute('data-scout',act==='open'?'1':'later');to(act==='open'?'allow':'open');}
   if(act==='see'){var chip=document.querySelector('[data-filter-chip=run]'),q=document.getElementById('q');if(chip){q.value='';chip.click();chip.focus({preventScroll:true});chip.scrollIntoView({block:'start'});return;}}
+  if(act==='start'){var since=picked();if(since!==null)tell(act,since);return;}
   tell(act);
 });
 window.addEventListener('message',function(e){
   var m=e.data;if(e.source!==parent||!m||m.jitb!==1||m.type!=='card')return;
   var was=document.getElementById('scout'),now=new DOMParser().parseFromString(String(m.html),'text/html').getElementById('scout');
   if(!was||!now||was.outerHTML===now.outerHTML)return;
+  if(was.querySelector('.back[open]')&&now.querySelector('.back'))return;   /* the user is choosing a date */
   var at=document.activeElement,inside=at&&was.contains(at),act=inside&&at.getAttribute('data-scout'),said=now.getAttribute('data-said');
   now=document.importNode(now,true);
   was.replaceWith(now);
@@ -98,7 +121,7 @@ _TOOLS = {"Bash": "run another command", "PowerShell": "run another command", "W
           "Read": "read outside its folders", "WebFetch": "open a web page", "WebSearch": "search the web"}
 _LABELS = {"allow": "Allow and run", "later": "Not now", "open": "Run scout", "start": "Run scout", "stop": "Stop", "continue": "Continue",
            "takeover": "Take over", "pages": "Continue in Claude", "close": "Close", "again": "Try again", "see": "See this run",
-           "setup": "Continue setup", "guide": "How to install it", "copy": "Copy the command"}
+           "setup": "Continue setup", "asusual": "Look back as usual", "guide": "How to install it", "copy": "Copy the command"}
 _MAIN = ("allow", "open", "start", "continue", "again", "see", "setup")
 
 
@@ -161,15 +184,40 @@ def _last(info: dict[str, Any]) -> str:
     return f"Last run {_updated(last['when'])}: {', '.join(found)}."
 
 
+def _day(text: str) -> str:
+    day = date.fromisoformat(text)
+    return f"{day.day} {day:%b}"
+
+
 def _ready(info: dict[str, Any]) -> str:
-    return _top("Find new jobs", [_last(info)], ("start",))
+    b = info["back"]
+    if b["asked"]:
+        return _top("Find new jobs", [_last(info), f"Looks for jobs since {_day(b['asked'])}, as you asked. That day is kept until everything since then was read."],
+                    ("start", "asusual"))
+    gap = f"{_day(b['missed'][0])} to {_day(b['missed'][1])}" if b["missed"] else ""
+    lines = [_last(info), f'Looks for jobs since <span id="lookfrom">{_day(b["usual"])}</span>.' + (f" No run has read the days from {gap}." if gap else "")]
+    return _top("Find new jobs", lines, ("start",)) + _further(b, gap)
+
+
+def _further(b: dict[str, Any], gap: str) -> str:
+    """The choice of an earlier day. An app that cannot pass it on does not show it."""
+    days = [("", f"Since the last run, {_day(b['usual'])}")]
+    if gap:
+        days.append((b["missed"][0], f"Since {_day(b['missed'][0])}, to read the days that were missed"))
+    days += [(b[k], f"{name}, since {_day(b[k])}") for k, name in (("week", "7 days"), ("fortnight", "14 days")) if b[k] < b["usual"]]
+    rows = "".join(f'<label><input type="radio" name="back" value="{v}" data-day="{_day(v or b["usual"])}"{"" if v else " checked"}>{text}</label>' for v, text in days)
+    return (f'<details class="back"><summary>Look further back</summary><fieldset aria-label="Look for jobs since">{rows}'
+            f'<label><input type="radio" name="back" value="date">Since a date<input type="date" aria-label="The date" min="{b["first"]}" max="{b["today"]}"></label></fieldset>'
+            '<p class="muted small">For this run only. Jobs dropped only for their age come back. Old postings may be closed, '
+            'so one from over 14 days ago gets no resume by itself.</p></details>')
 
 
 def _going(info: dict[str, Any]) -> str:
     if info["state"] == "elsewhere":
         lines, acts = [f"Started in a Claude chat. Last moved {_updated(info['moved'])}."], ("takeover",) if info["can_take_over"] else ()
     else:
-        lines, acts = [f"Started {_updated(info['started'])}. {_window()}".strip()], ("stop",)
+        since = f" Looks for jobs since {_day(info['looked'])}." if info["looked"] else ""
+        lines, acts = [f"Started {_updated(info['started'])}.{since} {_window()}".strip()], ("stop",)
     quiet = _note(f"Nothing has moved for {int(runner.QUIET.total_seconds()) // 60} minutes. It may be stuck.") if info["state"] == "quiet" else ""
     return _top("The scout is running", lines, acts) + _steps(info, going=info["state"] == "running") + quiet
 
@@ -191,7 +239,9 @@ def _took(seconds: int) -> str:
 def _finished(info: dict[str, Any]) -> str:
     unread = any(n["code"] in ("mail", "mailbox", "source") for n in info["notes"])
     found = [_n(info["ready"], "resume") + " written"] if info["ready"] else []
-    found.append(_n(info["new"], "new job") if info["new"] else ("no" if found else "No") + " new jobs" + ("" if unread else " since the last run"))
+    found.append(_n(info["new"], "new job") if info["new"] else ("no" if found else "No") + " new jobs" + ("" if unread else f" since {_day(info['looked'])}" if info["looked"] else " since the last run"))
+    if info["brought"]:
+        found.append(_n(info["brought"], "older job") + " brought back")
     wait = info["pages_waiting"]
     notes = [_note(f"{_n(wait, 'job waits', 'jobs wait')} for {'its' if wait == 1 else 'their'} page to be read. That works only in a Claude chat.")] if wait else []
     for n in info["notes"]:

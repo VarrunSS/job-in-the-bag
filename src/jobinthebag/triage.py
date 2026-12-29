@@ -47,7 +47,7 @@ def _is_remote(job: Any) -> bool:
     return bool(remote) or "remote" in str(_field(job, "location", "")).lower()
 
 
-def _ref_time(job: Any) -> datetime | None:
+def ref_time(job: Any) -> datetime | None:
     return parse_ts(_field(job, "posted_at", None)) or parse_ts(_field(job, "found_at", None))
 
 
@@ -257,14 +257,14 @@ def rank(jobs: list[Any], profile: Profile) -> list[Any]:
     """With `rank_salary_first`, jobs that state good pay come first. Then star titles, then jobs the judge
     marked strong, then newest posting first."""
     def key(job: Any) -> tuple[Any, ...]:
-        ts = _ref_time(job)
+        ts = ref_time(job)
         return (not has_ranked_pay(job, profile), not is_star(job, profile), "strong" not in _flags(job),
                 -(ts.timestamp() if ts else 0.0), str(_field(job, "key", "")))
     return sorted(jobs, key=key)
 
 
 def is_aged_out(job: Any, profile: Profile, now: datetime) -> bool:
-    ref = _ref_time(job)
+    ref = ref_time(job)
     if ref is None:
         return False
     return (to_utc(now) - ref).total_seconds() / 3600 >= profile.search.max_age_hours

@@ -57,6 +57,22 @@ const tests = {
     open(c).click(c.buttons[0]);
     assert.equal(page.sent[0].act, "see");
   },
+  "run scout passes the chosen day on, and waits for a missing date"() {
+    const c = section(["start"]), p = open(c), find = c.querySelector, date = { value: "", asked: 0, checkValidity: () => true, focus() {}, reportValidity() { this.asked++; } };
+    let radio = { value: "" };
+    c.querySelector = s => (s === ".back input[type=radio]:checked" ? radio : s === ".back input[type=date]" ? date : find(s));
+    const click = () => p.click(c.buttons[0]);
+    click(); assert.deepEqual(p.sent.pop(), { jitb: 1, type: "scout", act: "start" });
+    radio = { value: "2026-12-22" }; click(); assert.equal(p.sent.pop().since, "2026-12-22");
+    radio = { value: "date" }; click(); assert.equal(p.sent.length, 0); assert.equal(date.asked, 1);
+    date.value = "2026-12-19"; click(); assert.equal(p.sent.pop().since, "2026-12-19");
+  },
+  "a card that comes while a day is chosen waits"() {
+    const back = s => { const c = section(["start"], "", s), find = c.querySelector; c.querySelector = q => (q.startsWith(".back") ? {} : find(q)); return c; };
+    const c = back("a"), p = open(c);
+    p.swap(back("b")); assert.equal(p.card, c);
+    p.swap(section(["stop"])); assert.notEqual(p.card, c);
+  },
   "swapping the card keeps the focus on a button that is still there"() {
     const p = open(section(["stop"]));
     p.document.activeElement = p.card.buttons[0];

@@ -8,12 +8,12 @@ import shutil
 import sqlite3
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from jobinthebag import costs, db, gaps, triage
+from jobinthebag import costs, db, gaps, lookback, triage
 from jobinthebag.config import (
     Profile,
     Track,
@@ -62,6 +62,7 @@ from jobinthebag.resume import render as rrender
 
 ATS_PREFIXES = ("gh:", "lv:", "ab:")
 DONE_WINDOW = timedelta(hours=1)
+AGED = ("aged out", "aged out, no JD")      # why a job that waited too long was dropped
 TWIN_WINDOW = timedelta(days=60)    # an earlier posting only makes a new one a duplicate within this time
 TEXT_LIMIT = 150                    # longest title, company or location shown to a model
 DATA_CHANGED = ("profile data changed while the action was open; check it and resubmit with "
@@ -72,6 +73,7 @@ _DRIVER, _PAUSED = "_driver", "_paused"   # who asked for the last step ("app" o
 _UNREAD = "_unread"   # a source that is switched on could not be read, so the next run looks back past this one
 _STOPPED = "this run was stopped in the meantime; do not go on with it"
 _MAIL_WHY = "_mail_unread"   # why the mail could not be read
+_WEEKS = "_weeks"   # the weeks of mail still to read, when a run looks further back
 _PAGES_ONLY = "_pages_only"   # a run that only reads the pages that the app's run left waiting
 _PAGES = "_pages"   # the fetch_pages (browser) action was considered this run
 _TAILOR_N, _TAILOR_SKIP = "_tailor_started", "_tailor_skipped"   # auto tailors begun this run; data problem seen
@@ -196,6 +198,60 @@ def _find_twin(entries: list[dict[str, Any]], location: str, now: datetime) -> s
     return None
 
 
+def set_look_back(home: Path, text: str, now: datetime | None = None) -> str:
+    """Let the next run look back to the start of a day, YYYY-MM-DD, or to the usual date with "off"."""
+    home, now = Path(home), db.to_utc(now) if now else db.utcnow()
+    since = None if text == "off" else lookback.parse(text, now)
+    profile = load_profile(home)
+    conn = db.connect(db_path(home))
+    try:
+        run = db.open_run(conn)
+        if run is not None and not _is_stale(run, profile, now):
+            raise WorkflowError("a scout run is not finished. Let it finish first, then look further back")
+        if since is None:
+            lookback.forget(conn)
+        else:
+            lookback.save(conn, since)
+        conn.commit()
+    finally:
+        conn.close()
+    return "the next run looks back as usual" if since is None else f"the next run looks back to {text}"
+
+
+def _begin(conn: sqlite3.Connection, now: datetime) -> int:
+    """Start a run that reads the sources, from the date the user picked when that is earlier than the usual one."""
+    usual, asked = _since(conn, now), lookback.read(conn)
+    rid = db.start_run(conn, min(usual, asked) if asked else usual, now)
+    if asked:
+        db.set_count(conn, rid, lookback.RUN, db.iso(asked))
+    return rid
+
+
+def _bring_back(conn: sqlite3.Connection, home: Path, run_id: int, since: datetime, now: datetime) -> None:
+    """Mark the waiting jobs posted since the date, so that their age does not drop them, and bring back the ones that
+    only their age had dropped, unless the same job is in the list already. The newest copy comes back."""
+    def posted_since(job: sqlite3.Row) -> bool:
+        ref = triage.ref_time(job)
+        return ref is not None and ref >= since and lookback.FLAG not in db.job_flags(job)
+
+    for status in (JUDGE, QUEUED, FETCHED, NEEDS_JD):
+        for job in db.jobs_by_status(conn, status):
+            if posted_since(job):
+                db.update_job(conn, job["key"], now=now, flags=[*db.job_flags(job), lookback.FLAG])
+    listed: dict[tuple[str, str], list[str]] = {}
+    for r in conn.execute("SELECT company, role, location FROM jobs WHERE status != ?", (DROPPED,)):
+        listed.setdefault((triage.normalize_company(r["company"]), triage.normalize_title(r["role"])), []).append(r["location"])
+    aged = [j for j in db.jobs_by_status(conn, DROPPED) if triage.reason_category(j["reason"] or "") in AGED and posted_since(j)]
+    for job in sorted(aged, key=lambda j: triage.ref_time(j) or now, reverse=True):
+        places = listed.setdefault((triage.normalize_company(job["company"]), triage.normalize_title(job["role"])), [])
+        if any(triage.same_place(p, job["location"]) for p in places):
+            continue
+        places.append(job["location"])
+        status = FETCHED if _jd_exists(home, job) else NEEDS_JD if job["reason"] == AGED[1] else QUEUED
+        db.set_status(conn, job["key"], status, db.BROUGHT_BACK, run_id, now, flags=[*db.job_flags(job), lookback.FLAG])
+        db.bump(conn, run_id, lookback.BACK)
+
+
 def _since(conn: sqlite3.Connection, now: datetime) -> datetime:
     """From a day before the last run that read every source, so a run that was stopped early or could not read the
     mail hides nothing. At most 7 days."""
@@ -221,11 +277,13 @@ def _collect(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
              sources: list[Any], now: datetime) -> None:
     run_id = run["id"]
     since = db.parse_ts(run["since"])
+    further = bool(db.get_counts(conn, run_id).get(lookback.RUN))      # read the mail again
     index = _title_index(conn)
     for src in sources:
         account = getattr(src, "mail_account", "")
         if account:   # a mailbox source resumes after the highest message it already read
-            src.mail_state = db.get_mail_state(conn, account)
+            before = db.get_mail_state(conn, account)
+            src.mail_state = (before[0], 0) if further else before
         try:
             raws = list(src.collect(since))
         except Exception as e:  # a failing source is reported, the run goes on
@@ -242,7 +300,7 @@ def _collect(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
                 conn.commit()
         new_state = getattr(src, "new_mail_state", None)
         if account and new_state:
-            db.set_mail_state(conn, account, new_state[0], new_state[1], now)
+            db.set_mail_state(conn, account, new_state[0], max(new_state[1], before[1]) if new_state[0] == before[0] else new_state[1], now)
         stats = {k: getattr(src, k) for k in ("parsed", "skipped", "skipped_old", "skipped_unknown",
                                               "failed") if isinstance(getattr(src, k, None), int)}
         if stats:
@@ -381,9 +439,9 @@ def _age_out_needs_jd(conn: sqlite3.Connection, profile: Profile, run_id: int, n
     """Jobs still waiting for a pasted JD age out like queued ones. Runs before this run's fetch step, so
     only jobs from earlier runs are touched."""
     for job in db.jobs_by_status(conn, NEEDS_JD):
-        if RESTORED_FLAG not in db.job_flags(job) and triage.is_aged_out(job, profile, now):
-            db.set_status(conn, job["key"], DROPPED, "aged out, no JD", run_id, now)
-            db.bump(conn, run_id, "dropped", sub="aged out, no JD")
+        if RESTORED_FLAG not in db.job_flags(job) and lookback.aged_out(job, profile, now):
+            db.set_status(conn, job["key"], DROPPED, AGED[1], run_id, now)
+            db.bump(conn, run_id, "dropped", sub=AGED[1])
     conn.commit()
 
 
@@ -494,9 +552,9 @@ def _fetch_step(conn: sqlite3.Connection, home: Path, profile: Profile, run_id: 
                 db.set_count(conn, run_id, "_state_" + r.name, r.snapshot())
         conn.commit()
     for job in rest:
-        if triage.is_aged_out(job, profile, now):
-            db.set_status(conn, job["key"], DROPPED, "aged out", run_id, now)
-            db.bump(conn, run_id, "dropped", sub="aged out")
+        if lookback.aged_out(job, profile, now):
+            db.set_status(conn, job["key"], DROPPED, AGED[0], run_id, now)
+            db.bump(conn, run_id, "dropped", sub=AGED[0])
     conn.commit()
 
 
@@ -972,7 +1030,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 conn.commit()
                 return {"action": "done"}
             _need_a_resume(home, profile)
-            run = db.get_run(conn, db.start_run(conn, _since(conn, now), now))
+            run = db.get_run(conn, _begin(conn, now))
         rid = run["id"]
         was = db.get_counts(conn, rid)
         if was.get(_DRIVER) != driver or was.get(_PAUSED):
@@ -1017,13 +1075,19 @@ def next_action(home: Path, sources: list[Any] | None = None,
 
             em = _email_settings(profile)
             if em and not state.get(_EMAIL):
-                db.set_count(conn, rid, _EMAIL, True)
                 since = db.parse_ts(run["since"])
-                after = (since - timedelta(days=1)).strftime("%Y/%m/%d")
-                query = f"from:({' OR '.join(em['senders'])}) after:{after}"
-                _new_action(conn, rid, "save_emails", {
-                    "query": query, "since_epoch": int(since.timestamp()),
-                    "inbox_dir": str(inbox_dir(home))}, now)
+                left = state.get(_WEEKS) or (lookback.weeks(since, db.parse_ts(run["started_at"])) if state.get(lookback.RUN)
+                                             else [[int(since.timestamp()), 0]])
+                begin, end = left[0]
+                db.set_count(conn, rid, _WEEKS, left[1:])
+                db.set_count(conn, rid, _EMAIL, len(left) == 1)
+                after = datetime.fromtimestamp(begin, UTC) - timedelta(days=1)
+                query = f"from:({' OR '.join(em['senders'])}) after:{after:%Y/%m/%d}"
+                until = {}
+                if end:
+                    query += f" before:{datetime.fromtimestamp(end, UTC) + timedelta(days=2):%Y/%m/%d}"
+                    until = {"before_epoch": end}
+                _new_action(conn, rid, "save_emails", {"query": query, "since_epoch": begin, **until, "inbox_dir": str(inbox_dir(home))}, now)
                 conn.commit()
                 continue
 
@@ -1035,6 +1099,10 @@ def next_action(home: Path, sources: list[Any] | None = None,
                     _error(conn, rid, f"sources: {e}")
                     db.set_count(conn, rid, _UNREAD, True)
                 _collect(conn, home, profile, run, srcs, now)
+                if further := db.parse_ts(state.get(lookback.RUN)):
+                    _bring_back(conn, home, rid, further, now)
+                    if not db.get_counts(conn, rid).get(_UNREAD):
+                        lookback.forget(conn)
                 db.set_count(conn, rid, _COLLECTED, True)
                 conn.commit()
                 continue
@@ -1153,6 +1221,8 @@ def _submit_save_emails(result: Any, conn: sqlite3.Connection, action: sqlite3.R
         if not why:
             raise _problems(['unread must be a short reason, such as "no mail tool"'])
         _mail_unread(conn, action["run_id"], why)
+        if "no mail tool" in why.lower():      # the other weeks would go the same way
+            db.set_count(conn, action["run_id"], _EMAIL, True)
         return f"your email was not read: {why}"
     return f"{result['saved']} emails saved"
 
@@ -1604,11 +1674,11 @@ def _needs_review(conn: sqlite3.Connection, home: Path, key: str, run_id: int | 
 
 # ---------------------------------------------------------------- starting a tailor
 
-def tailor_queue(conn: sqlite3.Connection, home: Path, profile: Profile, state: dict[str, Any]) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+def tailor_queue(conn: sqlite3.Connection, home: Path, profile: Profile, state: dict[str, Any], now: datetime) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
     """The jobs that still get a resume in this run: the ones asked for, and the best shortlisted ones there is room for."""
     room = 0 if state.get(_TAILOR_SKIP) else max(0, profile.limits.tailor_per_run - state.get(_TAILOR_N, 0))
     auto = [j for j in db.jobs_by_status(conn, SHORTLISTED)
-            if j["score"] is not None and j["score"] >= profile.thresholds.tailor and _jd_exists(home, j)] if room else []
+            if j["score"] is not None and j["score"] >= profile.thresholds.tailor and _jd_exists(home, j) and not lookback.too_old_to_write(j, now)] if room else []
     requested = _requested_jobs(conn)
     asked = {j["key"] for j in requested}
     return requested, sorted((j for j in auto if j["key"] not in asked), key=lambda j: (-j["score"], j["found_at"], j["key"]))[:room]
@@ -1620,7 +1690,7 @@ def _start_tailoring(conn: sqlite3.Connection, home: Path, profile: Profile, rid
     at or above thresholds.tailor, up to limits.tailor_per_run for the run. True when one was issued."""
     state = db.get_counts(conn, rid)
     job, manual = None, False
-    requested, auto = tailor_queue(conn, home, profile, state)
+    requested, auto = tailor_queue(conn, home, profile, state, now)
     if requested:
         job, manual = requested[0], True
     elif auto:

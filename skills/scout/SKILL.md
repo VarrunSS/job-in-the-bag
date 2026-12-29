@@ -24,6 +24,7 @@ Repeat these two steps until the action is `done`:
 ## Actions
 - **`save_emails`**:
   - Spawn one `jobinthebag:mail` agent. Its brief is the action's JSON payload and the engine command (`ENGINE`, written out in full).
+  - When the run looks further back, there is one such action for each week of mail. Do each like the first.
   - Never search or read the emails yourself: email bodies must not enter this conversation.
   - Submit `{"saved": <n>}` from its reply. When it replies `unread: <reason>`, submit `{"saved": 0, "unread": "<reason>"}`.
   - If the user has no mail tool connected, submit `{"saved": 0, "unread": "no mail tool"}`. Do the same, with a short reason, when the mail could not be searched. The report says so, and the next run looks back further. The `imap` mode in `profile.toml` reads mail without any model; recommend it for scheduled runs.

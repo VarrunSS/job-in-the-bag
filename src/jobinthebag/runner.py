@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Any
 
-from jobinthebag import db, procs, runlock, setupedit, workflow
+from jobinthebag import db, lookback, procs, runlock, setupedit, workflow
 from jobinthebag.config import db_path, load_profile
 from jobinthebag.errors import JobInTheBagError
 
@@ -180,8 +180,10 @@ def last_moved(conn: sqlite3.Connection, run: sqlite3.Row) -> datetime:
     return max(t for t in map(db.parse_ts, times) if t)
 
 
-def start(home: Path, allow: int | None, take_over: bool, now: datetime | None = None) -> str:
+def start(home: Path, allow: int | None, take_over: bool, now: datetime | None = None, since: str = "") -> str:
     home, now = Path(home).resolve(), db.to_utc(now) if now else db.utcnow()
+    if since:
+        lookback.parse(since, now)      # a wrong date changes nothing
     if runlock.held(home):
         raise JobInTheBagError("the scout is already running")
     if code := missing(home):
@@ -192,6 +194,8 @@ def start(home: Path, allow: int | None, take_over: bool, now: datetime | None =
     elif not agreed(home):
         raise JobInTheBagError("agree to what the scout may do first")
     _clear_the_way(home, take_over, now)
+    if since:
+        workflow.set_look_back(home, since, now)
     return _let_go(home)
 
 

@@ -84,7 +84,8 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `mark KEY STATUS [--date D] [--note T]` | Records an outcome you report. |
 | `unmark KEY...` | Takes back the last outcome you marked on each job, all or none. |
 | `inbox save FILE ID [FILE ID ...]` | Puts emails that Claude Code kept as tool results into the inbox, many with one command. It takes nothing else, so the mail helper needs no copy command. |
-| `run start [--allow N] [--take-over]`, `show`, `stop`, `pages` | Runs the scout in the background, as the desktop app does. `show` prints how any run is going and only reads. `pages` lets the next run from a chat read the waiting job pages and nothing else. See [Runs in the background](#runs-in-the-background). |
+| `run since DATE` | Lets the next run look back to that day, at most 30 days ago, until everything since then was read. `off` takes it back. `run start --since DATE` does it for the run it starts. See "Look further back" in `docs/design/run-scout.md`. |
+| `run start [--allow N] [--take-over] [--since DATE]`, `show`, `stop`, `pages` | Runs the scout in the background, as the desktop app does. `show` prints how any run is going and only reads. `pages` lets the next run from a chat read the waiting job pages and nothing else. See [Runs in the background](#runs-in-the-background). |
 | `opened KEY` | Remembers that you opened a posting to apply, so the dashboard offers Mark applied next. |
 | `mark-stale [--days N]` | Sets `no-reply` on `applied` jobs older than N days with no outcome. |
 | `sync-plan [--days N]` | Prints JSON for Claude: a mail query and the open applications. |

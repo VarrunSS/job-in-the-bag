@@ -801,6 +801,15 @@ const tests = {
     app.$("refresh").onclick(); await app.settle(); assert.match(app.front().srcdoc, /data-scout="later"/);
     await app.scout("open"); assert.ok(!app.kept.at(-1).later);
   },
+  async "a run can look further back, to a day and nothing else"() {
+    const app = await open({ replies: { "run show": [card("ready"), card("ready"), card("ready"), card("ready"), card("ready")], "run start": [{ out: "started" }, { out: "started" }], "run since": [{ out: "ok" }] } });
+    assert.match(app.front().srcdoc, /data-back="1"/);
+    app.say({ type: "scout", act: "start", since: "2026-12-19" }); await app.settle();
+    assert.ok(app.runs.includes("start --since 2026-12-19"), app.runs.join());
+    app.say({ type: "scout", act: "start", since: "--take-over" }); await app.settle();
+    assert.ok(app.runs.includes("start")); assert.ok(!app.runs.join().includes("take-over"));
+    await app.scout("asusual"); assert.ok(app.runs.includes("since off"));
+  },
   async "the end of the setup gets the card, and can go on from it"() {
     const app = await setup({ replies: { "run show": [card("first"), card("first"), card("first"), card("running")], "run start": [{ out: "started" }] } });
     assert.match(app.front().srcdoc, /data-scout="1"/);

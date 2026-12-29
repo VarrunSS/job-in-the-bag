@@ -227,3 +227,13 @@ Added on 2026-12-29. **See ready jobs** opened the whole **Send** list, so after
 - **Where:** in the jobs table that is already there, as one more filter, **This run**. A second table was ruled out, because a job would be on the page twice and both copies would have to change together. Headings inside the table were ruled out, because they mean nothing once the table is sorted or on its second page.
 - **The button** clears the search and picks the filter. The filter opens with the next step first, and the sort the user had comes back with another filter. It lasts until the next run ends, and is hidden, like the button, when a run did nothing.
 - **New** marks a job the last run found, in every filter. A job that waits for the next run now says **Waiting**, so that "New" has one meaning.
+
+## Look further back
+Added on 2026-12-29. A run looks back to a day before the last complete one, 7 days at most. After 9 days without a run, the alerts of the first days were never read, and nothing said so. Moving the date alone does not help: older jobs are dropped for their age, and a job that was dropped is known, so its email does not bring it back.
+
+- **A date for one run,** picked on the card beside **Run scout**: since the last run, 7 days, 14 days or a date, 30 days at most, from midnight local time. The card always says since when it looks, and names days that no run has read. Changing the stored date of the last run was ruled out because it would make the history wrong. A lasting setting was ruled out because every run would read the same mail again.
+- **The date is kept until the mail was read.** It is stored apart from the run, so a run that fails, or that is stopped and never continued, does not lose it. The card then says so and can cancel it. It cannot be set while a run is open.
+- **Age.** In that run, waiting jobs posted since the date are marked, and jobs that were dropped only for their age come back with the same mark, unless the same job is in the list already. A marked job waits up to 44 days after its posting, so at least two weeks. Jobs dropped for another reason, removed or applied to are left alone.
+- **Old postings may be closed,** so a marked job posted over 14 days ago gets no resume by itself. It is scored and shortlisted, and the user can ask for one.
+- **Mail one week at a time,** newest first, each week a step of its own, so that one helper never has to read a month and one bad week does not lose the others. In the `imap` mode the marker of the last mail read is ignored for this run and never goes back.
+- **An app that does not know the choice** does not show it: the page needs `data-back` on its root.

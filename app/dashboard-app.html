@@ -296,7 +296,7 @@ function pageOf(html, view) {
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
   const scroll = at.y > 0 && view !== "setup" ? ` data-scroll="${at.y}"` : "";
   const scout = (view === "jobs" && run.html) || view === "setup" ? ` data-scout="${saved.later ? "later" : "1"}"` : "";
-  return html.replace('<html lang="en">', `<html lang="en" data-claude="1" data-sorts="1" data-resume="1"${scout}${theme}${hash}${scroll}>`)
+  return html.replace('<html lang="en">', `<html lang="en" data-claude="1" data-sorts="1" data-resume="1" data-back="1"${scout}${theme}${hash}${scroll}>`)
     .replace('<section id="scout"></section>', slot => run.html || slot);
 }
 
@@ -844,7 +844,7 @@ const fold = on => { saved.later = on; keep(); };
 const SCOUT = {   // what the buttons of the card do
   show: () => look(),
   allow: () => { fold(false); startScout("--allow", String(run.allow)); },
-  start: () => startScout(), continue: () => startScout(),
+  start: m => (/^\d{4}-\d\d-\d\d$/.test(m.since) ? startScout("--since", m.since) : startScout()), asusual: () => runScout(["since", "off"], "Changing the date..."), continue: () => startScout(),
   again: () => run.state === "blocked" ? look({ check: true }) : startScout(),
   stop: () => runScout(["stop"], "Stopping the scout..."),
   takeover: () => ask("Close the Claude chat that started this run first. Otherwise both may work on it.", "Take over", "Cancel", () => startScout("--take-over")),
@@ -907,7 +907,7 @@ window.addEventListener("message", e => {
   if (["read", "ask", "stop", "keep"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
   if (m.type === "open") { openPath(m.path).then(why => { if (why) say(why, "bad"); }); return; }
   if (m.type === "url") { const why = openUrl(m.url); if (why) say(why, "bad"); return; }
-  if (m.type === "scout") { if (view === shown && ["jobs", "setup"].includes(view) && typeof m.act === "string" && Object.hasOwn(SCOUT, m.act)) SCOUT[m.act](); return; }
+  if (m.type === "scout") { if (view === shown && ["jobs", "setup"].includes(view) && typeof m.act === "string" && Object.hasOwn(SCOUT, m.act)) SCOUT[m.act](m); return; }
   if (!["run", "apply"].includes(m.type) || view !== "jobs") return;
   if (busy) { say("Wait for the current step to finish."); return; }
   if (m.type === "apply") { applyTo(m); return; }

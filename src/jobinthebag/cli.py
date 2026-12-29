@@ -110,7 +110,12 @@ def cmd_inbox_save(args: argparse.Namespace) -> int:
 
 
 def cmd_run_start(args: argparse.Namespace) -> int:
-    print(runner.start(get_home(), args.allow, args.take_over))
+    print(runner.start(get_home(), args.allow, args.take_over, since=args.since))
+    return 0
+
+
+def cmd_run_since(args: argparse.Namespace) -> int:
+    print(workflow.set_look_back(get_home(), args.date, db.utcnow()))
     return 0
 
 
@@ -700,7 +705,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = rusub.add_parser("start", help="start the scout, or go on with the run that was stopped")
     s.add_argument("--allow", type=int, metavar="N", help="you agree to what version N of the permission list lets the scout do")
     s.add_argument("--take-over", action="store_true", help="go on with a run that a Claude chat left")
+    s.add_argument("--since", default="", metavar="DATE", help="look back to this day, YYYY-MM-DD, for this run")
     s.set_defaults(func=cmd_run_start)
+    s = rusub.add_parser("since", help="let the next run look further back than the last one, 30 days at most")
+    s.add_argument("date", help="YYYY-MM-DD, or off to look back as usual")
+    s.set_defaults(func=cmd_run_since)
     rusub.add_parser("stop", help="stop the scout; it can go on later").set_defaults(func=cmd_run_stop)
     s = rusub.add_parser("show", help="print how the run is going as JSON; changes nothing")
     s.add_argument("--app", action="store_true", help="print the card of the dashboard app")

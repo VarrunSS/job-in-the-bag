@@ -258,6 +258,7 @@ def set_status(conn: sqlite3.Connection, key: str, status: str, reason: str = ""
               {"from": old, "to": status, "reason": reason, "run": run_id}, now)
 
 
+BROUGHT_BACK = "looked back"      # the reason of a job that a run with a date brought back
 OPENED_FLAG = "opened-to-apply"   # the app opened the posting to apply, so the next step is Mark applied
 REMOVED_FLAG = "removed"   # set by `jobinthebag remove`: runs, counts and stats leave the job alone
 NOT_REMOVED = "flags NOT LIKE '%\"removed\"%'"   # SQL condition on the jobs table
@@ -299,7 +300,7 @@ def last_finished_run(conn: sqlite3.Connection) -> sqlite3.Row | None:
 
 
 def run_jobs(conn: sqlite3.Connection, run: sqlite3.Row | None) -> tuple[set[str], set[str]]:
-    """The jobs a run found, and those it scored or wrote a resume for."""
+    """The jobs a run found, and those it scored, wrote a resume for or brought back."""
     if run is None:
         return set(), set()
     until = run["finished_at"] or "9"      # ISO timestamps sort as text
@@ -307,7 +308,7 @@ def run_jobs(conn: sqlite3.Connection, run: sqlite3.Row | None) -> tuple[set[str
     worked = set()
     for r in conn.execute("SELECT key, data FROM events WHERE kind = 'status' AND at >= ?", (run["started_at"],)):
         data = json.loads(r["data"])
-        if data.get("run") == run["id"] and data.get("to") in ("shortlisted", "skipped", "ready", "needs_review", "exported"):
+        if data.get("run") == run["id"] and data.get("to") in ("shortlisted", "skipped", "ready", "needs_review", "exported") or data.get("run") == run["id"] and data.get("reason") == BROUGHT_BACK:
             worked.add(r["key"])
     return found, worked
 

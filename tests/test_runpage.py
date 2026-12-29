@@ -13,11 +13,13 @@ from tests.test_tailoring_workflow import TailorCase
 STEPS = [{"name": n, "mark": m, "detail": d} for n, m, d in zip(
     runshow.STEPS, ("done", "done", "done", "now", "todo"), ("31 new jobs", "12 ready, 9 waiting", "5 shortlisted", "2 of 3, Northwind", ""), strict=True)]
 
+BACK = {"usual": "2026-12-28", "asked": "", "missed": [], "week": "2026-12-22", "fortnight": "2026-12-15", "first": "2026-11-29", "today": "2026-12-29"}
+
 
 def info(state, **more):
     return {"state": state, "run": 4, "started": "2026-12-29T09:10:00Z", "moved": "2026-12-29T09:20:00Z", "took": 720, "why": "", "resets": "", "redo": "",
             "steps": STEPS if state in ("running", "quiet", "elsewhere", "paused", "finished") else [], "ready": 2, "shortlisted": 5, "new": 31, "jobs": 33,
-            "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None} | more
+            "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None, "looked": "", "brought": 0, "back": BACK} | more
 
 
 class CardTest(unittest.TestCase):
@@ -97,6 +99,22 @@ class CardTest(unittest.TestCase):
         self.assertNotIn("Connect Gmail", html)
         self.says(self.card("finished", notes=[{"code": "source"}]), "could not be read")
         self.says(self.card("finished", notes=[{"code": "mailbox"}]), "Your mailbox was not read")
+
+    def test_look_further_back(self):
+        html = self.card("ready")
+        self.says(html, 'Looks for jobs since <span id="lookfrom">28 Dec</span>.', "Look further back", 'value="" data-day="28 Dec" checked>Since the last run, 28 Dec',
+                  'value="2026-12-22" data-day="22 Dec">7 days, since 22 Dec', 'value="2026-12-15"', 'type="date" aria-label="The date" min="2026-11-29" max="2026-12-29"')
+        self.assertNotIn("No run has read", html)
+        html = self.card("ready", back=BACK | {"missed": ["2026-12-19", "2026-12-22"]})
+        self.says(html, "No run has read the days from 19 Dec to 22 Dec.", 'value="2026-12-19" data-day="19 Dec">Since 19 Dec, to read the days that were missed')
+        self.assertNotIn("7 days, since", self.card("ready", back=BACK | {"usual": "2026-12-22"}))      # the same day twice
+        html = self.card("ready", back=BACK | {"asked": "2026-12-19"})
+        self.says(html, "Looks for jobs since 19 Dec, as you asked", ">Look back as usual<")
+        self.assertEqual(self.acts(html), ["start", "asusual"])
+        self.assertNotIn("<details", html)
+        self.says(self.card("running", looked="2026-12-19"), "Looks for jobs since 19 Dec.")
+        self.says(self.card("finished", new=0, ready=0, looked="2026-12-19", brought=5), "No new jobs since 19 Dec, 5 older jobs brought back")
+        self.says(runpage.CSS, "#scout .back{display:none", ":root[data-back] #scout .back{display:block}")      # an older app would start a usual run
 
     def test_blocked(self):
         for why, words, buttons in (("no_profile", "Set up your profile first", ["setup"]), ("no_resume", "Add your resume first", ["setup"]),

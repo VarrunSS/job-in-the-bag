@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import db, runlock, runner, workflow
+from jobinthebag import db, lookback, runlock, runner, workflow
 from jobinthebag.config import Profile, db_path, load_profile
 from jobinthebag.errors import JobInTheBagError
 
@@ -22,7 +22,7 @@ def show(home: Path, now: datetime, seen: str = "", check: bool = False) -> dict
     home, state = Path(home), runlock.read_state(home)
     info: dict[str, Any] = {
         "state": "ready", "run": None, "started": "", "moved": "", "took": 0, "why": "", "resets": "", "redo": "", "steps": [], "ready": 0,
-        "shortlisted": 0, "new": 0, "jobs": 0, "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None}
+        "shortlisted": 0, "new": 0, "jobs": 0, "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None, "back": _back(None, now), "looked": "", "brought": 0}
     held = runlock.held(home)
     conn = _open(home)
     try:
@@ -78,6 +78,7 @@ def _text(value: Any) -> str:
 def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], held: bool, profile: Profile, home: Path, now: datetime,
          seen: str) -> sqlite3.Row | None:
     """Fill in what the database says about the run to show. Returns that run, if any."""
+    info["back"] = _back(conn, now)
     last = db.last_finished_run(conn)
     if last is not None:
         c = json.loads(last["counts"])
@@ -99,11 +100,12 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     counts = json.loads(run["counts"])
     moved = runner.last_moved(conn, run)
     info.update(run=run["id"], started=run["started_at"], moved=db.iso(moved), new=_new(counts), ready=counts.get("ready", 0),
-                shortlisted=counts.get("shortlisted", 0), pages_waiting=workflow.waiting_pages(conn, profile), notes=_notes(counts, state, profile))
+                shortlisted=counts.get("shortlisted", 0), pages_waiting=workflow.waiting_pages(conn, profile), notes=_notes(counts, state, profile),
+                looked=_day(db.parse_ts(counts[lookback.RUN]) or now) if counts.get(lookback.RUN) else "", brought=counts.get(lookback.BACK, 0))
     if info["state"] == "finished":
         info["jobs"] = sum(r["status"] != "dropped" and db.REMOVED_FLAG not in db.job_flags(r)
                            for k in set().union(*db.run_jobs(conn, run)) if (r := db.get_job(conn, k)) is not None)
-    info["steps"] = _steps(5 if info["state"] == "finished" else 4 if leaving else _at(conn, home, profile, run, counts), _details(conn, home, profile, run, counts))
+    info["steps"] = _steps(5 if info["state"] == "finished" else 4 if leaving else _at(conn, home, profile, run, counts, now), _details(conn, home, profile, run, counts, now))
     if held or info["state"] == "finished":
         return run
     if workflow.is_paused(run):
@@ -113,6 +115,20 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     else:
         info.update(state="elsewhere", can_take_over=now - moved >= runner.TAKE_OVER)
     return run
+
+
+def _back(conn: sqlite3.Connection | None, now: datetime) -> dict[str, Any]:
+    """Since when the next run looks: as usual, the date the user picked, days that no run has read, and the days to choose from."""
+    usual = workflow._since(conn, now) if conn else now - timedelta(days=3)
+    asked, gap = (lookback.read(conn), lookback.missed(conn, usual, now)) if conn else (None, None)
+    today = now.astimezone().date()
+    return {"usual": _day(usual), "asked": _day(asked) if asked else "", "missed": [_day(t) for t in gap] if gap else [],
+            "week": (today - timedelta(days=7)).isoformat(), "fortnight": (today - timedelta(days=14)).isoformat(),
+            "first": (today - timedelta(days=lookback.MAX_DAYS)).isoformat(), "today": today.isoformat()}
+
+
+def _day(at: datetime) -> str:
+    return at.astimezone().date().isoformat()
 
 
 def _quiet(state: dict[str, Any], moved: str, now: datetime) -> timedelta:
@@ -129,7 +145,7 @@ def _new(counts: dict[str, Any]) -> int:
     return max(0, counts.get("collected", 0) - counts.get("duplicates", 0))
 
 
-def _at(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row, counts: dict[str, Any]) -> int:
+def _at(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row, counts: dict[str, Any], now: datetime) -> int:
     """The step the run is on: the one of the open action, else the first with something left to do."""
     act = db.open_action(conn, run["id"])
     if act is not None:
@@ -140,7 +156,7 @@ def _at(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row
         return 1
     if db.jobs_by_status(conn, workflow.FETCHED):
         return 2
-    return 3 if any(workflow.tailor_queue(conn, home, profile, counts)) else 4
+    return 3 if any(workflow.tailor_queue(conn, home, profile, counts, now)) else 4
 
 
 def _steps(at: int, details: list[str]) -> list[dict[str, str]]:
@@ -148,19 +164,21 @@ def _steps(at: int, details: list[str]) -> list[dict[str, str]]:
              "detail": detail or ("nothing new" if i < at and i < 4 else "")} for i, (name, detail) in enumerate(zip(STEPS, details, strict=True))]
 
 
-def _details(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row, counts: dict[str, Any]) -> list[str]:
+def _details(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row, counts: dict[str, Any], now: datetime) -> list[str]:
     new, got, short = _new(counts), counts.get("fetched", 0), counts.get("shortlisted", 0)
     waiting = len(db.jobs_by_status(conn, workflow.NEEDS_JD))
     jds = ", ".join(t for t in (f"{got} ready" if got else "", f"{waiting} waiting" if waiting else "") if t)
-    return [f"{new} new job{'' if new == 1 else 's'}" if new else "not read" if counts.get(workflow._MAIL_WHY) else "", jds,
-            f"{short} shortlisted" if short else "none shortlisted" if counts.get("scored") else "", _resumes(conn, home, profile, run, counts), ""]
+    back = f"{counts[lookback.BACK]} brought back" if counts.get(lookback.BACK) else ""
+    found = ", ".join(t for t in (f"{new} new job{'' if new == 1 else 's'}" if new else "", back) if t)
+    return [found or ("not read" if counts.get(workflow._MAIL_WHY) else ""), jds,
+            f"{short} shortlisted" if short else "none shortlisted" if counts.get("scored") else "", _resumes(conn, home, profile, run, counts, now), ""]
 
 
-def _resumes(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row, counts: dict[str, Any]) -> str:
+def _resumes(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row, counts: dict[str, Any], now: datetime) -> str:
     begun = counts.get("tailor_started", 0)
     if run["finished_at"]:
         return f"{counts.get('ready', 0)} ready" if begun else ""
-    asked, auto = workflow.tailor_queue(conn, home, profile, counts)
+    asked, auto = workflow.tailor_queue(conn, home, profile, counts, now)
     total = begun + len(asked) + len(auto)
     if not total or not begun:
         return f"{total} to write" if total and counts.get("_fetched") else ""

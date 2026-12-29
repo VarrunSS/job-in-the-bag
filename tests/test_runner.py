@@ -326,6 +326,11 @@ class RunTest(RunCase):
         with mock.patch.object(runner, "ALLOW_VERSION", 2), self.assertRaisesRegex(JobInTheBagError, "agree"):
             self.go(SCOUT, DONE, allow=None)
 
+    def test_a_wrong_date_starts_nothing(self):
+        with self.assertRaisesRegex(JobInTheBagError, "YYYY-MM-DD"):
+            runner.start(self.home, runner.ALLOW_VERSION, False, since="soon")
+        self.assertFalse(runner.agreed(self.home))
+
     def test_start_says_what_is_missing(self):
         with mock.patch.dict(os.environ, {runner.STAND_IN: ""}), mock.patch.object(runner, "find_claude", return_value=None), \
                 self.assertRaisesRegex(JobInTheBagError, "command line"):

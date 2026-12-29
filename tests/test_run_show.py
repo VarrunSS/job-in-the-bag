@@ -67,6 +67,19 @@ class ShowTest(TailorCase):
         conn.close()
         self.assertEqual(self.show()["jobs"], before + 1)
 
+    def test_since_when_the_next_run_looks(self):
+        def day(at):
+            return at.astimezone().date().isoformat()
+        self.agree()
+        self.assertEqual(self.show()["back"]["usual"], day(NOW - timedelta(days=3)))
+        asked = day(NOW - timedelta(days=10))
+        workflow.set_look_back(self.home, asked, NOW)
+        got = self.show()
+        self.assertEqual((got["state"], got["back"]["asked"]), ("ready", asked))
+        self.finished(collected=4, duplicates=4)
+        got = self.show()
+        self.assertEqual((got["state"], got["looked"], got["back"]["asked"]), ("finished", asked, ""))
+
     # ---- the states
 
     def test_first_and_ready(self):
