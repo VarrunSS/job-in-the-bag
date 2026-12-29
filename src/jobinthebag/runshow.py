@@ -22,7 +22,7 @@ def show(home: Path, now: datetime, seen: str = "", check: bool = False) -> dict
     home, state = Path(home), runlock.read_state(home)
     info: dict[str, Any] = {
         "state": "ready", "run": None, "started": "", "moved": "", "took": 0, "why": "", "resets": "", "redo": "", "steps": [], "ready": 0,
-        "shortlisted": 0, "new": 0, "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None}
+        "shortlisted": 0, "new": 0, "jobs": 0, "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None}
     held = runlock.held(home)
     conn = _open(home)
     try:
@@ -100,6 +100,9 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     moved = runner.last_moved(conn, run)
     info.update(run=run["id"], started=run["started_at"], moved=db.iso(moved), new=_new(counts), ready=counts.get("ready", 0),
                 shortlisted=counts.get("shortlisted", 0), pages_waiting=workflow.waiting_pages(conn, profile), notes=_notes(counts, state, profile))
+    if info["state"] == "finished":
+        info["jobs"] = sum(r["status"] != "dropped" and db.REMOVED_FLAG not in db.job_flags(r)
+                           for k in set().union(*db.run_jobs(conn, run)) if (r := db.get_job(conn, k)) is not None)
     info["steps"] = _steps(5 if info["state"] == "finished" else 4 if leaving else _at(conn, home, profile, run, counts), _details(conn, home, profile, run, counts))
     if held or info["state"] == "finished":
         return run

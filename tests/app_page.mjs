@@ -806,7 +806,7 @@ const tests = {
     assert.match(app.front().srcdoc, /data-scout="1"/);
     await app.scout("show"); assert.equal(app.cards().at(-1), "first");
     await app.scout("allow"); assert.equal(app.cards().at(-1), "running");
-    await app.scout("see"); assert.equal(app.shown(), "jobs");
+    await app.scout("see"); assert.equal(app.shown(), "jobs"); assert.match(app.front().srcdoc, /data-hash="f=run"/);
   },
   async "the card links to the setup and to the guide, and copies the command"() {
     const app = await open({ replies: { "run show": [card("blocked"), card("blocked")] } });

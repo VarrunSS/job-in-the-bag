@@ -298,6 +298,20 @@ def last_finished_run(conn: sqlite3.Connection) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC").fetchone()
 
 
+def run_jobs(conn: sqlite3.Connection, run: sqlite3.Row | None) -> tuple[set[str], set[str]]:
+    """The jobs a run found, and those it scored or wrote a resume for."""
+    if run is None:
+        return set(), set()
+    until = run["finished_at"] or "9"      # ISO timestamps sort as text
+    found = {r["key"] for r in conn.execute("SELECT key FROM jobs WHERE found_at >= ? AND found_at <= ?", (run["started_at"], until))}
+    worked = set()
+    for r in conn.execute("SELECT key, data FROM events WHERE kind = 'status' AND at >= ?", (run["started_at"],)):
+        data = json.loads(r["data"])
+        if data.get("run") == run["id"] and data.get("to") in ("shortlisted", "skipped", "ready", "needs_review", "exported"):
+            worked.add(r["key"])
+    return found, worked
+
+
 def finished_runs(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     """Newest first."""
     return conn.execute("SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC").fetchall()

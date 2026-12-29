@@ -3,7 +3,7 @@ import re
 import sys
 import tempfile
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html import unescape as html_unescape
 from pathlib import Path
 from unittest import mock
@@ -41,11 +41,44 @@ class DashboardCase(unittest.TestCase):
         finally:
             conn.close()
 
+    def finished_run(self, work, minutes=5):
+        """A run that did `work(conn, run id)` and ended."""
+        conn = db.connect(db_path(self.home))
+        rid = db.start_run(conn, NOW, NOW + timedelta(minutes=minutes))
+        self.at = NOW + timedelta(minutes=minutes + 1)
+        work(conn, rid)
+        conn.execute("UPDATE runs SET finished_at = ? WHERE id = ?", (db.iso(NOW + timedelta(minutes=minutes + 2)), rid))
+        conn.commit()
+        conn.close()
+
+    def found(self, conn, key, status):
+        db.insert_job(conn, dict(key=key, source="manual", company="Found", role="Engineer", status=status), self.at)
+
     def job(self, data, key):
         return next(j for j in data["jobs"] if j["key"] == key)
 
 
 class CollectTests(DashboardCase):
+    def test_what_the_last_run_did(self):
+        wrote, scored, tried, other = (self.add("shortlisted") for _ in range(4))
+
+        def work(conn, rid):
+            self.found(conn, "mn:90", "queued")
+            self.found(conn, "mn:91", "dropped")
+            db.set_status(conn, wrote, "ready", "", rid, self.at)
+            db.set_status(conn, wrote, "exported", "", None, self.at)      # exported since: still this run's
+            db.set_status(conn, scored, "skipped", "", rid, self.at)
+            db.set_status(conn, tried, "needs_jd", "", rid, self.at)       # nothing came of it
+            db.set_status(conn, other, "ready", "", None, self.at)         # not the run's work
+        self.finished_run(work)
+        self.add("queued", key="mn:92")
+        d = self.collect()
+        self.assertEqual({j["key"] for j in d["jobs"] if j["run"]}, {wrote, scored, "mn:90"})
+        self.assertEqual({j["key"] for j in d["jobs"] if j["new"]}, {"mn:90"})
+        self.assertEqual(d["filters"]["run"], 3)
+        self.finished_run(lambda conn, rid: None, minutes=20)      # the next run takes its place
+        self.assertEqual(self.collect()["filters"]["run"], 0)
+
     def test_counts_and_filters(self):
         self.add("exported", company="Alpha")
         self.add("ready", company="Beta")
@@ -58,7 +91,7 @@ class CollectTests(DashboardCase):
         outcomes.mark(self.home, replied, "interview", "2026-12-05", now=NOW)
         d = self.collect()
         self.assertEqual(d["counts"], {"ready": 2, "applied": 2, "replies": 1, "interviews": 1})
-        self.assertEqual(d["filters"], {"all": 6, "ready": 2, "review": 1, "jd": 1, "followup": 1, "applied": 2, "dropped": 1})
+        self.assertEqual(d["filters"], {"run": 0, "all": 6, "ready": 2, "review": 1, "jd": 1, "followup": 1, "applied": 2, "dropped": 1})
 
     def test_review_note_counts_open_issues_and_keeps_the_found_date(self):
         key = self.add("needs_review", company="Orbit Data")
@@ -422,6 +455,19 @@ class RenderTests(DashboardCase):
         self.assertIn('id="next"', nav)
         self.assertIn('id="pageinfo"', nav)
         self.assertIn("PAGE=10", html)
+
+    def test_this_run_is_a_filter_on_the_same_table(self):
+        self.add("ready", company="Older")
+        self.finished_run(lambda conn, rid: self.found(conn, "mn:90", "queued"))
+        html = self.page()
+        self.assertRegex(html, r'data-filter-chip="run"[^>]*>This run <span class="n">1</span>')
+        self.assertEqual(html.count('<ul id="rows">'), 1)
+        rows = {re.search(r'data-key="([^"]+)"', r).group(1): r for r in re.findall(r'<li class="job.*?</li>', html, re.S)}
+        self.assertIn('data-thisrun="1"', rows["mn:90"])
+        self.assertIn(">New</span>", rows["mn:90"])
+        self.assertIn("Waiting", rows["mn:90"])      # "New" has one meaning
+        self.assertIn('data-thisrun="0"', rows["mn:1"])
+        self.assertNotIn(">New</span>", rows["mn:1"])
 
     def test_sort_choices_and_row_sort_keys(self):
         self.add("exported", company="Zeta Ltd", score=81.6)

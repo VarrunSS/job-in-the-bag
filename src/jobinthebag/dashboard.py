@@ -36,7 +36,7 @@ from jobinthebag.errors import JobInTheBagError
 from jobinthebag.models import DROPPED, EXPORTED, NEEDS_JD, NEEDS_REVIEW, READY, USER_STATUSES
 
 # Plain-language status names shown on the page. Statuses the user never sees named (queued, fetched,
-# judge) read as "New".
+# judge) read as "Waiting": the next run goes on with them.
 STATUS_LABELS: dict[str, str] = {
     "ready": "Ready to send", "exported": "Ready to send",
     "needs_review": "Needs your review", "needs_jd": "Needs a description",
@@ -44,7 +44,7 @@ STATUS_LABELS: dict[str, str] = {
     "applied": "Applied", "replied": "Replied", "interview": "Interview", "offer": "Offer",
     "rejected": "Rejected", "no-reply": "No reply", "withdrawn": "Withdrawn",
     "skipped": "Skipped", "closed": "Closed",
-    "new": "New", "queued": "New", "fetched": "New", "judge": "New",
+    "new": "Waiting", "queued": "Waiting", "fetched": "Waiting", "judge": "Waiting",
     "dropped": "Filtered out",
 }
 NEXT_STEP_ORDER = ("ready", "review", "jd")
@@ -189,6 +189,7 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
         if data.get("source") == "sync-receipt" and data.get("status") == "applied":
             from_email.add(ev["key"])
     run = db.last_finished_run(conn)
+    found, worked = db.run_jobs(conn, run)
 
     jobs: list[dict[str, Any]] = []
     for r in conn.execute("SELECT * FROM jobs"):
@@ -227,6 +228,8 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
                      "commands": commands, "followup": followup, "applied_at": when or "",
                      "from_email": key in from_email, "found_at": r["found_at"] or "",
                      "details": details, "stale": stale, "removed": removed,
+                     "run": group != "dropped" and key in found | worked,
+                     "new": group != "dropped" and key in found and not removed,
                      "opened": db.OPENED_FLAG in flags})
     rank = {g: i for i, g in enumerate(NEXT_STEP_ORDER)}
     jobs.sort(key=lambda j: (j["removed"], rank.get(j["group"], len(rank)),
@@ -342,6 +345,8 @@ background:var(--card);color:var(--text)}
 .acts{display:flex;flex-wrap:nowrap;gap:6px;align-items:center;white-space:nowrap}
 .role{display:block;font-size:15.5px;font-weight:650;line-height:1.35;color:var(--text);margin:0 0 2px}
 button.role{font-family:inherit;background:none;border:0;padding:0;border-radius:0;text-align:left;cursor:pointer}
+.named{display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap}
+.named .tag{padding:1px 8px;font-size:12px}
 a.role,button.role{text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:4px}
 a.role:hover,button.role:hover{color:var(--accent);text-decoration-style:solid}
 .more{position:relative}
@@ -399,7 +404,7 @@ var rows=Array.prototype.slice.call(document.querySelectorAll('li.job'));
 var chips=Array.prototype.slice.call(document.querySelectorAll('[data-filter-chip]'));
 var search=document.getElementById('q'),empty=document.getElementById('empty');
 var copied=document.getElementById('copied'),box=document.getElementById('cmdbox');
-var current='all',SIZES=[10,25,50],PAGE=10,page=0,sortBy='next';
+var back='',current='all',SIZES=[10,25,50],PAGE=10,page=0,sortBy='next';
 try{var ps=parseInt(localStorage.getItem('jobinthebag-page-size'),10);if(SIZES.indexOf(ps)>=0)PAGE=ps;}catch(e){}
 var body=document.getElementById('rows'),sortSel=document.getElementById('sort'),sizeSel=document.getElementById('size');
 function num(r,a){return parseFloat(r.getAttribute(a));}
@@ -413,7 +418,7 @@ var ORDER={
 };
 var pager=document.getElementById('pager'),info=document.getElementById('pageinfo');
 var prev=document.getElementById('prev'),next=document.getElementById('next');
-function inFilter(g,f,fu){return f==='followup'?!!fu:f==='all'?g!=='dropped':g===f;}
+function inFilter(g,f,fu,run){return f==='followup'?!!fu:f==='run'?!!run:f==='all'?g!=='dropped':g===f;}
 function apply(){
   rows.sort(function(a,b){   /* removed jobs always last */
     return (a.getAttribute('data-removed')==='1')-(b.getAttribute('data-removed')==='1')||(ORDER[sortBy]||ORDER.next)(a,b);
@@ -423,7 +428,7 @@ function apply(){
   sortSel.value=sortBy;
   var q=(search.value||'').trim().toLowerCase();
   var list=rows.filter(function(r){
-    return inFilter(r.getAttribute('data-group'),current,r.getAttribute('data-followup')==='1')&&(!q||r.getAttribute('data-search').indexOf(q)>=0);
+    return inFilter(r.getAttribute('data-group'),current,r.getAttribute('data-followup')==='1',r.getAttribute('data-thisrun')==='1')&&(!q||r.getAttribute('data-search').indexOf(q)>=0);
   });
   var pages=Math.max(1,Math.ceil(list.length/PAGE));
   if(page>=pages)page=pages-1;
@@ -455,6 +460,7 @@ function readHash(){
   });
   if(FILTERS.indexOf(h.f)>=0)current=h.f;
   if(ORDER.hasOwnProperty(h.s))sortBy=h.s;
+  if(current==='run'&&ORDER.hasOwnProperty(h.b))back=h.b;
   if(/^[0-9]{1,4}$/.test(h.p||''))page=parseInt(h.p,10)-1;
   if(SIZES.indexOf(parseInt(h.n,10))>=0)PAGE=parseInt(h.n,10);
   if(h.q)search.value=h.q.slice(0,100);
@@ -463,6 +469,7 @@ function writeHash(q){
   var parts=[];
   if(current!=='all')parts.push('f='+current);
   if(sortBy!=='next')parts.push('s='+sortBy);
+  if(back)parts.push('b='+back);
   if(q)parts.push('q='+encodeURIComponent(q));
   if(PAGE!==SIZES[0])parts.push('n='+PAGE);
   if(page>0)parts.push('p='+(page+1));
@@ -476,7 +483,7 @@ prev.addEventListener('click',function(){goPage(-1);});
 next.addEventListener('click',function(){goPage(1);});
 /* After a change the app sends the page again. Each job is updated where it is: it keeps its place, and stays in the list
    it was in, until the user picks a filter, sorts or searches. */
-var ARRANGE=['data-group','data-followup','data-removed','data-i','data-score','data-search'];
+var ARRANGE=['data-group','data-followup','data-thisrun','data-removed','data-i','data-score','data-search'];
 function settle(){
   rows.forEach(function(r){if(r.next)ARRANGE.forEach(function(a){r.setAttribute(a,r.next.getAttribute(a));});r.next=null;});
   page=0;apply();
@@ -506,9 +513,14 @@ document.addEventListener('newpage',function(e){
   if(more.length)apply();else showChips();
   if(held&&!held.contains(document.activeElement)){var to=held.querySelector('.acts button,.acts summary');if(to)to.focus({preventScroll:true});}
 });
-chips.forEach(function(c){c.addEventListener('click',function(){current=c.getAttribute('data-filter-chip');settle();});});
+function pick(f){   /* This run opens with the next step first; the user's own sort comes back with another filter */
+  if(f==='run'&&current!=='run'){back=sortBy;sortBy='next';}
+  else if(f!=='run'&&back){sortBy=back;back='';}
+  current=f;settle();
+}
+chips.forEach(function(c){c.addEventListener('click',function(){pick(c.getAttribute('data-filter-chip'));});});
 search.addEventListener('input',settle);
-sortSel.addEventListener('change',function(){sortBy=sortSel.value;settle();});
+sortSel.addEventListener('change',function(){sortBy=sortSel.value;back='';settle();});
 sizeSel.addEventListener('change',function(){PAGE=parseInt(sizeSel.value,10)||SIZES[0];page=0;
   try{localStorage.setItem('jobinthebag-page-size',String(PAGE));}catch(e){}
   apply();});
@@ -646,7 +658,7 @@ _ACT_ICONS = {
 }
 
 
-_FILTERS = (("all", "All"), ("ready", "Send"), ("review", "Review"), ("jd", "Paste description"), ("followup", "Follow up"),
+_FILTERS = (("run", "This run"), ("all", "All"), ("ready", "Send"), ("review", "Review"), ("jd", "Paste description"), ("followup", "Follow up"),
             ("applied", "Applied"), ("dropped", "Filtered out"))
 _SORTS = (("next", "Next step first"), ("fit", "Fit, high to low"), ("new", "Newest first"),
           ("company", "Company A to Z"))
@@ -656,7 +668,7 @@ _TAG = {"ready": "ok", "exported": "ok", "offer": "ok", "interview": "ok", "repl
 
 def _in_filter(j: dict[str, Any], f: str) -> bool:
     """As `inFilter` in the page's script."""
-    return j["followup"] if f == "followup" else j["group"] != "dropped" if f == "all" else j["group"] == f
+    return j[f] if f in ("followup", "run") else j["group"] != "dropped" if f == "all" else j["group"] == f
 
 
 def esc(text: Any) -> str:
@@ -762,6 +774,8 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
                 f'{esc(j["role"])}</a>')
     else:
         role = f'<div class="role">{esc(j["role"])}</div>'
+    if j["new"]:
+        role = f'<div class="named">{role}<span class="tag accent">New</span></div>'
     folder_attr = ' data-folder="1" title="Double-click to open the folder"' if live and j["folder"] else ""
     search = f"{j['company']} {j['role']} {j['label']}".lower()
     details = ""
@@ -772,7 +786,7 @@ def _job_row(j: dict[str, Any], th: dict[str, int], i: int, prefix: str, app: bo
     return (f'<li class="job{" removed" if removed else ""}" data-removed="{1 if removed else 0}" '
             f'data-key="{esc(j["key"])}" data-group="{esc(j["group"])}" data-search="{esc(search)}" data-i="{i}" '
             f'data-score="{esc(-1 if j["score"] is None else j["score"])}" data-found="{esc(j["found_at"])}" '
-            f'data-company="{esc((j["company"] or "").lower())}" data-followup="{1 if j["followup"] else 0}"'
+            f'data-company="{esc((j["company"] or "").lower())}" data-followup="{1 if j["followup"] else 0}" data-thisrun="{1 if j["run"] else 0}"'
             f'{folder_attr}{" hidden" if j["group"] == "dropped" else ""}>'
             f'{_score(j["score"], th)}'
             f'<div class="what">{role}<div class="company">{esc(j["company"] or "(no company)")}</div>{details}</div>'

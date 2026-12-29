@@ -41,7 +41,7 @@ A card at the top of the Jobs tab, above the headline, replaces the **Run scout*
 | Quiet | the same, and "Nothing has moved for 20 minutes. It may be stuck." | **Stop** |
 | Running elsewhere | the same steps, "Started in a Claude chat", when it last moved | none; **Take over** after 30 quiet minutes |
 | Stopped early | which step, and why when known | **Continue** |
-| Finished | what is ready, how long it took, anything it could not do | **See ready jobs**, and **Continue in Claude** when jobs wait for a page read |
+| Finished | what is ready, how long it took, anything it could not do | **See this run**, and **Continue in Claude** when jobs wait for a page read |
 | Cannot start | what is missing and how to fix it | **Try again**, or a link to the setup step |
 
 **Not now** closes the list and leaves **Run scout** in place. **Finished** goes back to **Ready** when the user closes it or a new run starts.
@@ -219,3 +219,11 @@ The exact wording of small messages, how the watcher is cut loose on each system
 - **The app remembers a closed result by when its run started,** because run numbers begin again after **Clear everything**.
 - **A real run was stopped and continued** on 2026-12-29 with a made-up profile and one job, in folders with a space, a quote, an accent and brackets in their names. It was stopped while the resume was being written, went on with the same run, and ended with one resume ready and nothing refused.
 - **`inbox save` takes many emails at once.** In the first run with a real mailbox (2026-12-29) the mail helper read 33 alerts and then tried to save them with one script, which the permission list refused. The helper is now told the exact form of the command, and the card gives the real reason when email was not read.
+
+## See this run
+Added on 2026-12-29. **See ready jobs** opened the whole **Send** list, so after a run you could not tell what that run had done.
+
+- **What it shows:** the jobs the last finished run found, scored or wrote a resume for. Jobs that were filtered out stay under **Filtered out**. The database already has all of it: when a job was found, and an event with the run's number for each change of status.
+- **Where:** in the jobs table that is already there, as one more filter, **This run**. A second table was ruled out, because a job would be on the page twice and both copies would have to change together. Headings inside the table were ruled out, because they mean nothing once the table is sorted or on its second page.
+- **The button** clears the search and picks the filter. The filter opens with the next step first, and the sort the user had comes back with another filter. It lasts until the next run ends, and is hidden, like the button, when a run did nothing.
+- **New** marks a job the last run found, in every filter. A job that waits for the next run now says **Waiting**, so that "New" has one meaning.

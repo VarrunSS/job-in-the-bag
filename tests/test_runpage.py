@@ -16,7 +16,7 @@ STEPS = [{"name": n, "mark": m, "detail": d} for n, m, d in zip(
 
 def info(state, **more):
     return {"state": state, "run": 4, "started": "2026-12-29T09:10:00Z", "moved": "2026-12-29T09:20:00Z", "took": 720, "why": "", "resets": "", "redo": "",
-            "steps": STEPS if state in ("running", "quiet", "elsewhere", "paused", "finished") else [], "ready": 2, "shortlisted": 5, "new": 31,
+            "steps": STEPS if state in ("running", "quiet", "elsewhere", "paused", "finished") else [], "ready": 2, "shortlisted": 5, "new": 31, "jobs": 33,
             "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None} | more
 
 
@@ -45,7 +45,7 @@ class CardTest(unittest.TestCase):
         self.says(html, "The scout has not run yet.", ">Run scout<")
         self.assertEqual(self.acts(html), ["start"])
         last = {"when": "2026-12-28T09:10:00Z", "new": 1, "ready": 2}
-        self.says(self.card("ready", last=last), "28 Dec", "1 new job, 2 resumes ready")
+        self.says(self.card("ready", last=last), "28 Dec", "1 new job, 2 resumes written")
         self.says(self.card("ready", last=last | {"new": 0, "ready": 0}), "no new jobs")
 
     def test_running(self):
@@ -83,14 +83,15 @@ class CardTest(unittest.TestCase):
 
     def test_finished(self):
         html = self.card("finished")
-        self.says(html, "The scout is finished", "2 resumes ready", "31 new jobs", "It took 12 minutes")
+        self.says(html, "The scout is finished", "2 resumes written", "31 new jobs", "See this run", "It took 12 minutes")
         self.assertEqual(self.acts(html), ["see", "close"])
-        html = self.card("finished", ready=0, new=0, took=30, pages_waiting=9, notes=[
+        html = self.card("finished", ready=0, new=0, jobs=0, took=30, pages_waiting=9, notes=[
             {"code": "mail", "why": "no mail tool"}, {"code": "refused", "names": ["Bash", "<b>odd</b>"]}, {"code": "budget"}, {"code": "new one"}])
         self.says(html, "No new jobs. It took less than a minute", "9 jobs wait for their page to be read", ">Continue in Claude<",
                   "Your email was not read. Connect Gmail", "run another command", "&lt;b&gt;odd", "cost limit")
         self.assertEqual(self.acts(html), ["pages", "close"])
         self.says(self.card("finished", ready=0, new=0), "No new jobs since the last run")
+        self.assertNotIn("See this run", self.card("finished", ready=0, new=5, jobs=0))      # all five were filtered out
         html = self.card("finished", notes=[{"code": "mail", "why": "saving was <b>refused</b>"}])      # Gmail itself was fine
         self.says(html, "Your email was not read: saving was &lt;b&gt;refused&lt;/b&gt;. The next run looks back over those days.")
         self.assertNotIn("Connect Gmail", html)

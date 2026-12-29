@@ -20,11 +20,12 @@ let page;
 function open(card, chip = null) {
   const on = {}, sent = [], attrs = { "data-scout": "1" };
   const parent = { postMessage: m => sent.push(m) }, line = { textContent: "" };
-  page = { sent, attrs, line, card, chip };
+  page = { sent, attrs, line, card, chip, search: { value: "azure" } };
   const root = { setAttribute: (k, v) => { attrs[k] = v; }, getAttribute: k => attrs[k] ?? null };
   page.document = {
     documentElement: root, activeElement: null, addEventListener: (k, f) => { on[k] = f; }, importNode: n => n,
-    getElementById: id => (id === "scout" ? page.card : id === "scoutsaid" ? line : null), querySelector: () => chip,
+    getElementById: id => (id === "scout" ? page.card : id === "scoutsaid" ? line : id === "q" ? page.search : null),
+    querySelector: s => (assert.equal(s, "[data-filter-chip=run]"), chip),
   };
   let next = null;
   class DOMParser { parseFromString() { return { getElementById: () => next }; } }
@@ -48,10 +49,10 @@ const tests = {
     assert.equal(p.attrs["data-scout"], "1"); assert.equal(p.document.activeElement.act, "allow");
     assert.deepEqual(p.sent.map(m => m.act), ["later", "open"]);
   },
-  "see ready jobs picks the filter, or asks for the Jobs tab"() {
+  "see this run clears the search and picks the filter, or asks for the Jobs tab"() {
     let picked = 0;
     const c = section(["see"]);
-    open(c, { click() { picked++; }, focus() {}, scrollIntoView() {} }).click(c.buttons[0]);
+    open(c, { click() { assert.equal(page.search.value, ""); picked++; }, focus() {}, scrollIntoView() {} }).click(c.buttons[0]);
     assert.equal(picked, 1); assert.equal(page.sent.length, 0);
     open(c).click(c.buttons[0]);
     assert.equal(page.sent[0].act, "see");

@@ -850,7 +850,7 @@ const SCOUT = {   // what the buttons of the card do
   takeover: () => ask("Close the Claude chat that started this run first. Otherwise both may work on it.", "Take over", "Cancel", () => startScout("--take-over")),
   close: () => { saved.seen = run.started; keep(); look(); },
   later: () => fold(true), open: () => fold(false),
-  see: () => leaving(() => openTab("jobs")), setup: () => leaving(() => openTab("setup")),
+  see: () => leaving(() => { saved.hash = "f=run"; openTab("jobs"); }), setup: () => leaving(() => openTab("setup")),
   guide: () => { openUrl(GUIDE); }, copy: () => copyIt(COMMAND),
   pages: async () => {
     if (!(await runScout(["pages"], "Asking for the job pages..."))) return;

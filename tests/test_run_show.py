@@ -56,6 +56,17 @@ class ShowTest(TailorCase):
         self.submit(a, {})
         self.write(run=a["run_id"], ended=db.iso(NOW + timedelta(minutes=12)))
 
+    def test_a_finished_run_says_how_many_jobs_it_can_show(self):
+        self.finished()
+        before = self.show()["jobs"]
+        conn = db.connect(db_path(self.home))
+        run = db.last_finished_run(conn)
+        for key, status in (("mn:90", "queued"), ("mn:91", "dropped")):
+            db.insert_job(conn, {"key": key, "source": "manual", "company": "A", "role": "B", "status": status}, db.parse_ts(run["started_at"]))
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.show()["jobs"], before + 1)
+
     # ---- the states
 
     def test_first_and_ready(self):

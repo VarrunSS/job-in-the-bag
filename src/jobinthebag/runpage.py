@@ -53,7 +53,7 @@ document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('button[data-scout]');if(!b)return;
   var act=b.getAttribute('data-scout');
   if(act==='later'||act==='open'){rootEl.setAttribute('data-scout',act==='open'?'1':'later');to(act==='open'?'allow':'open');}
-  if(act==='see'){var chip=document.querySelector('[data-filter-chip=ready]');if(chip){chip.click();chip.focus();chip.scrollIntoView({block:'nearest'});return;}}
+  if(act==='see'){var chip=document.querySelector('[data-filter-chip=run]'),q=document.getElementById('q');if(chip){q.value='';chip.click();chip.focus({preventScroll:true});chip.scrollIntoView({block:'start'});return;}}
   tell(act);
 });
 window.addEventListener('message',function(e){
@@ -97,7 +97,7 @@ _NOTES = {
 _TOOLS = {"Bash": "run another command", "PowerShell": "run another command", "Write": "write outside its folders", "Edit": "write outside its folders",
           "Read": "read outside its folders", "WebFetch": "open a web page", "WebSearch": "search the web"}
 _LABELS = {"allow": "Allow and run", "later": "Not now", "open": "Run scout", "start": "Run scout", "stop": "Stop", "continue": "Continue",
-           "takeover": "Take over", "pages": "Continue in Claude", "close": "Close", "again": "Try again", "see": "See ready jobs",
+           "takeover": "Take over", "pages": "Continue in Claude", "close": "Close", "again": "Try again", "see": "See this run",
            "setup": "Continue setup", "guide": "How to install it", "copy": "Copy the command"}
 _MAIN = ("allow", "open", "start", "continue", "again", "see", "setup")
 
@@ -157,7 +157,7 @@ def _last(info: dict[str, Any]) -> str:
     last = info["last"]
     if not last:
         return "The scout has not run yet."
-    found = [_n(last["new"], "new job") if last["new"] else "no new jobs"] + ([_n(last["ready"], "resume") + " ready"] if last["ready"] else [])
+    found = [_n(last["new"], "new job") if last["new"] else "no new jobs"] + ([_n(last["ready"], "resume") + " written"] if last["ready"] else [])
     return f"Last run {_updated(last['when'])}: {', '.join(found)}."
 
 
@@ -190,7 +190,7 @@ def _took(seconds: int) -> str:
 
 def _finished(info: dict[str, Any]) -> str:
     unread = any(n["code"] in ("mail", "mailbox", "source") for n in info["notes"])
-    found = [_n(info["ready"], "resume") + " ready"] if info["ready"] else []
+    found = [_n(info["ready"], "resume") + " written"] if info["ready"] else []
     found.append(_n(info["new"], "new job") if info["new"] else ("no" if found else "No") + " new jobs" + ("" if unread else " since the last run"))
     wait = info["pages_waiting"]
     notes = [_note(f"{_n(wait, 'job waits', 'jobs wait')} for {'its' if wait == 1 else 'their'} page to be read. That works only in a Claude chat.")] if wait else []
@@ -202,7 +202,7 @@ def _finished(info: dict[str, Any]) -> str:
             notes.append(_note(f"Your email was not read: {esc(n['why'].rstrip('.'))}. The next run looks back over those days."))
         elif n["code"] in _NOTES:
             notes.append(_note(_NOTES[n["code"]]))
-    acts = (("see",) if info["ready"] else ()) + (("pages",) if wait else ()) + ("close",)
+    acts = (("see",) if info["jobs"] else ()) + (("pages",) if wait else ()) + ("close",)
     return _top("The scout is finished", [f"{', '.join(found)}. It took {_took(info['took'])}."], acts) + _steps(info) + "".join(notes)
 
 
