@@ -26,6 +26,7 @@ from jobinthebag import (
     resumeedit,
     runlock,
     runner,
+    runpage,
     runshow,
     setupedit,
     skillask,
@@ -119,7 +120,10 @@ def cmd_run_stop(args: argparse.Namespace) -> int:
 
 
 def cmd_run_show(args: argparse.Namespace) -> int:
-    print(json.dumps(runshow.show(get_home(), db.utcnow(), args.seen, args.check)))
+    info = runshow.show(get_home(), db.utcnow(), args.seen, args.check)
+    if args.app:
+        info = {"version": 1, "allow": runner.ALLOW_VERSION, **{k: info[k] for k in ("state", "run", "moved", "ready", "watcher_lost")}, "html": runpage.card(info)}
+    print(json.dumps(info))
     return 0
 
 
@@ -695,6 +699,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_run_start)
     rusub.add_parser("stop", help="stop the scout; it can go on later").set_defaults(func=cmd_run_stop)
     s = rusub.add_parser("show", help="print how the run is going as JSON; changes nothing")
+    s.add_argument("--app", action="store_true", help="print the card of the dashboard app")
     s.add_argument("--seen", type=int, default=0, metavar="N", help="the run whose result you closed")
     s.add_argument("--check", action="store_true", help="also ask Claude whether it is signed in")
     s.set_defaults(func=cmd_run_show)

@@ -794,8 +794,10 @@ def _gap_prompt(g: dict[str, Any], app: bool) -> str:
             f'<div class="small">{esc(who)}</div></div><div class="acts"><button type="button" class="needs-js" {go}>Answer now</button>{later}</div></section>')
 
 
-def render(data: dict[str, Any], app: bool = False, setup: str = "") -> str:
-    """The page. `setup` is the checklist the app shows at the top until the first-time setup is finished."""
+def render(data: dict[str, Any], app: bool = False, setup: str = "", card: bool = True) -> str:
+    """The page. `setup` is the checklist the app shows at the top until the first-time setup is finished; `card` says
+    whether the app may put the scout's card there. An app that knows no card shows the buttons with `noscout`."""
+    from jobinthebag import runpage
     counts, th = data["counts"], data["thresholds"]
     n = counts["ready"]
     heading = (f"{_plural(n, 'resume is', 'resumes are')} ready to send" if n else
@@ -811,8 +813,9 @@ def render(data: dict[str, Any], app: bool = False, setup: str = "") -> str:
               if app else
               f'Updated {_updated(data["updated"])}. Read-only page: changes happen in the terminal; run <code>{esc(data["command_prefix"])} dashboard</code>'
               " to refresh it.")
-    scout = '<button type="button" data-cmd="/jobinthebag:scout">Run scout</button>' if app and not setup else ""
-    app_script = f"<script>{_APP_SCRIPT}</script>\n" if app else ""
+    scout = '<button type="button" class="noscout" data-cmd="/jobinthebag:scout">Run scout</button>' if app and not setup else ""
+    app_script = f"<script>{_APP_SCRIPT}{runpage.SCRIPT}</script>\n" if app else ""
+    css, slot = (runpage.CSS, f"{runpage.SLOT}\n" if card else "") if app else ("", "")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -822,11 +825,11 @@ def render(data: dict[str, Any], app: bool = False, setup: str = "") -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JobInTheBag dashboard</title>
 <script>try{{var t=localStorage.getItem('jobinthebag-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}}catch(e){{}}</script>
-<style>{_CSS}</style>
+<style>{_CSS}{css}</style>
 </head>
 <body>
 <main>
-<header>
+{slot}<header>
 <div><h1>{heading}</h1>
 <div class="muted">{esc(_summary(counts, data["ran_at"]))}</div></div>
 <div class="acts">{scout}<button type="button" id="theme" class="needs-js" aria-label="Colour theme">Theme: Auto</button></div>
@@ -921,7 +924,8 @@ def app_payload(home: Path, now: datetime | None = None, view: str = "jobs") -> 
             data = collect(conn, home, profile, now)
             if not has_resume:
                 data["gaps"]["show"] = False
-            page = render(data, app=True, setup=setuppage.checklist(done) + (note or ""))
+            page = render(data, app=True, setup=setuppage.checklist(done) + (note or ""),
+                          card=done["jobs"] or all(v for k, v in done.items() if k != "jobs"))
         finally:
             conn.close()
     if view != "setup":

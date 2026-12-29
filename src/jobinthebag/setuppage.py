@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from jobinthebag import editkit
+from jobinthebag import editkit, runpage
 from jobinthebag.dashboard import esc
 from jobinthebag.resume.tracer import number_words
 from jobinthebag.setupedit import KEPT, MAX_TEXT
@@ -590,8 +590,10 @@ function sources(){
     acts([button('Finish setup',function(){on.take();boards.take();save('sources',{email:email,senders:on.values,boards:boards.values});},'primary'),later()])];
 }
 function finish(){return [title('You are set up'),
-  p('Now find your first jobs. The scout reads your alerts, checks each job against your preferences and writes resumes for the best ones. It runs in a Claude chat: copy the command and paste it there.'),
-  p(RUN),acts([button('Copy Run scout',function(){send({type:'copy',text:RUN});},'primary'),button('Go to Jobs',function(){send({type:'tab',view:'jobs'});})])];}
+  p('Now find your first jobs. The scout reads your alerts, checks each job against your preferences and writes resumes for the best ones.')]
+    .concat(document.documentElement.getAttribute('data-scout')?[h('section',{id:'scout'}),acts([toJobs()])]:   /* the app puts its card there */
+      [p('It runs in a Claude chat: copy the command and paste it there.'),p(RUN),acts([button('Copy Run scout',function(){send({type:'copy',text:RUN});},'primary'),toJobs()])]);}
+function toJobs(){return button('Go to Jobs',function(){send({type:'tab',view:'jobs'});});}
 
 function offer(){   /* what was cleared can come back, before a new profile is made */
   return h('section',{class:'card kept'},[h('h2',{text:'You have a backup'}),p('Bring it back, or set up a new profile below.','muted')].concat(state.backups.map(function(b){
@@ -609,6 +611,7 @@ function draw(){
   if(reviewing||step==='limits')list.appendChild(parts());
   if(good)list.appendChild(h('p',{class:'won',id:'won',text:(good===won&&before&&!touched&&/^Welcome/.test(won)?'':'\\u2713 ')+good}));
   list.appendChild(card);
+  if(step==='finish')send({type:'scout',act:'show'});
   var top=document.getElementById('now');if(top&&good)top.setAttribute('aria-describedby','won');
   if(reviewing)sum();
   fit();
@@ -625,7 +628,8 @@ window.addEventListener('message',function(e){
 def render(state: dict[str, Any]) -> str:
     """The page for `setupedit.current(home)`."""
     title = "You are ready" if all(v for k, v in state["done"].items() if k != "jobs") else "Set up JobInTheBag"
-    return editkit.page("setup", title, "It stays on this computer, in your own profile folder.", state, "", "", _CSS, _SCRIPT)
+    page = editkit.page("setup", title, "It stays on this computer, in your own profile folder.", state, "", "", _CSS + runpage.CSS, _SCRIPT)
+    return page.replace("</body>", f"{runpage.SAID}<script>{runpage.SCRIPT}</script>\n</body>")
 
 
 def first(what: str) -> str:
@@ -641,7 +645,7 @@ function draw(){list.textContent='';list.appendChild(h('section',{class:'card st
 _CHECKS = (("preferences", "Your preferences", "Where you will work, your lowest salary and the titles you want."),
            ("resume", "Your resume", "Your jobs, bullets and skills, confirmed by you."),
            ("sources", "Where jobs come from", "Job alert emails, company job boards or both."),
-           ("jobs", "Your first jobs", "Run the scout in a Claude chat. Copy the command and paste it there."))
+           ("jobs", "Your first jobs", "Run the scout. It finds jobs that suit you and writes resumes for the best ones."))
 
 
 def checklist(done: dict[str, bool]) -> str:
@@ -653,7 +657,7 @@ def checklist(done: dict[str, bool]) -> str:
     for key, name, about in _CHECKS:
         act = ""
         if key == now:
-            act = ('<button type="button" class="primary" data-cmd="/jobinthebag:scout">Copy Run scout</button>' if key == "jobs" else
+            act = ('<button type="button" class="primary noscout" data-cmd="/jobinthebag:scout">Copy Run scout</button>' if key == "jobs" else
                    '<button type="button" class="primary" data-tab="setup">Continue</button>')
         mark = "\u2713" if done[key] else "\u25cb"
         state = "Done" if done[key] else "To do"

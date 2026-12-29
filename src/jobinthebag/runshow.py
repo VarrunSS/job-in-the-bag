@@ -22,7 +22,7 @@ def show(home: Path, now: datetime, seen: int = 0, check: bool = False) -> dict[
     home, state = Path(home), runlock.read_state(home)
     info: dict[str, Any] = {
         "state": "ready", "run": None, "started": "", "moved": "", "took": 0, "why": "", "resets": "", "redo": "", "steps": [], "ready": 0,
-        "shortlisted": 0, "new": 0, "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "plan", "last": None}
+        "shortlisted": 0, "new": 0, "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None}
     held = runlock.held(home)
     conn = _open(home)
     try:
