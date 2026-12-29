@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(0, "utf-8");
 const state = html.match(/id="state">([\s\S]*?)<\/script>/)[1];
 const script = html.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+export const title = html.match(/<title>(.*?)<\/title>/)[1];
 
 export class Node {
   constructor(tag) { Object.assign(this, { tag, kids: [], attrs: {}, on: {}, text: "", val: undefined, hidden: false, style: {}, scrollTop: 0, disabled: false, checked: false }); }

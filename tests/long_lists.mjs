@@ -1,6 +1,8 @@
 // Long lists scroll in a box of their own. test_long_lists.py sends each page on stdin, with 14 rows in its first list.
 import assert from "node:assert/strict";
-import { Node, openPage, runTests } from "./page_dom.mjs";
+import { Node, openPage as openAt, runTests, title } from "./page_dom.mjs";
+
+const view = title.includes("gaps") ? "view=list" : "", openPage = (hash = "") => openAt([view, hash].filter(Boolean).join("&"));   // Gaps has its list on request
 
 const boxes = p => p.list.querySelectorAll(".rows"), long = b => (b.attrs.class ?? "").includes("long");
 const kept = p => p.sent.filter(m => m.type === "state").at(-1)?.hash;
@@ -36,7 +38,7 @@ runTests({
   async "the place survives a reload, with the search"() {
     const p = openPage("q=o"); boxes(p)[0].scrollTop = 120; p.on.scroll();
     await new Promise(done => setTimeout(done, 200));
-    assert.match(kept(p), /^q=o&at=120(\.0)*$/);
+    assert.match(kept(p).replace(/^view=list&/, ""), /^q=o&at=120(\.0)*$/);
   },
   "the app gets the place back"() {
     assert.equal(boxes(openPage("at=120.0"))[0].scrollTop, 120);

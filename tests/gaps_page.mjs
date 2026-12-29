@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { hands, openPage, runTests } from "./page_dom.mjs";
 
-const APP = { "data-sorts": "1" };
+const APP = { "data-sorts": "1" }, LIST = "view=list";   // most tests start from the full list
 function open() {
-  const { id, list, sent, on, parent } = openPage("", null, APP);
+  const { id, list, sent, on, parent } = openPage(LIST, null, APP);
   const page = {
     id, press: t => list.all().find(n => n.tag === "button" && n.textContent === t).onclick(),
     tick: (i, v) => { id(i).checked = v; id(i).onchange(); },
@@ -27,10 +27,10 @@ function twoRoles() {
 }
 
 function helped() {
-  const p = openPage("", null, { ...APP, "data-claude": "1" }), h = hands(p); h.press("Yes"); h.press("Add details to 1");
+  const p = openPage(LIST, null, { ...APP, "data-claude": "1" }), h = hands(p); h.press("Yes"); h.press("Add details to 1");
   return { p, h };
 }
-function sorting(change = null, attrs = APP, hash = "") {
+function sorting(change = null, attrs = APP, hash = LIST) {
   const p = openPage(hash, change, attrs), h = hands(p);
   const row = name => p.list.all().find(n => (n.attrs.class ?? "").split(" ").includes("topic") && n.textContent.includes(name));
   const say = (name, what) => row(name).all().find(n => n.tag === "button" && n.textContent === what).onclick();
@@ -39,7 +39,80 @@ function sorting(change = null, attrs = APP, hash = "") {
 const many = d => { d.topics = [["a", 3], ["b", 2], ["c", 1], ["d", 1]].map(([key, jobs]) => ({ key, name: "Topic " + key, status: "open", jobs, companies: [], texts: ["about " + key] })); };
 const used = d => { many(d); d.topics[0].status = d.topics[1].status = "used"; };
 
+/* One topic at a time: `now` is the topic asked about, `chip` one of the topics to tap. */
+function cards(change = many, attrs = APP, hash = "") {
+  const p = openPage(hash, change, attrs), h = hands(p);
+  const click = label => p.list.all().find(n => n.tag === "button" && (n.attrs["aria-label"] ?? n.textContent).startsWith(label)).onclick();
+  return { p, h, now: () => p.id("now")?.textContent, yes: () => click("Yes to"), no: () => click("No to"), later: () => click("Ask about"), key: (key, more = {}) => p.on.keydown({ key, preventDefault() {}, ...more }),
+    chip: name => p.list.all().find(n => n.attrs["data-tap"] && n.textContent.includes(name)), sorts: () => p.sent.filter(m => m.type === "sort").map(m => m.topic + ":" + m.answer),
+    seg: () => p.list.all().find(n => n.attrs.class === "seg")?.kids.map(k => k.attrs.class ?? "").join() };
+}
+const three = d => { many(d); d.topics[2].jobs = 2; };
+
 const tests = {
+  "the topics several jobs ask for come one at a time"() {
+    const c = cards(); assert.equal(c.now(), "Topic a"); assert.match(c.h.text(), /1 of 2 that matter most/); assert.match(c.h.text(), /Asked by 3 jobs/); assert.match(c.h.text(), /interview\?/);
+    assert.doesNotMatch(c.h.text(), /Topic [bcd]/); assert.equal(c.seg(), "now,");
+    c.yes(); assert.equal(c.now(), "Topic b"); assert.equal(c.p.id("now").focused, true); assert.equal(c.seg(), "y,now"); assert.match(c.h.text(), /Your yeses/); assert.equal(c.h.has("Topic a"), true);
+    assert.deepEqual(c.sorts(), ["a:used"]); assert.equal(c.h.count("save"), 0);
+  },
+  "then the rest are taps, and what is not tapped is not a no"() {
+    const c = cards(); c.no(); c.no(); assert.equal(c.now(), "Tap anything else you have used"); assert.match(c.h.text(), /stays here for another time/);
+    c.chip("Topic c").onclick(); assert.equal(c.chip("Topic c").attrs["aria-pressed"], "true"); assert.equal(c.chip("Topic c").focused, true); assert.equal(c.h.has("Add details to 1"), true);
+    c.chip("Topic c").onclick(); assert.equal(c.chip("Topic c").attrs["aria-pressed"], "false"); assert.deepEqual(c.sorts(), ["a:no", "b:no", "c:used", "c:open"]);
+  },
+  "with nothing asked twice it starts with the taps, and with no taps it says so"() {
+    const c = cards(d => { many(d); d.topics.splice(0, 2); }); assert.equal(c.now(), "Tap what you have used"); assert.equal(c.h.has("Back"), false);
+    const e = cards(d => { many(d); d.topics.splice(1); }); e.yes(); assert.equal(e.now(), "That is all of them"); assert.equal(e.h.has("Add details to 1"), true);
+    assert.match(cards(d => { d.topics = []; }).h.text(), /Nothing new to answer/);
+  },
+  "Y, N and L answer too, but not with Ctrl, held down, or in the list"() {
+    const c = cards(); c.key("y", { ctrlKey: true }); c.key("y", { repeat: true }); c.key("x"); assert.equal(c.now(), "Topic a");
+    c.key("Y"); c.key("n"); assert.deepEqual(c.sorts(), ["a:used", "b:no"]); c.key("y"); assert.equal(c.sorts().length, 2);
+    const l = cards(many, APP, LIST); l.key("y"); assert.equal(l.sorts().length, 0);
+    const d = cards(used, APP, LIST); d.h.press("Add details to 2"); d.key("n"); assert.equal(d.sorts().length, 0);
+  },
+  "Later asks once more at the end, then puts it off"() {
+    const c = cards(three); c.later(); assert.equal(c.now(), "Topic b"); c.yes(); c.no(); assert.equal(c.now(), "Topic a"); assert.match(c.h.text(), /3 of 3/);
+    c.later(); assert.equal(c.now(), "Tap anything else you have used"); assert.match(c.h.text(), /Put off/); assert.deepEqual(c.sorts(), ["a:skip", "b:used", "c:no"]);
+    c.chip("Topic a").onclick(); c.chip("Topic a").onclick(); assert.deepEqual(c.sorts().slice(-2), ["a:used", "a:skip"]);   // off again is put off, not new
+  },
+  "Later on the last one does not ask it again at once"() {
+    const c = cards(); c.no(); c.later(); assert.equal(c.now(), "Tap anything else you have used"); assert.ok(c.chip("Topic b"));
+  },
+  "a topic put off before waits with the taps"() {
+    const c = cards(d => { many(d); d.topics[0].status = "skipped"; }); assert.equal(c.now(), "Topic b"); c.no(); assert.ok(c.chip("Topic a"));
+  },
+  "Back takes the last answer back, from the taps too"() {
+    const c = cards(three); assert.equal(c.h.has("Back"), false); c.later(); c.yes(); c.h.press("Back"); assert.equal(c.now(), "Topic b"); assert.equal(c.h.has("Topic b"), false);
+    c.h.press("Back"); assert.equal(c.now(), "Topic a"); assert.equal(c.seg(), "now,,"); assert.deepEqual(c.sorts(), ["a:skip", "b:used", "b:open", "a:open"]);
+    c.no(); c.no(); c.no(); c.h.press("Back"); assert.equal(c.now(), "Topic c");
+  },
+  "an answer that was not saved is asked again, after the one on screen"() {
+    const c = cards(three); c.no(); c.h.reply({ type: "sorted", ok: false, topics: ["a"], error: "The database is busy" });
+    assert.equal(c.now(), "Topic b"); assert.match(c.h.text(), /Topic a was not saved: The database is busy/);
+    c.no(); assert.equal(c.now(), "Topic a"); c.no(); assert.equal(c.now(), "Topic c"); assert.doesNotMatch(c.h.text(), /not saved/);
+    c.no(); c.chip("Topic d").onclick(); c.h.reply({ type: "sorted", ok: false, topics: ["d"], error: "The database is busy" });
+    assert.equal(c.chip("Topic d").attrs["aria-pressed"], "false"); assert.match(c.h.text(), /Topic d was not saved/);
+  },
+  "all topics can be shown as a list, and the app remembers it"() {
+    const c = cards(); c.yes(); c.h.press("Show all as a list"); assert.match(c.h.last("state").hash, /view=list/); assert.match(c.h.text(), /Topic a: yes/); assert.match(c.h.text(), /Asked by one job/);
+    c.h.press("One at a time"); assert.doesNotMatch(c.h.last("state").hash, /view/); assert.equal(c.now(), "Topic b");
+    const l = cards(many, APP, LIST); assert.equal(l.now(), undefined); assert.equal(l.h.has("One at a time"), true);
+  },
+  "after the details it goes back to where it came from"() {
+    const c = cards(used); c.h.press("Add details to 2"); c.h.press("Back to the topics"); assert.equal(c.now(), "Tap anything else you have used");
+    const l = cards(used, APP, LIST); l.h.press("Add details to 2"); l.h.tick("f-r1"); l.h.press("Save answer"); assert.match(l.h.last("state").hash, /view=list/);
+    l.h.press("Back to the list"); assert.equal(l.h.has("One at a time"), true);
+  },
+  "it says what your facts have already"() {
+    const named = (name, more) => cards(d => { many(d); d.topics[0].name = name; d.skills.splice(1); Object.assign(d.skills[0], { name: "NUnit", aliases: ["N Unit"], placement: [] }, more); }).h.text();
+    assert.match(named("n-unit"), /NUnit is in your Facts already\. A yes can add a bullet/); assert.match(named("NUnit or xUnit testing"), /Your Facts have NUnit\./);
+    assert.doesNotMatch(named("NUnit", { placement: ["skills"] }), /add a bullet/); assert.doesNotMatch(named("NUnits"), /Facts have|in your Facts/);
+  },
+  "an older app reloads after each answer"() {
+    const c = cards(many, {}); c.no(); assert.deepEqual(c.h.saved(), { sort: { a: "no" } }); c.key("n"); assert.equal(c.h.count("save"), 1);
+  },
   "topics are sorted in the list, with no reload"() {
     const { p, h, row, say, said, bar } = sorting(many);
     assert.match(said(), /^4 to sort/); say("Topic a", "No"); say("Topic c", "Later");

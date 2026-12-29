@@ -148,15 +148,20 @@ Banned wording, and the rule that keeps a skill to tech stack or skills lines, a
 
 The **Gaps** tab shows how many topics wait for you: what jobs asked for and your resume did not show. You sort them first, then add details to the yeses.
 
-1. **Sort the list.** Each topic has **Yes**, **No** and **Later**. Topics that more than one job asked for come first. Each answer is saved as you go, and **Change** takes it back.
-2. **Add details to your yeses.** They are asked about one at a time. Each gets a tick when it is saved, and the next one opens.
+1. **Answer the ones that matter most.** Topics that more than one job asked for come one at a time, with who asked. Choose **Yes**, **No** or **Later**, or press Y, N or L. **Why this came up** shows what the review said. Each answer is saved as you go, and **Back** takes the last one back.
+2. **Tap what else you have used.** Topics that one job asked for are shown together. A tap is a yes, and a second tap takes it back. What you do not tap is not a no: it stays for another time.
+3. **Add details to your yeses.** They are asked about one at a time. Each gets a tick when it is saved, and the next one opens.
 
 A bar shows how far you are. A no moves it as far as a yes.
+
+**Show all as a list** puts every topic on one page, each with **Yes**, **No** and **Later**, and **Change** to take an answer back. Use it to say no to a topic that one job asked for. **One at a time** goes back. The app keeps your choice until you close it.
+
+A topic that your facts have already says so, so you can see whether only a bullet is missing.
 
 - **A yes is not on your resume until it has its details.** It waits in **Your yeses**, also after you close the app.
 - **The details** ask where you used it and how well, and saves it as a skill in your facts. You can put it in a bullet too: write a few notes and Claude suggests the place and the words, or choose **Write it myself** to update a bullet you have or add a new one. If you ticked more than one company, choose which one it is for. The text gets the same checks as in Bullets, with the same question about a skill you have not listed, and a new bullet joins every resume track that has that role.
 - **See it in Bullets** opens the bullet your last answer changed.
-- **No** is not asked again. **Later** moves the topic to the end of the list, under **Put off**.
+- **No** is not asked again. **Later** asks once more after the others. Choose it again and the topic waits under **Put off**.
 - **Nothing is tailored again by itself.** To use an answer for a job you have already tailored, run `jobinthebag tailor KEY`.
 - **Undo last save** takes back your last answer, and asks first. After a yes it puts back your facts and bullets too, so it is not offered once either file has changed since. Facts and Bullets do not undo a gap answer, since that would take back only part of it.
 - **Details wait for a scout run**, as in Preferences. Sorting does not touch your files, so you can do it at any time.
