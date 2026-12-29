@@ -298,6 +298,11 @@ def last_finished_run(conn: sqlite3.Connection) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC").fetchone()
 
 
+def finished_runs(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Newest first."""
+    return conn.execute("SELECT * FROM runs WHERE finished_at IS NOT NULL ORDER BY id DESC").fetchall()
+
+
 def finish_run(conn: sqlite3.Connection, run_id: int, now: datetime | None = None, note: str = "") -> None:
     if note:
         conn.execute("UPDATE runs SET finished_at = ?, notes = ? WHERE id = ?",

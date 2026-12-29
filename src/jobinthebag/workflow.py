@@ -68,6 +68,8 @@ DATA_CHANGED = ("profile data changed while the action was open; check it and re
                 "--accept-data-change")
 # Run state markers kept in runs.counts; the report ignores keys starting with "_".
 _EMAIL, _COLLECTED, _FETCHED, _REPORT, _DONE = "_email", "_collected", "_fetched", "_report", "_done_sent"
+_UNREAD = "_unread"   # a source that is switched on could not be read, so the next run looks back past this one
+_MAIL_WHY = "_mail_unread"   # why the mail could not be read
 _PAGES = "_pages"   # the fetch_pages (browser) action was considered this run
 _TAILOR_N, _TAILOR_SKIP = "_tailor_started", "_tailor_skipped"   # auto tailors begun this run; data problem seen
 _BUDGET, _BUDGET_TAILOR = "_budget_hit", "_budget_tailor_left"   # the per-run cost cap stopped model work
@@ -191,9 +193,15 @@ def _find_twin(entries: list[dict[str, Any]], location: str, now: datetime) -> s
 
 
 def _since(conn: sqlite3.Connection, now: datetime) -> datetime:
-    last = db.last_finished_run(conn)
-    prev = db.parse_ts(last["started_at"]) if last else None
-    since = prev - timedelta(days=1) if prev else now - timedelta(days=3)
+    """From a day before the last run that read every source, so a run that was stopped early or could not read the
+    mail hides nothing. At most 7 days."""
+    since = now - timedelta(days=3)
+    for run in db.finished_runs(conn):
+        counts = json.loads(run["counts"])
+        if counts.get(_COLLECTED) and not counts.get(_UNREAD):
+            since = db.parse_ts(run["started_at"]) - timedelta(days=1)
+            break
+        since = db.parse_ts(run["since"])   # no run read everything: where the oldest one began to look
     return max(since, now - timedelta(days=7))
 
 
@@ -216,6 +224,7 @@ def _collect(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
             raws = list(src.collect(since))
         except Exception as e:  # a failing source is reported, the run goes on
             _error(conn, run_id, f"{getattr(src, 'name', 'source')}: {type(e).__name__}: {e}")
+            db.set_count(conn, run_id, _UNREAD, True)
             continue
         for raw in raws:
             try:
@@ -526,6 +535,8 @@ def build_report(conn: sqlite3.Connection, run: sqlite3.Row, home: Path | None =
     em = c.get("email")
     if em:
         lines.append("Email alerts: " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in em.items()))
+    if c.get(_MAIL_WHY):
+        lines.append(f"Your email was not read: {c[_MAIL_WHY]}")
     keys = []
     score_reason: dict[str, str] = {}
     for ev in conn.execute("SELECT key, data FROM events WHERE kind = 'status' ORDER BY id"):
@@ -861,6 +872,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 except JobInTheBagError as e:
                     srcs = []
                     _error(conn, rid, f"sources: {e}")
+                    db.set_count(conn, rid, _UNREAD, True)
                 _collect(conn, home, profile, run, srcs, now)
                 db.set_count(conn, rid, _COLLECTED, True)
                 conn.commit()
@@ -971,11 +983,22 @@ def _check_keys(entries: list[Any], expected: list[str], problems: list[str]) ->
     return seen
 
 
-def _submit_save_emails(result: Any, **_: Any) -> str:
+def _submit_save_emails(result: Any, conn: sqlite3.Connection, action: sqlite3.Row, **_: Any) -> str:
     if not isinstance(result, dict) or not isinstance(result.get("saved"), int) \
             or isinstance(result.get("saved"), bool) or result["saved"] < 0:
         raise _problems(['expected {"saved": <whole number, 0 or more>}'])
+    if "unread" in result:
+        why = " ".join(result["unread"].split())[:120] if isinstance(result["unread"], str) else ""
+        if not why:
+            raise _problems(['unread must be a short reason, such as "no mail tool"'])
+        _mail_unread(conn, action["run_id"], why)
+        return f"your email was not read: {why}"
     return f"{result['saved']} emails saved"
+
+
+def _mail_unread(conn: sqlite3.Connection, run_id: int, why: str) -> None:
+    db.set_count(conn, run_id, _UNREAD, True)
+    db.set_count(conn, run_id, _MAIL_WHY, why)
 
 
 def _submit_judge(conn, home, profile, action, payload, result, now, **_) -> str:
@@ -1211,6 +1234,8 @@ def skip(home: Path, action_id: int, now: datetime | None = None) -> str:
             for j in payload["jobs"]:
                 if _waiting_in(db.get_job(conn, j["key"]), FETCHED):
                     db.set_status(conn, j["key"], SKIPPED, "scoring skipped", rid, now)
+        elif action["kind"] == "save_emails":
+            _mail_unread(conn, rid, "the step was skipped")
         elif action["kind"] == "report":
             db.finish_run(conn, rid, now)
         elif action["kind"] in TAILOR_KINDS:

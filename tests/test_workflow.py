@@ -303,6 +303,7 @@ class EmailAgentMode(WorkflowCase):
     def test_since_is_clamped_to_seven_days(self):
         conn = db.connect(db_path(self.home))
         rid = db.start_run(conn, NOW, NOW - timedelta(days=30))
+        db.set_count(conn, rid, "_collected", True)
         db.finish_run(conn, rid, NOW - timedelta(days=30))
         conn.commit()
         conn.close()

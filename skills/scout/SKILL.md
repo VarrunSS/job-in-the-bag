@@ -26,7 +26,7 @@ Repeat these two steps until the action is `done`:
   - Spawn one `jobinthebag:mail` agent. Its brief is the action's JSON payload.
   - Never search or read the emails yourself: email bodies must not enter this conversation.
   - Submit `{"saved": <n>}` from its reply.
-  - If the user has no mail tool connected, submit `{"saved": 0}` and say so in the report. The `imap` mode in `profile.toml` reads mail without any model; recommend it for scheduled runs.
+  - If the user has no mail tool connected, submit `{"saved": 0, "unread": "no mail tool"}`. Do the same, with a short reason, when the mail could not be searched. The report says so, and the next run looks back further. The `imap` mode in `profile.toml` reads mail without any model; recommend it for scheduled runs.
 - **`judge_titles`**:
   - Decide for each job whether to keep or drop it, from its title, company and location, using the action's `rules`.
   - Keep anything uncertain: scoring it is cheaper than missing it.

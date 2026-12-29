@@ -13,7 +13,7 @@ from jobinthebag.errors import WorkflowError
 from jobinthebag.resume import model
 from tests.resume_fixtures import FakeRunner, render_kw
 from tests.test_tailoring_workflow import FIXED, GOOD, NOW, TailorCase
-from tests.test_workflow import FakeATS, FakeEmail, WorkflowCase, raw
+from tests.test_workflow import BrokenSource, FakeATS, FakeEmail, WorkflowCase, raw
 
 LATER = NOW + timedelta(minutes=5)
 
@@ -563,3 +563,63 @@ class DocsMatchTheCode(unittest.TestCase):
         for rel in ("README.md", "src/jobinthebag/data/profile.example.toml", "docs/architecture.md",
                     "src/jobinthebag/workflow.py", "src/jobinthebag/sources/email_alerts.py", "src/jobinthebag/config.py"):
             self.assertIsNone(re.search("[\u2013\u2014]", (root / rel).read_text(encoding="utf-8")), rel)
+
+
+class LookBackTest(WorkflowCase):
+    """A run that did not read every source must not move the next run's look-back."""
+    profile_text = WorkflowCase.profile_text.replace('mode = "dir"', 'mode = "agent"')
+    DAY = timedelta(days=1)
+
+    def finish(self, now, mail=None, sources=(), skip=False):
+        """One whole run at `now`. Returns its row."""
+        for _ in range(6):
+            a = self.nxt(list(sources), now=now)
+            if a["action"] == "done":
+                break
+            if a["action"] == "save_emails" and skip:
+                workflow.skip(self.home, a["id"], now=now)
+            else:
+                self.submit(a, (mail or {"saved": 0}) if a["action"] == "save_emails" else {}, now=now)
+        return runs(self.home)[-1]
+
+    def since(self, now):
+        self.nxt([], now=now)
+        return db.parse_ts(runs(self.home)[-1]["since"])
+
+    def test_a_run_stopped_before_the_mail_does_not_shorten_the_look_back(self):
+        self.finish(NOW)
+        self.nxt([], now=NOW + 3 * self.DAY)   # its mail step stays open, and the next run closes it as stale
+        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW - self.DAY)
+
+    def test_unread_mail_does_not_shorten_the_look_back(self):
+        self.finish(NOW)
+        run = self.finish(NOW + 3 * self.DAY, {"saved": 0, "unread": "no mail tool"})
+        self.assertTrue(json.loads(run["counts"])["_unread"])
+        self.assertIn("Your email was not read: no mail tool", workflow.last_report(self.home))
+        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW - self.DAY)
+
+    def test_skipping_the_mail_step_counts_as_unread(self):
+        self.finish(NOW)
+        self.finish(NOW + 3 * self.DAY, skip=True)
+        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW - self.DAY)
+
+    def test_a_source_that_failed_counts_as_unread(self):
+        self.finish(NOW)
+        self.finish(NOW + 3 * self.DAY, sources=[BrokenSource()])
+        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW - self.DAY)
+
+    def test_the_look_back_is_never_more_than_seven_days(self):
+        for day in range(10):
+            self.finish(NOW + day * self.DAY, {"saved": 0, "unread": "no mail tool"})
+        self.assertEqual(self.since(NOW + 10 * self.DAY), NOW + 3 * self.DAY)
+
+    def test_a_run_that_read_everything_moves_it(self):
+        self.finish(NOW)
+        self.finish(NOW + 3 * self.DAY)
+        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW + 2 * self.DAY)
+
+    def test_unread_needs_a_reason(self):
+        a = self.nxt([])
+        for bad in ("", "  ", 3, None):
+            with self.subTest(bad=bad), self.assertRaisesRegex(WorkflowError, "unread"):
+                self.submit(a, {"saved": 0, "unread": bad})
