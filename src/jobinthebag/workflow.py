@@ -68,6 +68,7 @@ DATA_CHANGED = ("profile data changed while the action was open; check it and re
                 "--accept-data-change")
 # Run state markers kept in runs.counts; the report ignores keys starting with "_".
 _EMAIL, _COLLECTED, _FETCHED, _REPORT, _DONE = "_email", "_collected", "_fetched", "_report", "_done_sent"
+_DRIVER, _PAUSED = "_driver", "_paused"   # who asked for the last step ("app" or "chat"); when the run was paused, or ""
 _UNREAD = "_unread"   # a source that is switched on could not be read, so the next run looks back past this one
 _MAIL_WHY = "_mail_unread"   # why the mail could not be read
 _PAGES = "_pages"   # the fetch_pages (browser) action was considered this run
@@ -75,6 +76,7 @@ _TAILOR_N, _TAILOR_SKIP = "_tailor_started", "_tailor_skipped"   # auto tailors 
 _BUDGET, _BUDGET_TAILOR = "_budget_hit", "_budget_tailor_left"   # the per-run cost cap stopped model work
 MAX_TRIES = 3                       # tries per tailor or fix action before a job goes to needs_review
 TAILOR_KINDS = ("tailor", "critique", "fix", "recheck")
+RELEASED = {"released": True}        # result of a step put back by a pause: it is issued again
 SET_ASIDE = "set_aside"             # result key of a step closed because the user marked or removed its job
 
 
@@ -752,6 +754,52 @@ def _set_aside_message(key: str, why: str) -> str:
     return f"{key}: {why}, so this step was closed and its result is not used"
 
 
+def _release(conn: sqlite3.Connection, action: sqlite3.Row, now: datetime, reason: str, result: dict[str, Any]) -> str:
+    """Close an open step without its result and put its work back, so the engine issues it again. Never settles a job
+    into a final status, as `skip` does. Returns the key of the job whose resume starts again, or ""."""
+    if _set_aside(conn, action, now):
+        return ""
+    rid, kind, again = action["run_id"], action["kind"], ""
+    if kind == "save_emails":
+        db.set_count(conn, rid, _EMAIL, False)
+    elif kind == "fetch_pages":
+        db.set_count(conn, rid, _PAGES, False)
+        db.set_count(conn, rid, "_jd_chain", [n for n in db.get_counts(conn, rid).get("_jd_chain") or [] if n != "browser"])
+    elif kind == "report":
+        db.set_count(conn, rid, _REPORT, False)
+    elif kind in TAILOR_KINDS:
+        key = json.loads(action["payload"])["key"]
+        job = db.get_job(conn, key)
+        if job is not None and job["status"] in (TAILORING, TAILORED):
+            again = key
+            prev, manual = _cycle_start(conn, key)
+            db.set_status(conn, key, prev, reason, rid, now, flags=_flags(job, add=REQUEST_FLAG if manual else None))
+            for name in ("tailor_started", *(() if manual else (_TAILOR_N,)), *(() if kind == "tailor" else ("tailored",))):
+                db.set_count(conn, rid, name, max(0, db.get_counts(conn, rid).get(name, 0) - 1))
+    db.close_action(conn, action["id"], result, now)
+    return again
+
+
+def pause(home: Path, now: datetime | None = None) -> str:
+    """Stop the open run where it is, to be continued: its open step is put back and the user's files can be edited
+    again. Returns the key of the job whose resume will be written again, or ""."""
+    now = db.to_utc(now) if now else db.utcnow()
+    if not db_path(home).is_file():
+        return ""
+    conn = db.connect(db_path(home))
+    try:
+        run = db.open_run(conn)
+        if run is None:
+            return ""
+        act = db.open_action(conn, run["id"])
+        again = _release(conn, act, now, "run stopped, the resume starts again", RELEASED) if act is not None else ""
+        db.set_count(conn, run["id"], _PAUSED, db.iso(now))
+        conn.commit()
+        return again
+    finally:
+        conn.close()
+
+
 def _close_stale_run(conn: sqlite3.Connection, run: sqlite3.Row, now: datetime) -> None:
     """Close a run that was left open too long. Its open actions are closed as skipped without settling
     their jobs into final statuses; jobs that were mid-tailoring go back to where the cycle began (a manual
@@ -760,13 +808,7 @@ def _close_stale_run(conn: sqlite3.Connection, run: sqlite3.Row, now: datetime) 
     rid = run["id"]
     for a in conn.execute("SELECT * FROM actions WHERE run_id = ? AND submitted_at IS NULL ORDER BY id",
                           (rid,)).fetchall():
-        db.close_action(conn, a["id"], {"skipped": True}, now)
-        key = json.loads(a["payload"]).get("key") if a["kind"] in TAILOR_KINDS else None
-        job = db.get_job(conn, key) if key else None
-        if job is not None and job["status"] in (TAILORING, TAILORED):
-            prev, manual = _cycle_start(conn, key)
-            db.set_status(conn, key, prev, "run closed as stale, redone", rid, now,
-                          flags=_flags(job, add=REQUEST_FLAG if manual else None))
+        _release(conn, a, now, "run closed as stale, redone", {"skipped": True})
     db.finish_run(conn, rid, now, "closed as stale")
     conn.commit()
 
@@ -798,10 +840,11 @@ def _need_a_resume(home: Path, profile: Profile) -> None:
 
 
 def next_action(home: Path, sources: list[Any] | None = None,
-                now: datetime | None = None, resolvers: list[Any] | None = None) -> dict[str, Any]:
+                now: datetime | None = None, resolvers: list[Any] | None = None, driver: str = "chat") -> dict[str, Any]:
     """Do every deterministic step, then return the first action that needs Claude.
     `resolvers` replaces the JD chain in tests. When `sources` is given (tests, the demo) and
-    `resolvers` is not, the chain is empty, so nothing touches the network."""
+    `resolvers` is not, the chain is empty, so nothing touches the network.
+    `driver` is "app" for the run the dashboard app started, else "chat"; it also takes a paused run on."""
     home = Path(home)
     now = db.to_utc(now) if now else db.utcnow()
     profile = load_profile(home)
@@ -822,6 +865,11 @@ def next_action(home: Path, sources: list[Any] | None = None,
             _need_a_resume(home, profile)
             run = db.get_run(conn, db.start_run(conn, _since(conn, now), now))
         rid = run["id"]
+        was = db.get_counts(conn, rid)
+        if was.get(_DRIVER) != driver or was.get(_PAUSED):
+            db.set_count(conn, rid, _DRIVER, driver)
+            db.set_count(conn, rid, _PAUSED, "")
+            conn.commit()
         _backfill_jd_copies(conn, home)
 
         cached: list[Any] = []
