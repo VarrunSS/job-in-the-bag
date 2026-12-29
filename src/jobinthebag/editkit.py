@@ -166,11 +166,12 @@ function changes(was,now){
 }
 
 /* The questions about skills a bullet names that the facts do not confirm, one at a time. yes(learn) saves them all. A question
-   about the headline or summary has no role, and `roles` instead: at least one of them is ticked. */
-function asker(asks,yes,no){
+   about the headline or summary has no role, and `roles` instead: at least one of them is ticked. `what` is what names the
+   skill, when it is a line of skills and not a bullet or text. */
+function asker(asks,yes,no,what){
   var box=h('div',{class:'asker',role:'group',tabindex:'-1','aria-label':'A skill to confirm'}),got=[];
   function next(){
-    var a=asks[got.length],last=got.length===asks.length-1,isNew=a.kind==='new',end=last?' and save':'',top=!a.role,it=top?'text':'bullet';
+    var a=asks[got.length],last=got.length===asks.length-1,isNew=a.kind==='new',end=last?' and save':'',top=!a.role,it=what||(top?'text':'bullet');
     var name=h('input',{type:'text',id:'a-name',maxlength:'@ITEM@',autocomplete:'off'});name.value=a.name;
     var big=h('p',{class:'big'}),why=h('p',{class:'bad',role:'status'}),others=[],known=a.at.filter(function(r){return r!=='*';});
     function took(answer){got.push(answer);if(got.length<asks.length)next();else yes(got);}
@@ -183,11 +184,11 @@ function asker(asks,yes,no){
       big.textContent=top?(isNew?'Have you used '+(n||'it')+'?':'Do you know '+a.name+' well?'):isNew?'Have you used '+(n||'it')+' at '+a.role+'?':a.kind==='role'?'Did you use '+a.name+' at '+a.role+' too?':'Do you know '+a.name+' well from '+a.role+'?';
       go.textContent=isNew?'Yes, add '+(n||'it')+end:a.kind==='role'?'Yes, add '+a.role+end:'Yes, make it strong'+end;}
     name.addEventListener('input',function(){why.textContent='';say();});say();
-    if(isNew||top)others=(top?a.roles:state.roles.map(function(r){return r.name||r;}).filter(function(r){return r!==a.role;})).map(function(r,i){
+    if(isNew||top)others=(a.roles||state.roles.map(function(r){return r.name||r;})).filter(function(r){return r!==a.role;}).map(function(r,i){
       var on=h('input',{type:'checkbox',id:'a-r'+i});on.checked=top&&a.at.indexOf(r)>=0;return {role:r,on:on};});
     box.textContent='';
     [asks.length>1?h('p',{class:'hint',text:'Skill '+(got.length+1)+' of '+asks.length}):null,big,
-      h('p',{class:'hint',text:isNew?'It is not in your skills yet, and '+(top?'your resume':'a bullet')+' can only name skills that are.'
+      h('p',{class:'hint',text:isNew?'It is not in your skills yet, and '+(top?'your resume':'a '+it)+' can only name skills that are.'
         :top?'Your skills say working knowledge, and this needs a skill you know well.':a.kind==='role'?(known.length?'Your skills list it at '+known.join(', ')+' only.':'Your skills list it outside your jobs only.')
         :'Your skills say working knowledge there, and a bullet needs a skill you know well.'}),
       isNew?field('How it should read','a-name',[name]):null,
@@ -195,7 +196,7 @@ function asker(asks,yes,no){
         h('div',{class:'checks'},others.map(function(o){return h('label',{},[o.on,h('span',{text:o.role})]);}))]):null,
       h('p',{class:'hint',text:'Say yes only if you could talk about it in an interview. It is saved as a strong skill.'}),why,
       h('div',{class:'acts'},[go,a.can_skip?button(a.word+' is not a skill',function(){took({word:a.word,skill:false});}):null,
-        button('No, change the '+it,function(){no(a.word);})]),
+        button(what?'No, leave it out':'No, change the '+it,function(){no(a.word);})]),
       a.can_skip?h('p',{class:'hint',text:'If it is not a skill, the '+it+' keeps it as you wrote it, and '+a.word+' is not asked about again.'}):null].forEach(function(n){if(n)box.appendChild(n);});
     if(got.length)shown();
   }
@@ -267,7 +268,8 @@ function helper(o){
 }
 
 /* o: cancel (another word for it), if any, key (what is edited, for draw), label, save (button text), nodes, chips, value(), problem(), change(value),
-   back() (where the focus goes on Cancel), text (the box with the bullet) and help (from helper()), if any, first (the field to start in), ready (it can be saved as it opens). Returns the function to call on any edit. */
+   back() (where the focus goes on Cancel), text (the box with the bullet) and help (from helper()), if any, first (the field to start in), ready (it can be saved as it opens),
+   what (names the skills asked about, see asker) and no(word) (the answer was no). Returns the function to call on any edit. */
 function edit(o){
   asking=null;
   var msg=h('span',{id:'savemsg',role:'status','aria-live':'polite',class:'bad'}),start;
@@ -289,8 +291,9 @@ function edit(o){
       drop();
       if(!asks){msg.textContent='Not saved: '+why;save.focus();return;}
       acts.hidden=true;var q=questions.appendChild(asker(asks,go,function(word){
-        drop();var t=o.text,i=t?t.value.toLowerCase().indexOf(word.toLowerCase()):-1;
-        if(t)t.focus();if(i>=0&&t.setSelectionRange)t.setSelectionRange(i,i+word.length);}));q.shown();});
+        drop();if(o.no){o.no(word);return;}
+        var t=o.text,i=t?t.value.toLowerCase().indexOf(word.toLowerCase()):-1;
+        if(t)t.focus();if(i>=0&&t.setSelectionRange)t.setSelectionRange(i,i+word.length);},o.what));q.shown();});
   }
   acts=h('div',{class:'acts'},[save,button(o.cancel||'Cancel',function(){stopHelp();editor=null;draw();dirty();o.back();}),msg]);
   var node=h('div',{class:'editor',role:'group','aria-label':o.label},[

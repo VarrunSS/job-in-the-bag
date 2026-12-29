@@ -17,7 +17,8 @@ box-shadow:0 1px 3px rgba(0,0,0,.18),0 10px 34px rgba(0,0,0,.14);font-size:15px;
 .sheet p{margin:0;overflow-wrap:anywhere}
 .sheet .who{font-size:27px;font-weight:700;line-height:1.2}
 .sheet .role{font-size:16px;font-weight:600}
-.sheet .stack{margin:2px 0 16px;color:var(--muted)}
+.sheet .stack{color:var(--muted)}
+.sheet .part[data-part^="stack:"],.nostack{margin-bottom:12px}
 .sheet ul{margin:0;padding-left:20px}
 .sheet li{margin:0 0 5px;overflow-wrap:anywhere}
 .part{position:relative;display:flex;gap:16px;align-items:flex-start;margin:0 -12px;padding:5px 12px;border-radius:8px}
@@ -92,13 +93,14 @@ function part(key,name,kids,open,gone){   /* gone: {ask, hint, change}, when it 
   var edit=button(key.indexOf('bullets:')===0?'Change bullets':'Edit',open,'','Edit: '+name),acts=[edit];edit.setAttribute('data-edit',key);
   if(gone){var x=button('Remove',function(){asks(key);},'','Remove: '+name);x.setAttribute('data-remove',key);acts.push(x);}
   acts.forEach(function(b){b.disabled=!!editor;});
-  return h('div',{class:'part'},[body,h('div',{class:'acts'},acts)]);
+  return h('div',{class:'part','data-part':key},[body,h('div',{class:'acts'},acts)]);
 }
-/* o: key, name, kind, watch (the fields), nodes, chips, value, change, need: [field, why] pairs that cannot be empty, save, back */
+/* o: key, name, kind, watch (the fields), nodes, chips, value, change, need: [field, why] pairs that cannot be empty, save, back,
+   what and no (see edit) */
 function form(o){
   var touched=function(){};
   o.watch.forEach(function(n){['input','change'].forEach(function(k){n.addEventListener(k,function(){touched();});});});
-  touched=edit({key:o.key,label:'Edit: '+o.name,save:o.save||'Save',chips:o.chips||[],text:o.text,first:o.first||o.watch[0],
+  touched=edit({key:o.key,label:'Edit: '+o.name,save:o.save||'Save',chips:o.chips||[],text:o.text,what:o.what,no:o.no,first:o.first||o.watch[0],
     nodes:[h('p',{class:'kind',text:o.kind})].concat(o.nodes),value:o.value,change:o.change,
     problem:function(){
       var no=(o.need||[]).filter(function(x){return !x[0].value.trim();})[0];
@@ -163,21 +165,26 @@ function openSection(i){
     nodes:[field('Heading','f-name',[name]),field('Lines','f-lines',[lines],'One on each line.')],
     value:function(){return {was:i,name:name.value.trim(),lines:linesOf(lines)};},change:function(v){return {section:v};},back:i===null?toAdd('add-section'):null});
 }
+function openStack(j){
+  var touched=function(){},stack=chips('stack','Tech stack line of '+j.company,j.stack,'A skill that Facts does not have for this company is asked about.',function(){return known(j.company);},function(){touched();});
+  function there(){by('f-stack');}
+  touched=form({key:'stack:'+j.company,name:'tech stack line of '+j.company,kind:'A starting point: the ones that fit are chosen for each job.',watch:[],chips:[stack],first:{focus:there},
+    nodes:[stack.node],value:function(){return {company:j.company,list:stack.values.slice()};},change:function(v){return {stack:v};},
+    what:'tech stack line',no:function(word){var i=stack.values.indexOf(word);if(i>=0)stack.values.splice(i,1);stack.draw();touched();there();}});
+}
 function openJob(j){   /* j is null for a new one */
-  var x=j||{context:[],stack:[]},touched=function(){},f={company:input('f-company'),position:input('f-position',x.position),location:input('f-location',x.location),
+  var x=j||{context:[]},f={company:input('f-company'),position:input('f-position',x.position),location:input('f-location',x.location),
     start:input('f-start',x.start,7),end:input('f-end',x.end,7),context:area('f-context',x.context.join('\\n'))};
   function at(){return j?j.company:f.company.value.trim();}
-  var stack=chips('stack','Tech stack line',x.stack,'Only skills that Facts has for this company.',function(){return known(at());},function(){touched();});
-  if(!j)f.company.addEventListener('change',stack.draw);
-  touched=form({key:j?'job:'+j.company:'+job',name:j?j.company:'new job',kind:'Goes on every new resume as it is, except the tech stack line, which may be chosen for each job.',
-    watch:(j?[]:[f.company]).concat([f.position,f.location,f.start,f.end,f.context]),chips:[stack],
+  form({key:j?'job:'+j.company:'+job',name:j?j.company:'new job',kind:COPIED,
+    watch:(j?[]:[f.company]).concat([f.position,f.location,f.start,f.end,f.context]),
     need:(j?[]:[[f.company,'name the company first.']]).concat([[f.position,'write the job title first.'],[f.start,'write when it started first.']]),
     nodes:[j?h('div',{class:'field'},[h('h3',{text:j.company}),h('p',{class:'hint',text:'The company cannot be renamed, because your bullets and skills go by its name.'})]):field('Company','f-company',[f.company],'It cannot be renamed later.'),
       half(field('Job title','f-position',[f.position])),half(field('Place','f-location',[f.location])),
       half(field('Start','f-start',[f.start],'2022-03 or 2022')),half(field('End','f-end',[f.end],'Empty for a job you still have.')),
-      field('Lines under the heading','f-context',[f.context],'Such as the client or the team. One on each line.'),stack.node],
+      field('Lines under the heading','f-context',[f.context],'Such as the client or the team. One on each line.')],
     value:function(){return {company:at(),position:f.position.value.trim(),location:f.location.value.trim(),start:f.start.value.trim(),end:f.end.value.trim(),
-      context:linesOf(f.context),stack:stack.values.slice()};},
+      context:linesOf(f.context)};},
     change:function(v){return j?{job:v}:{add_job:v};},back:j?null:toAdd('add-job')});
 }
 
@@ -263,7 +270,13 @@ function job(j){
     part('bullets:'+j.company,'bullets of '+j.company,j.bullets.length?[h('ul',{},j.bullets.map(function(b){
       return h('li',{},[h('span',{text:b.text}),b.id?null:tag('Not in your Bullets','warn')]);}))]
       :[p(n?'No bullets are chosen for this job.':'This job has no bullets yet.','muted'),n?null:h('div',{class:'top'},[button('New bullet',function(){toBullets(j.company,'');})])],function(){openBullets(j);}),
-    j.stack.length?p('Tech stack: '+j.stack.join(', '),'stack'):null].filter(Boolean);
+    stackLine(j)];
+}
+function stackLine(j){
+  var key='stack:'+j.company,name='tech stack line of '+j.company,open=function(){openStack(j);};
+  if(j.stack.length||(editor&&editor.key===key))return part(key,name,[p('Tech stack: '+j.stack.join(', '),'stack')],open);
+  var add=button('Add a tech stack line',open,'','Add a '+name);add.setAttribute('data-edit',key);add.disabled=!!editor;
+  return h('div',{class:'top nostack'},[add]);
 }
 var SHOW={
   summary:function(){return [part('summary','Summary',[p(state.summary)],function(){openTop('summary');})];},

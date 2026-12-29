@@ -58,7 +58,7 @@ class ResumeEditCase(TailorCase):
 
     def job(self, company="Examplecorp", **values):
         j = next(j for j in self.now()["jobs"] if j["company"] == company)
-        return {**{k: v for k, v in j.items() if k != "bullets"}, **values}
+        return {**{k: v for k, v in j.items() if k not in ("bullets", "stack")}, **values}
 
     def contact(self, **values):
         return {"contact": {**self.now()["contact"], **values}}
@@ -214,7 +214,7 @@ class TextParts(ResumeEditCase):
                         {"projects": [{"was": None, "name": "P", "description": "", "lines": [f"On {bad}."]}]},
                         {"education": [{"was": None, "institution": "U", "subject": bad, "degree": "", "start": "", "end": ""}]},
                         {"section": {"was": 0, "name": "Languages", "lines": [bad]}}, {"job": self.job(position=f"{bad} Engineer")},
-                        {"job": self.job(context=[bad])}, {"add_job": {**self.job(), "company": "Newco", "stack": [], "context": ["K8s"]}}):
+                        {"job": self.job(context=[bad])}, {"add_job": {**self.job(), "company": "Newco", "context": ["K8s"]}}):
             with self.subTest(changes=changes):
                 self.refused(changes, "Kubernetes")
 
@@ -457,12 +457,11 @@ class Jobs(ResumeEditCase):
         self.assertEqual(self.ids(), ["ex-1", "ex-6", "ex-2"])
 
     def test_a_job(self):
-        before = self.files()
-        self.save({"job": self.job("Testco", position="Lead Engineer", location="", start="2019-01", end="2022-01", context=["One line."],
-                                   stack=["Docker", "C#"])})
+        before, stack = self.files(), self.stack("Testco")
+        self.save({"job": self.job("Testco", position="Lead Engineer", location="", start="2019-01", end="2022-01", context=["One line."])})
         w = self.track()["work"][1]
         self.assertEqual((w["position"], w["startDate"], w["endDate"], w["summary"], w["techStack"]),
-                         ("Lead Engineer", "2019-01", "2022-01", "One line.", ["Docker", "C#"]))
+                         ("Lead Engineer", "2019-01", "2022-01", "One line.", stack))
         self.assertNotIn("location", w)
         self.assertIn("Lead Engineer, Testco (Jan 2019 to Jan 2022)", self.text())
         self.undone(before)
@@ -474,12 +473,57 @@ class Jobs(ResumeEditCase):
         self.refused({"job": self.job(start="2024-05", end="2023")}, "ends before")
         self.refused({"job": {**self.job(), "company": "Renamed"}}, "Renamed")
 
-    def test_a_stack_item_must_be_confirmed_for_the_company(self):
-        self.refused({"job": self.job(stack=[*self.job()["stack"], "RabbitMQ"])}, "RabbitMQ.*Examplecorp")
-        self.refused({"job": self.job(stack=["Haskell"])}, "Haskell")
+    def stack(self, company="Examplecorp"):
+        return next(j for j in self.now()["jobs"] if j["company"] == company)["stack"]
+
+    def asked(self, items, company="Examplecorp"):
+        before = self.files()
+        with self.assertRaises(NeedsSkill) as e:
+            self.save({"stack": {"company": company, "list": items}})
+        self.assertEqual(self.files(), before)
+        return e.exception.ask
+
+    def test_a_tech_stack_line(self):
+        before = self.files()
+        self.assertEqual(self.save({"stack": {"company": "Testco", "list": ["Docker", "C#"]}}), "saved the tech stack line of Testco")
+        self.assertEqual(self.stack("Testco"), ["Docker", "C#"])
+        self.undone(before)
+        self.save({"stack": {"company": "Testco", "list": []}})
+        self.assertNotIn("techStack", self.track()["work"][1])
+        self.refused({"stack": {"company": "Gone", "list": []}}, "Gone")
+        self.refused({"stack": {"company": "Testco"}}, "exactly these")
+        self.refused({"stack": {"company": "Testco", "list": "C#"}}, "")
+
+    def test_a_skill_of_another_company_is_asked_about(self):
+        items, before = [*self.stack(), "RabbitMQ"], self.files()
+        [ask] = self.asked(items)
+        self.assertEqual((ask["word"], ask["name"], ask["kind"], ask["role"], ask["at"], ask["can_skip"]),
+                         ("RabbitMQ", "RabbitMQ", "role", "Examplecorp", ["Testco"], False))
+        said = self.save({"stack": {"company": "Examplecorp", "list": items}, "learn": [{"word": "RabbitMQ", "name": "RabbitMQ", "roles": []}]})
+        self.assertIn("added RabbitMQ to your skills", said)
+        self.assertEqual(self.stack(), items)
+        self.assertIn("Examplecorp", model.load_facts(self.home / "facts.toml").skills["RabbitMQ"].roles)
+        self.assertRegex(self.now()["last_save"], "Examplecorp back as it was.*RabbitMQ in your facts")
+        self.undone(before)
+
+    def test_a_new_skill_is_asked_about_and_can_be_respelled(self):
+        items = [*self.stack(), "haskel"]
+        [ask] = self.asked(items)
+        self.assertEqual((ask["word"], ask["name"], ask["kind"], ask["roles"]), ("haskel", "Haskel", "new", ["Examplecorp", "Testco", "Samplesoft"]))
+        self.save({"stack": {"company": "Examplecorp", "list": items}, "learn": [{"word": "haskel", "name": "Haskell", "roles": ["Testco"]}]})
+        self.assertEqual(self.stack(), [*items[:-1], "Haskell"])
+        self.assertEqual(model.load_facts(self.home / "facts.toml").skills["Haskell"].roles, ["Examplecorp", "Testco"])
+
+    def test_what_a_yes_cannot_add_to_a_stack_is_refused(self):
+        def refused(items, pattern):
+            self.assertNotIsInstance(self.refused({"stack": {"company": "Examplecorp", "list": items}}, pattern), NeedsSkill)
+        refused(["Kubernetes"], "never-claim")
+        refused(["Haskell", "Kubernetes"], "never-claim")
+        refused(["Haskell (GHC)"], "Haskell")
+        refused([f"Tool{n}" for n in range(11)], "Tool1")
 
     def test_a_new_job_goes_in_by_date(self):
-        new = {"company": "Newco", "position": "Engineer", "location": "", "start": "2020-01", "end": "2020-06", "context": [], "stack": []}
+        new = {"company": "Newco", "position": "Engineer", "location": "", "start": "2020-01", "end": "2020-06", "context": []}
         self.save({"add_job": new})
         self.assertEqual([j["company"] for j in self.now()["jobs"]], ["Examplecorp", "Newco", "Testco", "Samplesoft"])
         self.assertEqual(self.ids("Newco"), [])
@@ -514,7 +558,7 @@ class Jobs(ResumeEditCase):
         self.refused({"remove_job": "Examplecorp"}, "at least one job")
 
     def test_the_only_company_with_bullets_stays(self):
-        new = {"company": "Newco", "position": "Engineer", "location": "", "start": "2025-01", "end": "", "context": [], "stack": []}
+        new = {"company": "Newco", "position": "Engineer", "location": "", "start": "2025-01", "end": "", "context": []}
         self.save({"add_job": new})
         self.save({"remove_job": "Testco"})
         self.save({"remove_job": "Samplesoft"})
@@ -549,7 +593,7 @@ class WordFile(TailorCase):
         self.assertEqual(self.now()["word"], [])
         self.save({"headline": "Engineer"})
         self.save({"bullets": {"company": "Examplecorp", "list": ["ex-1"]}})
-        self.save({"job": self.job(stack=["C#"])})
+        self.save({"stack": {"company": "Examplecorp", "list": ["C#"]}})
         self.assertEqual(self.now()["word"], [])
         self.save(self.contact(phone="1"))
         self.save({"job": self.job(position="Lead Engineer")})

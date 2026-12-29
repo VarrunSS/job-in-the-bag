@@ -40,7 +40,8 @@ Pointing at a part, or reaching it with Tab, shows **Edit**. On a touch screen t
 | Name and contact | name, email, phone, link, city, right to work | copied as it is |
 | Headline, summary | the text | starting point, reworded for each job |
 | Skills | groups, their order, and the skills in them, picked from Facts | starting point, chosen for each job |
-| A job | title, place, dates, context lines, tech stack line | copied, except the tech stack line, which may be chosen for each job |
+| A job | title, place, dates, context lines | copied as it is |
+| A job's tech stack line | its skills, with its own Edit; one that Facts does not have for that company is asked about | starting point, chosen for each job |
 | A job's bullets | which are shown, and their order; not their text | starting point: picked and reworded for each job |
 | Projects, education, other sections | everything; add, remove, reorder | copied as it is |
 

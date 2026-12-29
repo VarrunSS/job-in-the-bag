@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -379,7 +380,7 @@ def _arrange(e: _Edit, value: Any) -> str:
 
 # ---------------------------------------------------------------- jobs
 
-_JOB = "company position location start end context stack"
+_JOB = "company position location start end context"
 
 
 def _find(e: _Edit, company: Any) -> dict[str, Any]:
@@ -393,11 +394,9 @@ def _job_values(e: _Edit, sent: dict[str, Any], company: str, old: dict[str, Any
     shown = _job(old, []) if old else {}
     out = {"position": _kept(sent, shown, "position", lambda v: _line(v, "the job title", need=True)),
            "location": _kept(sent, shown, "location", lambda v: _line(v, "the location")), **_dates(sent, company, shown),
-           "summary": _kept(sent, shown, "context", lambda v: _list(v, "the context lines")),
-           "techStack": _kept(sent, shown, "stack", lambda v: fileedit.words("The tech stack", v))}
+           "summary": _kept(sent, shown, "context", lambda v: _list(v, "the context lines"))}
     _need(out["startDate"], f"{company} needs a start date, such as 2022-03")
     _check(e, _texts(out), _texts(old))
-    _items_ok(e, out["techStack"], old.get("techStack", []), "tech stack lines", company)
     if out["summary"] == summary_lines(old):
         out["summary"] = old.get("summary")
     elif len(out["summary"]) == 1:
@@ -420,9 +419,40 @@ def _set_job(e: _Edit, value: Any) -> str:
     else:
         work.remove(old)
         _by_date(work, new)
-    if {**new, "techStack": 0} != {**old, "techStack": 0}:
+    if new != old:
         e.word = "jobs"
     return f"saved {old['name']}"
+
+
+def _set_stack(e: _Edit, value: Any) -> str:
+    sent = _keys(value, "company list", "a tech stack line")
+    w = _find(e, sent["company"])
+    old, items = w.get("techStack", []), sent["list"]
+    if items != old:
+        items = fileedit.words("The tech stack", items)
+        _check(e, items, old)
+        _items_ok(e, items, old, "tech stack lines", w["name"])
+    e.track["work"][e.track["work"].index(w)] = _put(w, {"techStack": items})
+    return f"saved the tech stack line of {w['name']}"
+
+
+def _stack_asks(e: _Edit, value: dict[str, Any]) -> list[dict[str, Any]]:
+    """What to ask about the skills that keep this line from being saved."""
+    role, lookup, out = value["company"], tracer.skill_lookup(e.facts), []
+    for item in fileedit.words("The tech stack", value["list"]):
+        if item in _find(e, role).get("techStack", []):
+            continue
+        terms, problems = tracer.resolve_item(item, lookup)
+        if problems and not re.search(r"[()]| / ", item):      # one of several names in an item is not asked about
+            out.append({"word": item, "name": item[0].upper() + item[1:] if item.islower() else item, "kind": "new", "at": []})
+        out += [{"word": item, "name": t.skill.name, "kind": "role", "at": t.skill.roles} for t in terms if not t.skill.allowed_in(role)]
+    return [{**a, "role": role, "can_skip": False, "roles": e.companies} for a in out] if len(out) <= skillask.MAX_LEARN else []
+
+
+def _stack_learned(e: _Edit, value: Any, items: list[dict[str, Any]], names: list[str]) -> dict[str, Any]:
+    """The line with each new skill as the facts now call it. One that can be read as it was typed stays."""
+    lookup, said = tracer.skill_lookup(e.facts), {i["word"]: n for i, n in zip(items, names, strict=True) if n}
+    return {**value, "list": [said[x] if x in said and tracer.resolve_item(x, lookup)[1] else x for x in fileedit.words("The tech stack", value["list"])]}
 
 
 def _add_job(e: _Edit, value: Any) -> str:
@@ -491,21 +521,23 @@ _CHANGES: dict[str, Callable[[_Edit, Any], str]] = {
     "contact": _set_contact, "headline": _set_top("label", "the headline", SHORT), "summary": _set_top("summary", "the summary", MOST_SUMMARY),
     "skills": _set_skills, "projects": _set_projects, "education": _set_education, "section": _set_section,
     "remove_section": _remove_section, "arrange": _arrange, "job": _set_job, "add_job": _add_job, "remove_job": _remove_job,
-    "bullets": _set_bullets}
-_ASKS = ("headline", "summary")      # their unknown words are asked about
+    "stack": _set_stack, "bullets": _set_bullets}
+_ASKS = ("headline", "summary", "stack")      # their unknown skills are asked about
 
 
 def _with_skills(start: Callable[[], _Edit], kind: str, value: Any, learn: Any) -> tuple[_Edit, str]:
-    """The headline or summary, with the skills the user confirmed for it."""
-    path = facts_path(start().home)
+    """The headline, summary or a tech stack line, with the skills the user confirmed for it."""
+    path, stack = facts_path(start().home), kind == "stack"
+    role = _keys(value, "company list", "a tech stack line")["company"] if stack else ""
 
     def learned(items: list[dict[str, Any]]) -> tuple[_Edit, str]:
         e = start()
-        after, e.facts, names = skillask.learn(e.text(path), path, e.facts, items, "", set(e.companies), f"{_COMMENT}{e.now:%Y-%m-%d}")
+        after, e.facts, names = skillask.learn(e.text(path), path, e.facts, items, role, set(e.companies), f"{_COMMENT}{e.now:%Y-%m-%d}")
         e.texts[path] = after
-        text, _ = skillask.with_learned(_line(value, f"the {kind}", MOST_SUMMARY, need=True), [], items, names)
+        new = _stack_learned(e, value, items, names) if stack else \
+            skillask.with_learned(_line(value, f"the {kind}", MOST_SUMMARY, need=True), [], items, names)[0]
         said, plain = ", ".join(n for n in names if n), ", ".join(skillask.plain_words(items))
-        return e, (_CHANGES[kind](e, text) + (f". Also added {said} to your skills" if said else "")
+        return e, (_CHANGES[kind](e, new) + (f". Also added {said} to your skills" if said else "")
                    + (f". {plain} will not be asked about again" if plain else ""))
     if learn is not None:
         return learned(skillask.check_learn(learn))
@@ -513,19 +545,19 @@ def _with_skills(start: Callable[[], _Edit], kind: str, value: Any, learn: Any) 
     try:
         return e, _CHANGES[kind](e, value)
     except skillask.Refused as problem:
-        asks = skillask.questions(_line(value, kind, MOST_SUMMARY), [], e.facts, "", " ".join(b.text for b in e.bank), problem.problems, e.companies)
-        skillask.ask_or_refuse(problem, asks, lambda items: learned([{**i, "roles": e.companies[:1]} for i in items]) and None)
+        asks = _stack_asks(e, value) if stack else skillask.questions(_line(value, kind, MOST_SUMMARY), [], e.facts, "", " ".join(b.text for b in e.bank), problem.problems, e.companies)
+        skillask.ask_or_refuse(problem, asks, lambda items: learned([{**i, "roles": [role or e.companies[0]]} for i in items]) and None)
         raise
 
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
-    """Make one change, named by its key in `_CHANGES`; the headline and summary may have "learn" beside them. Raises
+    """Make one change, named by its key in `_CHANGES`; the headline, summary and tech stack may have "learn" beside them. Raises
     JobInTheBagError, leaving every file as it was, on a problem or when the main resume is not the one with hash `base`."""
     home = Path(home)
     kinds = set(changes) - {"learn"} if isinstance(changes, dict) else set()
     _need(len(kinds) == 1 and kinds <= set(_CHANGES), "send one change: " + ", ".join(_CHANGES))
     [kind] = kinds
-    _need("learn" not in changes or kind in _ASKS, "skills can only be added with the headline or the summary")
+    _need("learn" not in changes or kind in _ASKS, "skills can only be added with the headline, the summary or a tech stack line")
     profile = load_profile(home)
     fileedit.check_no_open_step(home, profile, now)
     path = track_json_path(home, profile.tracks[0])
@@ -586,7 +618,7 @@ def _last_save(track: Track, bank: list[model.Bullet], files: list[tuple[Path, P
         if company not in now_jobs:
             return f"This brings back {company}" + (f" and its {_count(len(j['bullets']))} on your resume." if j["bullets"] else ".")
         if j != now_jobs[company]:
-            return f"This puts {company} back as it was."
+            return f"This puts {company} back as it was.{learned}"
     added = [c for c in now_jobs if c not in then_jobs]
     if added:
         return f"This takes away {added[0]}, which you added."

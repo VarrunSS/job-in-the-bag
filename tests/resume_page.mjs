@@ -70,7 +70,7 @@ const tests = {
     const { edit, p } = start(s => { s.known.push({ name: "Hidden one", roles: ["Testco"], skills: false }); });
     const offered = () => p.list.all().filter(n => n.tag === "option").map(n => n.val);
     edit("skills:1"); assert.ok(offered().includes("RabbitMQ")); assert.ok(!offered().includes("Hidden one"));
-    const q = start(); q.edit("job:Examplecorp"); const o = q.p.list.all().filter(n => n.tag === "option").map(n => n.val);
+    const q = start(); q.edit("stack:Examplecorp"); const o = q.p.list.all().filter(n => n.tag === "option").map(n => n.val);
     assert.ok(!o.includes("RabbitMQ")); assert.ok(o.includes("REST APIs"));
   },
   "a project is added, changed and removed"() {
@@ -92,12 +92,27 @@ const tests = {
   "a job, whose company stays"() {
     const { h, edit, p, remove, yes } = start(); edit("job:Testco"); assert.equal(p.id("f-company"), null);
     h.type("f-position", "Lead"); h.type("f-context", "One.\nTwo."); h.press("Save");
-    const j = h.saved().job; assert.deepEqual([j.company, j.position, j.start, j.context], ["Testco", "Lead", "2019-06", ["One.", "Two."]]); assert.ok(j.stack.includes("C#"));
+    const j = h.saved().job; assert.deepEqual([j.company, j.position, j.start, j.context], ["Testco", "Lead", "2019-06", ["One.", "Two."]]); assert.equal("stack" in j, false);
     assert.equal("bullets" in j, false);
     h.reply({ type: "saved", ok: false, error: "no" }); h.press("Cancel");
     h.press("+ Job"); h.type("f-company", "Newco"); h.type("f-position", "Dev"); h.type("f-start", "2025"); h.press("Save"); assert.equal(h.saved().add_job.company, "Newco");
     h.reply({ type: "saved", ok: false, error: "no" }); h.press("Cancel");
     remove("job:Testco"); assert.match(h.text(), /5 bullets are removed from Bullets too/); yes(); assert.deepEqual(h.saved(), { remove_job: "Testco" });
+  },
+  "the tech stack line has its own Edit"() {
+    const { h, p, edit } = start(); edit("stack:Testco"); assert.match(h.text(), /tech stack line of Testco|chosen for each job/i);
+    assert.equal(p.id("f-stack").focused, true);
+    h.type("f-stack", "Bun"); h.press("Save"); assert.equal(h.saved().stack.company, "Testco"); assert.ok(h.saved().stack.list.includes("C#")); assert.equal(h.saved().stack.list.at(-1), "Bun");
+    const ask = { word: "Bun", name: "Bun", kind: "new", role: "Testco", at: [], can_skip: false, roles: ["Examplecorp", "Testco"] };
+    h.reply({ type: "saved", ok: false, error: "x", ask: [ask] });
+    assert.match(h.text(), /Have you used Bun at Testco\?/); assert.match(h.text(), /tech stack line can only name skills/); assert.match(h.text(), /anywhere else\?Examplecorp(?!Testco)/); assert.doesNotMatch(h.text(), /bullet can/);
+    h.press("Yes, add Bun and save"); assert.deepEqual(h.saved().learn, [{ word: "Bun", name: "Bun", roles: [] }]);
+    h.reply({ type: "saved", ok: false, error: "x", ask: [ask] }); h.press("No, leave it out");
+    assert.doesNotMatch(h.text(), /Bun/); assert.equal(h.buttons("Save")[0].disabled, true); assert.equal(p.id("f-stack").focused, true);
+  },
+  "a job without a tech stack line can get one"() {
+    const { h } = start(s => { s.jobs[1].stack = []; }); h.press("Add a tech stack line");
+    h.type("f-stack", "C#"); h.press("Save"); assert.deepEqual(h.saved(), { stack: { company: "Testco", list: ["C#"] } });
   },
   "the last job and the last skills group cannot be removed"() {
     const { by } = start(s => { s.jobs.length = 1; s.skills.length = 1; });
