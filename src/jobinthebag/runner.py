@@ -122,7 +122,9 @@ def command(claude: str, python: str, script: Path, home: Path) -> list[str]:
              f"JOBINTHEBAG_HOME is {home.as_posix()}. Write a result file with the Write tool, always as {work}/<action id>/result.json, "
              "then submit it with a command of its own. You can write nowhere else, and any other command is refused. Nobody can answer a question.")
     return [*_program(claude), "-p", "--model", "sonnet", "--permission-mode", "dontAsk", "--setting-sources", "",
-            "--plugin-dir", str(script.parent.parent), "--add-dir", str(home), "--allowedTools", *allowed, "--disallowedTools", *denied,
+            "--plugin-dir", str(script.parent.parent), "--add-dir", str(home),
+            # As JSON: the lists of --allowedTools break at a bracket in a folder name.
+            "--settings", json.dumps({"permissions": {"allow": allowed, "deny": denied}}),
             "--append-system-prompt", extra, "--output-format", "stream-json", "--verbose"]
 
 
@@ -310,7 +312,9 @@ def watch(home: Path) -> int:
         try:
             end = _with_claude(home, state)
         finally:
-            _finish(home, state, end, was)
+            if procs.end(state["claude"]):
+                _finish(home, state, end, was)
+            # Else no end is written: the run is not over, and `stop` tries again and says so.
     return 0
 
 
@@ -323,27 +327,29 @@ def _with_claude(home: Path, state: dict[str, Any]) -> str:
     p = subprocess.Popen(command(claude, sys.executable, engine_script(), home), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          cwd=folder, env={**os.environ, "PYTHONUTF8": "1"}, text=True, encoding="utf-8", errors="replace", **how)
     state["claude"] = procs.look(p.pid)
-    runlock.write_state(home, state)
     assert p.stdin and p.stdout and p.stderr
     readers = [threading.Thread(target=heard.out, args=(p.stdout,), daemon=True), threading.Thread(target=heard.err, args=(p.stderr,), daemon=True)]
-    for r in readers:
-        r.start()
-    with contextlib.suppress(OSError):
-        p.stdin.write(f"/{SKILL}\n")
-        p.stdin.close()
     clock, end = Clock(time.time()), ""
-    while p.poll() is None and not end:
-        time.sleep(0.5)
-        clock.look(time.time())
-        if (folder / "stop").exists():
-            end = "stopped"
-        elif heard.skills is not None and SKILL not in heard.skills:
-            end = "no_skill"
-        if state["asleep"] != clock.naps or state["refused"] != heard.refused:
-            state["asleep"], state["refused"] = clock.naps, list(heard.refused)
-            runlock.write_state(home, state)
-    if end:
-        procs.end(state["claude"])
+    try:
+        runlock.write_state(home, state)
+        for r in readers:
+            r.start()
+        with contextlib.suppress(OSError):
+            p.stdin.write(f"/{SKILL}\n")
+            p.stdin.close()
+        while p.poll() is None and not end:
+            time.sleep(0.5)
+            clock.look(time.time())
+            if (folder / "stop").exists():
+                end = "stopped"
+            elif heard.skills is not None and SKILL not in heard.skills:
+                end = "no_skill"
+            if state["asleep"] != clock.naps or state["refused"] != heard.refused:
+                state["asleep"], state["refused"] = clock.naps, list(heard.refused)
+                runlock.write_state(home, state)
+    finally:
+        if p.poll() is None and not procs.end(state["claude"]):
+            p.kill()
     for r in readers:
         r.join(3)      # a program Claude left behind may keep the pipe open
     state["refused"], state["resets"] = list(heard.refused), heard.resets

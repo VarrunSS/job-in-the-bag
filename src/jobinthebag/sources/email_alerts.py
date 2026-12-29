@@ -99,6 +99,7 @@ class EmailAlertsSource:
         self.parsed = self.skipped = self.failed = 0
         self.skipped_old = self.skipped_unknown = 0
         self.errors = []
+        self.unread = ""      # why the mailbox, or part of it, was not read
         self.new_mail_state = None
         cutoff = to_utc(since)
         jobs: dict[str, RawJob] = {}
@@ -152,10 +153,12 @@ class EmailAlertsSource:
         env_name = self.imap.get("imap_password_env", "")
         folder = self.imap.get("imap_folder") or DEFAULT_IMAP_FOLDER
         if not user or not env_name or not self.senders:
+            self.unread = "the imap settings are not complete"
             self.errors.append("imap mode needs imap_user, imap_password_env and senders in profile.toml")
             return
         password = self._env.get(env_name, "")
         if not password:
+            self.unread = f"the environment variable {env_name} is not set"
             self.errors.append(f"environment variable {env_name} is not set; it must hold the mailbox "
                                f"app password (see docs/architecture.md)")
             return
@@ -185,6 +188,7 @@ class EmailAlertsSource:
                 try:
                     raw = _fetch_peek(conn, uid)
                 except Exception as exc:
+                    self.unread = "a message could not be loaded"
                     self.errors.append(f"message {uid}: fetch failed, {type(exc).__name__}")
                     break
                 try:
@@ -197,6 +201,7 @@ class EmailAlertsSource:
                 highest = uid
             self.new_mail_state = (validity, highest)
         except Exception as exc:
+            self.unread = "the mailbox could not be opened or searched"
             self.errors.append(f"mailbox {host}: {type(exc).__name__}: {str(exc).replace(password, '***')}")
         finally:
             if conn is not None:

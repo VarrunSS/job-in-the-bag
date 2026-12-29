@@ -778,7 +778,7 @@ const COMMAND = "/jobinthebag:scout";
 const CHAT = "claude://code/new?q=%2Fjobinthebag%3Ascout";   // the one link that is not a web address; nothing a page sends gets into it
 const GUIDE = "https://code.claude.com/docs/en/setup";
 const GOING = ["running", "quiet", "elsewhere"];
-const run = { html: "", state: "", id: 0, ready: 0, allow: 0 };   // what the last look found
+const run = { html: "", state: "", started: "", ready: 0, allow: 0 };   // what the last look found
 let looks = 0, looking = false, timer = 0, checked = false, signedOut = false, cleaned = false, acting = false;
 let loads = 0, behind = false;   // whether the job list on the page is from before something the run did
 
@@ -787,7 +787,7 @@ async function look({ first = false, check = false } = {}) {
   clearTimeout(timer);
   const mine = ++looks, sure = check || signedOut || run.state === "first";   // asking Claude about its sign-in takes a moment
   looking = true;
-  const r = await engine(["run", "show", "--app", "--seen", String(Number.isInteger(saved.seen) ? saved.seen : 0), ...(sure ? ["--check"] : [])]);
+  const r = await engine(["run", "show", "--app", ...(typeof saved.seen === "string" ? ["--seen", saved.seen] : []), ...(sure ? ["--check"] : [])]);
   if (mine !== looks) return;
   looking = false;
   let now = null;
@@ -798,7 +798,7 @@ async function look({ first = false, check = false } = {}) {
   }
   const ready = Number.isInteger(now.ready) ? now.ready : 0;
   if (!first && GOING.includes(run.state) && (!GOING.includes(now.state) || ready > run.ready)) behind = true;
-  Object.assign(run, { html: now.html, state: String(now.state), id: Number.isInteger(now.run) ? now.run : 0, ready, allow: Number.isInteger(now.allow) ? now.allow : 0 });
+  Object.assign(run, { html: now.html, state: String(now.state), started: String(now.started ?? ""), ready, allow: Number.isInteger(now.allow) ? now.allow : 0 });
   if (sure) { checked = true; signedOut = run.state === "blocked"; }
   if (shown === view && ["jobs", "setup"].includes(view)) tell({ type: "card", html: run.html });
   if (now.watcher_lost && !cleaned) {   // the program that watched the run was ended: put its open step back
@@ -848,7 +848,7 @@ const SCOUT = {   // what the buttons of the card do
   again: () => run.state === "blocked" ? look({ check: true }) : startScout(),
   stop: () => runScout(["stop"], "Stopping the scout..."),
   takeover: () => ask("Close the Claude chat that started this run first. Otherwise both may work on it.", "Take over", "Cancel", () => startScout("--take-over")),
-  close: () => { saved.seen = run.id; keep(); look(); },
+  close: () => { saved.seen = run.started; keep(); look(); },
   later: () => fold(true), open: () => fold(false),
   see: () => leaving(() => openTab("jobs")), setup: () => leaving(() => openTab("setup")),
   guide: () => { openUrl(GUIDE); }, copy: () => copyIt(COMMAND),

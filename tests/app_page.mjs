@@ -101,7 +101,7 @@ async function preferences(options) {
 
 const PLUGINS = { "other@x": [{ installPath: "D:\\other" }], "jobinthebag@jobinthebag": [{ installPath: "D:\\new" }] };
 const setupPage = (profile, html = "setup") => ({ out: JSON.stringify({ version: 1, view: "setup", html: `<html lang="en">${html}`, out_dir: "D:\\out", profile, prompt: "SORT:" }) });
-const card = (state, more = {}) => ({ out: JSON.stringify({ version: 1, allow: 1, state, run: 4, moved: "", ready: 0, watcher_lost: false, html: `<section id="scout">${state}</section>`, ...more }) });
+const card = (state, more = {}) => ({ out: JSON.stringify({ version: 1, allow: 1, state, run: 4, started: "2026-12-29T01:00:00Z", moved: "", ready: 0, watcher_lost: false, html: `<section id="scout">${state}</section>`, ...more }) });
 const jobsPage = () => ({ out: JSON.stringify({ version: 1, view: "jobs", html: '<html lang="en"><section id="scout"></section>jobs', out_dir: "D:\\out", gaps: 3 }) });
 function asks(answer, opts = {}) {   // a stand-in for asking Claude
   const s = async () => {}; s.asked = [];
@@ -687,7 +687,7 @@ const tests = {
   async "the jobs open with the card in them"() {
     const app = await open({ replies: { "run show": [card("running")], "dashboard --app": [jobsPage()] } });
     assert.match(app.front().srcdoc, /data-scout="1"/); assert.match(app.front().srcdoc, /<section id="scout">running<\/section>/);
-    assert.deepEqual(app.runs, ["show --app --seen 0"]);
+    assert.deepEqual(app.runs, ["show --app"]);
   },
   async "an engine without the card keeps the copy button and says nothing"() {
     const app = await open({ replies: { "dashboard --app": [jobsPage()] } });
@@ -696,7 +696,7 @@ const tests = {
   },
   async "the sign-in is looked at once, and each time while it is missing"() {
     const app = await open({ replies: { "run show": [card("ready"), card("blocked"), card("blocked"), card("ready"), card("ready")] } });
-    assert.deepEqual(app.runs, ["show --app --seen 0", "show --app --seen 0 --check"]); assert.deepEqual(app.cards().at(-1), "blocked");
+    assert.deepEqual(app.runs, ["show --app", "show --app --check"]); assert.deepEqual(app.cards().at(-1), "blocked");
     await app.scout("again"); assert.match(app.runs.at(-1), /--check$/); assert.equal(app.runs.length, 3);
     await app.scout("again"); assert.match(app.runs.at(-1), /--check$/);
     app.$("refresh").onclick(); await app.settle(); assert.doesNotMatch(app.runs.at(-1), /--check$/);
@@ -713,7 +713,7 @@ const tests = {
   async "allow sends the number of the list that was shown"() {
     const app = await open({ replies: { "run show": [card("first", { allow: 3 }), card("first", { allow: 3 }), card("running")], "run start": [{ out: "started" }] } });
     app.runs.length = 0; await app.scout("allow");
-    assert.deepEqual(app.runs, ["start --allow 3", "show --app --seen 0"]); assert.equal(app.cards().at(-1), "running"); assert.equal(app.polls.length, 1);
+    assert.deepEqual(app.runs, ["start --allow 3", "show --app"]); assert.equal(app.cards().at(-1), "running"); assert.equal(app.polls.length, 1);
   },
   async "start and continue start it, and a refusal is said"() {
     const app = await open({ replies: { "run show": [card("ready"), card("ready"), card("running"), card("paused"), card("paused")],
@@ -736,7 +736,7 @@ const tests = {
     const held = [], app = await open({ replies: { "run show": [card("ready"), card("ready"), card("running")], "run start": [{ out: "started", held }] } });
     app.runs.length = 0; await app.scout("start"); await app.scout("start");
     held.shift()(); await app.settle();
-    assert.deepEqual(app.runs, ["start", "show --app --seen 0"]);
+    assert.deepEqual(app.runs, ["start", "show --app"]);
   },
   async "it looks every 3 seconds while a run goes, one look at a time"() {
     const held = [], app = await open({ replies: { "run show": [card("running"), { ...card("running"), held }, card("quiet"), card("elsewhere"), card("finished")] } });
@@ -793,7 +793,7 @@ const tests = {
   async "close is remembered and sent along"() {
     const app = await open({ replies: { "run show": [card("finished"), card("ready"), card("ready")] } });
     await app.scout("close");
-    assert.equal(app.runs[1], "show --app --seen 4"); assert.equal(app.kept.at(-1).seen, 4);
+    assert.equal(app.runs[1], "show --app --seen 2026-12-29T01:00:00Z"); assert.equal(app.kept.at(-1).seen, "2026-12-29T01:00:00Z");
   },
   async "not now is remembered until the card is opened again"() {
     const app = await open({ replies: { "run show": Array.from({ length: 9 }, () => card("first")), "dashboard --app": [jobsPage(), jobsPage()] } });

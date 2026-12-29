@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -36,6 +37,11 @@ class CommandTest(unittest.TestCase):
         self.assertIn("-p", self.cmd)
         self.assertNotIn("bypass", " ".join(self.cmd))
         self.assertNotIn("--dangerously", " ".join(self.cmd))
+
+    def test_the_rules_go_as_json(self):
+        self.assertFalse([a for a in self.cmd if "llowed" in a and a.startswith("--")])      # that list breaks at a bracket in a folder name
+        rules = json.loads(self.cmd[self.cmd.index("--settings") + 1])
+        self.assertEqual(rules, {"permissions": {"allow": self.allowed, "deny": self.denied}})
 
     def test_mail_is_read_only(self):
         mail = {a.rsplit("__", 1)[1] for a in self.allowed if "Gmail" in a}
@@ -208,6 +214,42 @@ class RunTest(RunCase):
         s = self.over()
         self.assertEqual((s["run"], s["end"]), (1, "ended"))       # Claude ended before the report was in
 
+    def spare_this_program(self):
+        """The watcher ran in here, so ending it would end the tests."""
+        runlock.write_state(self.home, {**self.state(), "watcher": None})
+
+    def test_a_claude_that_cannot_be_ended_is_not_called_stopped(self):
+        self.plan.write_text(json.dumps([SCOUT, ["wait", 30]]), encoding="utf-8")
+        folder = runlock.run_dir(self.home)
+        folder.mkdir()
+        with mock.patch.dict(os.environ, {runlock.KEY: "k" * 64}), mock.patch.object(procs, "end", return_value=False):
+            watcher = threading.Thread(target=runner.watch, args=(self.home,))
+            watcher.start()
+            self.until(lambda: self.state().get("claude"), "Claude")
+            (folder / "stop").touch()
+            watcher.join(30)
+            self.spare_this_program()
+            self.assertFalse(self.state()["ended"])
+            with self.assertRaisesRegex(JobInTheBagError, "could not be ended"):
+                runner.stop(self.home)
+        self.assertEqual(runner.stop(self.home), "the scout has stopped")
+
+    def test_nothing_is_left_when_the_watcher_fails(self):
+        self.plan.write_text(json.dumps([["wait", 30]]), encoding="utf-8")
+        runlock.run_dir(self.home).mkdir()
+        write, claude = runlock.write_state, []
+
+        def full(home, state):
+            if state["claude"] and not claude:
+                claude.append(state["claude"])
+                raise PermissionError("no")
+            write(home, state)
+        with mock.patch.dict(os.environ, {runlock.KEY: "k" * 64}), mock.patch.object(runlock, "write_state", full), self.assertRaises(PermissionError):
+            runner.watch(self.home)
+        self.spare_this_program()
+        self.assertFalse(procs.alive(claude[0]))
+        self.assertTrue(self.state()["ended"])
+
     def test_stop_with_nothing_running(self):
         self.assertEqual(runner.stop(self.home), "the scout is not running")
         self.assertFalse(runlock.run_dir(self.home).exists())
@@ -334,6 +376,24 @@ class RunTest(RunCase):
         other_program(self, runlock.run_dir(self.home) / "lock")
         with self.assertRaisesRegex(JobInTheBagError, "already running"):
             self.go(SCOUT, DONE)
+
+
+@unittest.skipIf(sys.platform == "win32", "Windows ends the whole tree itself")
+class FamilyTest(unittest.TestCase):
+    def test_a_program_in_a_group_of_its_own_is_ended_too(self):
+        code = "import subprocess, sys, time\nprint(subprocess.Popen(['sleep', '60'], start_new_session=True).pid, flush=True)\ntime.sleep(60)"
+        p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        child = procs.look(int(p.stdout.readline()))
+        threading.Thread(target=p.wait, daemon=True).start()
+        self.assertTrue(procs.alive(child))
+        self.assertTrue(procs.end(procs.look(p.pid)))
+        self.assertFalse(procs.alive(child))
+        p.stdout.close()
+
+    def test_a_change_of_time_zone_is_not_another_program(self):
+        me = procs.look(os.getpid())
+        with mock.patch.dict(os.environ, TZ="Asia/Tokyo"):
+            self.assertTrue(procs.alive(me))
 
 
 class SleepTest(unittest.TestCase):

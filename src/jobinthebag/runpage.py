@@ -89,6 +89,7 @@ _WHY = {
 }
 _NOTES = {
     "mail": "Your email was not read. Connect Gmail in Claude's settings, or use the imap mode, which needs no connector.",
+    "mailbox": "Your mailbox was not read. Check the password variable and the imap settings in profile.toml. The report of the run says what went wrong.",
     "source": "One of your job sources could not be read. The next run looks back far enough to make up for it.",
     "budget": "The run reached its cost limit. The jobs that are left wait for the next run.",
 }

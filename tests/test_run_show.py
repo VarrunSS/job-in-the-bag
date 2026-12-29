@@ -64,7 +64,7 @@ class ShowTest(TailorCase):
         self.agree()
         self.assertEqual(self.show()["state"], "ready")
         self.finished(collected=5, duplicates=2)
-        info = self.show(seen=1)
+        info = self.show(seen=db.iso(NOW))
         self.assertEqual((info["state"], info["last"]), ("ready", {"when": db.iso(NOW), "new": 3, "ready": 0}))
 
     def test_running(self):
@@ -149,13 +149,31 @@ class ShowTest(TailorCase):
         self.write(ended=db.iso(NOW), end="stopped")
         self.assertEqual(self.show()["state"], "ready")
 
+    def test_a_start_that_failed_with_an_old_run_left_open(self):
+        self.agree()
+        self.add_job()
+        self.next()
+        workflow.pause(self.home, now=NOW)
+        late = 60 * 20
+        self.write(run=1, ended=db.iso(NOW + timedelta(minutes=late)), end="offline")
+        info = self.show(late + 1)
+        self.assertEqual((info["state"], info["why"], info["run"]), ("paused", "offline", None))
+
+    def test_an_old_failure_is_not_shown_after_a_later_run(self):
+        self.agree()
+        self.write(ended=db.iso(NOW - timedelta(minutes=5)), end="offline")
+        a = self.next(driver="chat")
+        self.submit(a, {})
+        self.assertEqual(self.show()["state"], "ready")
+
     def test_finished(self):
         self.agree()
         self.finished(collected=31)
         info = self.show()
         self.assertEqual((info["state"], info["run"], info["took"], info["new"]), ("finished", 1, 720, 31))
         self.assertEqual({m for m, _ in self.steps(info)}, {"done"})
-        self.assertEqual(self.show(seen=1)["state"], "ready")
+        self.assertEqual(self.show(seen=info["started"])["state"], "ready")
+        self.assertEqual(self.show(seen=db.iso(NOW - timedelta(days=1)))["state"], "finished")      # numbers start again after Clear everything
 
     def test_nothing_new_is_not_an_error(self):
         self.agree()
@@ -238,6 +256,12 @@ class ShowTest(TailorCase):
         self.finished(_mail_unread="no mail tool", _unread=True, _budget_hit=True)
         self.write(run=1, ended=db.iso(NOW), refused=["Bash"])
         self.assertEqual(self.show()["notes"], [{"code": "mail"}, {"code": "refused", "names": ["Bash"]}, {"code": "budget"}])
+        p = self.home / "profile.toml"
+        text = p.read_text(encoding="utf-8")
+        self.assertEqual(text.count("[sources.email_alerts]\nenabled = false"), 1)
+        p.write_text(text.replace("[sources.email_alerts]\nenabled = false", '[sources.email_alerts]\nenabled = true\nmode = "imap"\nsenders = ["a@example.com"]\n'
+                                  'imap_user = "me@example.com"\nimap_password_env = "JOBINTHEBAG_TEST_PW"'), encoding="utf-8")
+        self.assertEqual(self.show()["notes"][0], {"code": "mailbox"})
 
     def test_it_writes_nothing(self):
         def tree():

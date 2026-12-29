@@ -17,8 +17,8 @@ _STEP_OF = {"save_emails": 0, "judge_titles": 0, "fetch_pages": 1, "score": 2, "
 _FRESH = timedelta(hours=12)      # how long the end of a run that never began is worth showing
 
 
-def show(home: Path, now: datetime, seen: int = 0, check: bool = False) -> dict[str, Any]:
-    """`seen` is the run whose result the user closed. `check` also asks Claude whether it is signed in, when nothing runs."""
+def show(home: Path, now: datetime, seen: str = "", check: bool = False) -> dict[str, Any]:
+    """`seen` is when the run started whose result the user closed; its number may come again after Clear everything. `check` also asks Claude whether it is signed in, when nothing runs."""
     home, state = Path(home), runlock.read_state(home)
     info: dict[str, Any] = {
         "state": "ready", "run": None, "started": "", "moved": "", "took": 0, "why": "", "resets": "", "redo": "", "steps": [], "ready": 0,
@@ -41,7 +41,8 @@ def show(home: Path, now: datetime, seen: int = 0, check: bool = False) -> dict[
     ended = db.parse_ts(_text(state.get("ended")) or None)
     if state and not ended:
         return {**info, "state": "paused", "why": "ended", "watcher_lost": True}
-    if ended and state.get("run") is None and state.get("end") not in ("", "stopped") and now - ended < _FRESH:
+    later = info["last"] and db.parse_ts(info["last"]["when"]) >= ended if ended else False      # a run was finished since
+    if ended and not later and state.get("end") not in ("", "stopped") and now - ended < _FRESH:
         return {**info, "state": "paused", "why": _text(state["end"]), "resets": _text(state.get("resets"))}
     if why := runner.missing(home, check=False):
         return {**info, "state": "blocked", "why": why}
@@ -75,7 +76,7 @@ def _text(value: Any) -> str:
 
 
 def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], held: bool, profile: Profile, home: Path, now: datetime,
-         seen: int) -> sqlite3.Row | None:
+         seen: str) -> sqlite3.Row | None:
     """Fill in what the database says about the run to show. Returns that run, if any."""
     last = db.last_finished_run(conn)
     if last is not None:
@@ -86,7 +87,7 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
         run = None      # the next run closes it
     if run is None:
         ours = last is not None and state.get("run") == last["id"] and state.get("ended") and not state.get("end")
-        if held or not ours or last["id"] <= seen:
+        if held or not ours or last["started_at"] == seen:
             return None
         info["state"] = "finished"
         began, ended = db.parse_ts(_text(state.get("started")) or None), db.parse_ts(_text(state.get("ended")))
@@ -95,7 +96,7 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     counts = json.loads(run["counts"])
     moved = runner.last_moved(conn, run)
     info.update(run=run["id"], started=run["started_at"], moved=db.iso(moved), new=_new(counts), ready=counts.get("ready", 0),
-                shortlisted=counts.get("shortlisted", 0), pages_waiting=workflow.waiting_pages(conn, profile), notes=_notes(counts, state))
+                shortlisted=counts.get("shortlisted", 0), pages_waiting=workflow.waiting_pages(conn, profile), notes=_notes(counts, state, profile))
     info["steps"] = _steps(5 if info["state"] == "finished" else _at(conn, home, profile, run, counts), _details(conn, home, profile, run, counts))
     if held or info["state"] == "finished":
         return run
@@ -162,7 +163,8 @@ def _resumes(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
     return f"{begun} of {total}" + (f", {workflow._clean_text(job['company'])}" if job is not None else "")
 
 
-def _notes(counts: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
+def _notes(counts: dict[str, Any], state: dict[str, Any], profile: Profile) -> list[dict[str, Any]]:
     refused = [n for n in state.get("refused") or [] if isinstance(n, str)] if isinstance(state.get("refused"), list) else []
-    notes: list[dict[str, Any]] = [{"code": "mail"}] if counts.get(workflow._MAIL_WHY) else [{"code": "source"}] if counts.get(workflow._UNREAD) else []
+    mail = "mailbox" if profile.sources.get("email_alerts", {}).get("mode") == "imap" else "mail"
+    notes: list[dict[str, Any]] = [{"code": mail}] if counts.get(workflow._MAIL_WHY) else [{"code": "source"}] if counts.get(workflow._UNREAD) else []
     return notes + ([{"code": "refused", "names": refused}] if refused else []) + ([{"code": "budget"}] if counts.get(workflow._BUDGET) else [])

@@ -4,12 +4,13 @@ import unittest
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
+from unittest import mock
 
 from jobinthebag import costs, db, fileedit, outcomes, workflow
 from jobinthebag.config import db_path, load_profile
 from jobinthebag.errors import WorkflowError
 from tests.test_jd_chain_workflow import jobs
-from tests.test_tailoring_workflow import FIXED, NOW, SEND, TailorCase
+from tests.test_tailoring_workflow import FIXED, GOOD, NOW, SEND, TailorCase
 from tests.test_workflow import PROFILE, FakeEmail, WorkflowCase, raw
 
 SOON = NOW + timedelta(minutes=5)
@@ -172,6 +173,32 @@ class PauseTailoring(Looks, TailorCase):
         outcomes.mark(self.home, key, "applied", now=NOW)
         self.assertEqual(self.pause(), "")
         self.assertEqual(self.job(key)["status"], "applied")
+
+    def test_a_result_on_its_way_when_the_run_stops_is_refused(self):
+        self.add_job()
+        a = self.nxt()
+        inside = workflow._HANDLERS["tailor"]
+
+        def slow(**kw):
+            workflow.pause(self.home, SOON)
+            return inside(**kw)
+        with mock.patch.dict(workflow._HANDLERS, tailor=slow), self.assertRaisesRegex(WorkflowError, "stopped"):
+            self.submit(a, self.plan_result(a, GOOD))
+        self.assertEqual(self.statuses(), {"shortlisted": 1})
+        self.assertTrue(self.counts()[workflow._PAUSED])
+
+    def test_a_next_on_its_way_when_the_run_stops_gives_no_step(self):
+        self.add_job()
+
+        class Slow(FakeEmail):
+            def collect(me, since):
+                workflow.pause(self.home, SOON)
+                return []
+        with self.assertRaisesRegex(WorkflowError, "stopped"):
+            workflow.next_action(self.home, sources=[Slow([])], now=NOW)
+        self.assertEqual(self.rows("SELECT id FROM actions"), [])
+        self.assertEqual(self.statuses(), {"shortlisted": 1})
+        self.assertEqual(self.nxt()["action"], "tailor")
 
     def test_the_driver_is_the_last_one_that_asked(self):
         self.add_job()

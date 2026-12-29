@@ -28,21 +28,38 @@ def end(who: Any, wait: float = 5.0) -> bool:
     """End this program and every program it started. True when it is gone. Another program with its number is left alone."""
     if not alive(who):
         return True
-    pid = who["pid"]
+    pid, everyone = who["pid"], [who]
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False, creationflags=NO_WINDOW)
     else:
-        with contextlib.suppress(OSError):
-            if os.getpgid(pid) == pid:
-                os.killpg(pid, signal.SIGKILL)      # it leads the group its programs are in
-            else:
-                os.kill(pid, signal.SIGKILL)
+        everyone = [who, *_freeze(pid)]
+        for one in reversed(everyone):
+            with contextlib.suppress(OSError):
+                os.kill(one["pid"], signal.SIGKILL)
     until = time.monotonic() + wait
-    while alive(who):
+    while any(alive(one) for one in everyone):
         if time.monotonic() > until:
             return False
         time.sleep(0.1)
     return True
+
+
+def _freeze(pid: int) -> list[dict[str, Any]]:
+    """Hold a program and all that came from it still, so that none can start another. Returns those that came from it.
+    They are found by who started whom, as some of them may lead a group of their own."""
+    family, new = [pid], [pid]
+    while new:
+        for one in new:
+            with contextlib.suppress(OSError):
+                os.kill(one, signal.SIGSTOP)
+        try:
+            r = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=False)
+        except OSError:
+            break
+        pairs = [(int(a), int(b)) for a, b in (line.split() for line in r.stdout.splitlines() if len(line.split()) == 2)]
+        new = [a for a, b in pairs if b in family and a not in family]
+        family += new
+    return [found for one in family[1:] if (found := look(one))]
 
 
 def _born(pid: int) -> str:
@@ -68,7 +85,7 @@ def _born(pid: int) -> str:
             k.CloseHandle(handle)
     try:
         r = subprocess.run(["ps", "-o", "stat=,lstart=", "-p", str(pid)], capture_output=True, text=True, check=False,
-                           env={**os.environ, "LC_ALL": "C"})
+                           env={**os.environ, "LC_ALL": "C", "TZ": "UTC"})
     except OSError:
         return ""
     stat, _, born = r.stdout.strip().partition(" ")

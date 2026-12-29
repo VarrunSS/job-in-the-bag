@@ -212,3 +212,8 @@ The exact wording of small messages, how the watcher is cut loose on each system
 - **Without the command line, or signed out,** the card also offers to copy the command for a Claude chat, so nobody loses what they had before.
 - **The engine tells the app which version of the permission list the card shows,** and the app sends that number back with the yes.
 - **An open run without a watcher counts as lost** when the database says the app drives it, also when `state.json` is gone.
+- **The permission list goes to Claude as JSON** (`--settings`). Tried on 2026-12-29: `--allowedTools` breaks at a bracket in a folder name, such as `Program Files (x86)`, and then refuses everything.
+- **A mailbox that could not be read in the `imap` mode counts as unread mail too,** so the next run looks back past it and the card says so.
+- **On macOS and Linux, Stop holds every program that came from Claude still before it ends them,** also one with a group of its own. The engine refuses a step or a result that was on its way when the run stopped.
+- **When Claude cannot be ended, no end is written,** so the card never says stopped for a Claude that goes on.
+- **The app remembers a closed result by when its run started,** because run numbers begin again after **Clear everything**.

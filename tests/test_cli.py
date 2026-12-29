@@ -177,6 +177,12 @@ class CLITests(unittest.TestCase):
         self.assertFalse(parse(["submit", "1", "--json", "{}"]).accept_data_change)
         self.assertTrue(parse(["submit", "1", "--json", "{}", "--accept-data-change"]).accept_data_change)
 
+    def test_the_flag_that_takes_changed_data_cannot_be_shortened(self):
+        from jobinthebag.cli import build_parser
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            build_parser().parse_args(["submit", "1", "--json", "{}", "--accept"])
+        self.assertTrue(build_parser().parse_args(["submit", "1", "--json", "{}", "--accept-data-change"]).accept_data_change)
+
     def test_doctor_imap_mode_checks_the_password_variable(self):
         self.run_cli("init")
         p = self.home / "profile.toml"

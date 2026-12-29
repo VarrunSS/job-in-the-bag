@@ -2,7 +2,7 @@
 import imaplib
 import tempfile
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from jobinthebag import db, workflow
@@ -241,9 +241,23 @@ class ImapInTheWorkflow(WorkflowCase):
         self.assertIn("Source errors:", a["text"])
         self.assertIn("email_alerts: environment variable JOBINTHEBAG_IMAP_PASSWORD is not set", a["text"])
 
-    def now(self, hours=0):
-        from datetime import timedelta
+    def test_mail_that_was_not_read_is_looked_for_again(self):
+        broken = {"no password": lambda: self.make(FakeImap({}), env={}), "no sign-in": lambda: self.make(FakeImap({}, login_error="no")),
+                  "a message that does not load": lambda: self.make(FakeImap({5: (LINKEDIN, alert(3))}, fail_fetch=[5]))}
+        for n, (name, make) in enumerate(broken.items()):
+            with self.subTest(name=name):
+                now = self.now(hours=48 * n)
+                self.finish_run(make(), now)
+                conn = db.connect(db_path(self.home))
+                try:
+                    counts = db.get_counts(conn, db.last_finished_run(conn)["id"])
+                    self.assertTrue(counts.get(workflow._UNREAD))
+                    self.assertTrue(counts.get(workflow._MAIL_WHY))
+                    self.assertLess(workflow._since(conn, now), now - timedelta(days=1, hours=1))       # past this run
+                finally:
+                    conn.close()
 
+    def now(self, hours=0):
         from tests.test_workflow import NOW
         return NOW + timedelta(hours=hours)
 

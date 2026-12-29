@@ -91,6 +91,7 @@ class CardTest(unittest.TestCase):
                   "Your email was not read", "run another command", "&lt;b&gt;odd", "cost limit")
         self.assertEqual(self.acts(html), ["pages", "close"])
         self.says(self.card("finished", notes=[{"code": "source"}]), "could not be read")
+        self.says(self.card("finished", notes=[{"code": "mailbox"}]), "Your mailbox was not read")
 
     def test_blocked(self):
         for why, words, buttons in (("no_profile", "Set up your profile first", ["setup"]), ("no_resume", "Add your resume first", ["setup"]),
@@ -139,7 +140,7 @@ class PagesTest(TailorCase):
 
     def test_run_show_for_the_app(self):
         got = self.run_show("--app")
-        self.assertEqual(set(got), {"version", "allow", "state", "run", "moved", "ready", "watcher_lost", "html"})
+        self.assertEqual(set(got), {"version", "allow", "state", "run", "started", "moved", "ready", "watcher_lost", "html"})
         self.assertEqual((got["version"], got["state"]), (1, "first"))
         self.assertIn('id="scout"', got["html"])
         self.assertIn("steps", self.run_show())

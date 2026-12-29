@@ -70,6 +70,7 @@ DATA_CHANGED = ("profile data changed while the action was open; check it and re
 _EMAIL, _COLLECTED, _FETCHED, _REPORT, _DONE = "_email", "_collected", "_fetched", "_report", "_done_sent"
 _DRIVER, _PAUSED = "_driver", "_paused"   # who asked for the last step ("app" or "chat"); when the run was paused, or ""
 _UNREAD = "_unread"   # a source that is switched on could not be read, so the next run looks back past this one
+_STOPPED = "this run was stopped in the meantime; do not go on with it"
 _MAIL_WHY = "_mail_unread"   # why the mail could not be read
 _PAGES_ONLY = "_pages_only"   # a run that only reads the pages that the app's run left waiting
 _PAGES = "_pages"   # the fetch_pages (browser) action was considered this run
@@ -246,6 +247,8 @@ def _collect(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
                                               "failed") if isinstance(getattr(src, k, None), int)}
         if stats:
             db.set_count(conn, run_id, "email", stats)
+        if getattr(src, "unread", ""):
+            _mail_unread(conn, run_id, src.unread)
         for msg in getattr(src, "errors", None) or []:
             _error(conn, run_id, f"{getattr(src, 'name', 'source')}: {msg}")
         conn.commit()
@@ -596,6 +599,8 @@ def _gaps_report(conn: sqlite3.Connection, run: sqlite3.Row, c: dict[str, Any]) 
 
 def _new_action(conn: sqlite3.Connection, run_id: int, kind: str, payload: dict[str, Any],
                 now: datetime) -> sqlite3.Row:
+    if db.get_counts(conn, run_id).get(_PAUSED):      # stopped while this `next` was at work
+        raise WorkflowError(_STOPPED)
     aid = db.create_action(conn, run_id, kind, payload, now)
     action = db.get_action(conn, aid)
     return action
@@ -1356,6 +1361,10 @@ def submit(home: Path, action_id: int, result: Any, now: datetime | None = None,
         msg = _HANDLERS[action["kind"]](conn=conn, home=home, profile=profile, action=action,
                                         payload=payload, result=result, now=now,
                                         render_kw=render_kw, accept_data_change=accept_data_change)
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")      # nobody can pause the run between this look and the commit
+        if db.get_action(conn, action["id"])["submitted_at"]:  # type: ignore[index]
+            raise WorkflowError(_STOPPED)
         db.close_action(conn, action["id"], result, now)
         conn.commit()
         return msg

@@ -122,7 +122,7 @@ def cmd_run_stop(args: argparse.Namespace) -> int:
 def cmd_run_show(args: argparse.Namespace) -> int:
     info = runshow.show(get_home(), db.utcnow(), args.seen, args.check)
     if args.app:
-        info = {"version": 1, "allow": runner.ALLOW_VERSION, **{k: info[k] for k in ("state", "run", "moved", "ready", "watcher_lost")}, "html": runpage.card(info)}
+        info = {"version": 1, "allow": runner.ALLOW_VERSION, **{k: info[k] for k in ("state", "run", "started", "moved", "ready", "watcher_lost")}, "html": runpage.card(info)}
     print(json.dumps(info))
     return 0
 
@@ -678,7 +678,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("next", help="do the automatic steps and print the next action")
     s.add_argument("--json", action="store_true", help="print the action as one line of JSON")
     s.set_defaults(func=cmd_next)
-    s = sub.add_parser("submit", help="submit the result of an action")
+    s = sub.add_parser("submit", help="submit the result of an action", allow_abbrev=False)
     s.add_argument("action_id", type=int)
     g = s.add_mutually_exclusive_group(required=True)
     g.add_argument("--file", help="JSON file with the result")
@@ -705,7 +705,7 @@ def build_parser() -> argparse.ArgumentParser:
     rusub.add_parser("stop", help="stop the scout; it can go on later").set_defaults(func=cmd_run_stop)
     s = rusub.add_parser("show", help="print how the run is going as JSON; changes nothing")
     s.add_argument("--app", action="store_true", help="print the card of the dashboard app")
-    s.add_argument("--seen", type=int, default=0, metavar="N", help="the run whose result you closed")
+    s.add_argument("--seen", default="", metavar="WHEN", help="when the run started whose result you closed")
     s.add_argument("--check", action="store_true", help="also ask Claude whether it is signed in")
     s.set_defaults(func=cmd_run_show)
     rusub.add_parser("pages", help="let the next scout in a Claude chat read the waiting job pages, and nothing else").set_defaults(func=cmd_run_pages)
