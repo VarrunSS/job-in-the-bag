@@ -99,7 +99,7 @@ class CLITests(unittest.TestCase):
         before = (self.home / "profile.toml").read_bytes()
         change = json.dumps({"base": self.profile_base(), "changes": {"tailor": 81}})
         code, out, _ = self.run_cli("profile", "set", "--json", change)
-        self.assertEqual((code, out.strip()), (0, "saved: Tailor at"))
+        self.assertEqual((code, out.strip()), (0, "saved: Write a resume at"))
         self.assertTrue(page.is_file())
         self.assertEqual(json.loads(self.run_cli("profile", "show")[1])["values"]["tailor"], 81)
         self.assertEqual(self.run_cli("profile", "undo")[0], 0)

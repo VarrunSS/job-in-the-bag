@@ -47,7 +47,7 @@ recheck = "low_score"                # after a fix: "always" = recheck every fix
                                      # "never" = a fix that passes the honesty check goes straight to ready
 
 [limits]
-fetch_per_run = 15
+fetch_per_run = 15                   # job descriptions read per run; the other jobs wait for the next run
 judge_per_action = 40
 score_per_action = 15
 tailor_per_run = 3                   # automatic tailors per run; `jobinthebag tailor KEY` is outside this cap
@@ -75,6 +75,7 @@ stale_hours = 12                     # a run left open longer than this is close
 
 [export]
 auto_export = false                  # true: render the PDF as soon as a job is ready; false: `jobinthebag export KEY`
+auto_score = 75                      # with auto_export: only jobs scoring this or more, never below thresholds.tailor
 paper = "A4"                         # "A4" or "Letter"
 renderer = "auto"                    # "auto" (Chrome, Edge or Chromium, then typst, then HTML only),
                                      # "chromium", "typst" or "html"

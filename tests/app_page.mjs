@@ -663,7 +663,7 @@ const tests = {
   async "a save whose reload fails says it was saved and can be refreshed"() {
     const bad = { code: 1, err: "error: database is locked\n" };
     const again = await preferences({ replies: {
-      "profile set": [{ out: "saved: Tailor at\n" }], "dashboard --app": [undefined, undefined, bad] } });
+      "profile set": [{ out: "saved: Write a resume at\n" }], "dashboard --app": [undefined, undefined, bad] } });
     again.edited(); again.save(); await again.settle();
     assert.match(again.$("msg").textContent, /^Saved.*[Dd]atabase is locked/);
     assert.equal(again.$("frame").hidden, true);

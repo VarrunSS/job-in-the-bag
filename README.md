@@ -255,6 +255,8 @@ Your settings are in `~/.jobinthebag/profile.toml`. The [example profile](src/jo
 | `[thresholds] shortlist` | `55` | Jobs scoring this or higher are shortlisted |
 | `[thresholds] tailor` | `70` | Shortlisted jobs scoring this or higher get a tailored resume |
 | `[limits] tailor_per_run` | `3` | Most resumes tailored automatically in one run |
+| `[limits] fetch_per_run` | `15` | Most job descriptions read in one run. The other jobs wait for the next one |
+| `[export] auto_export` | `false` | Exports a resume as soon as it is ready, when the job scores `auto_score` (`75`) or more |
 | `[jd] chain` | `["boards"]` | Where job descriptions come from. Add `"browser"` to let Claude read public job pages |
 | `[costs] max_per_run` | `0` (no limit) | Stops starting new model work at this estimated cost, in US dollars |
 

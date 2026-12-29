@@ -83,6 +83,7 @@ RENDERERS = ("auto", "chromium", "typst", "html")
 @dataclass
 class Export:
     auto_export: bool = False      # render the PDF as soon as a job is ready
+    auto_score: int = 75           # with auto_export: only jobs scoring this or more, and never below thresholds.tailor
     paper: str = "A4"              # "A4" or "Letter"
     renderer: str = "auto"         # "auto", "chromium", "typst" or "html"
     file_name: str = ""            # exported file name without extension; "" means <Name>_Resume
@@ -529,6 +530,8 @@ def parse_profile(data: dict[str, Any]) -> Profile:
             errors.append(f"thresholds.{key} must be between 0 and 100")
     if p.review.recheck not in RECHECKS:
         errors.append(f"review.recheck must be one of {list(RECHECKS)}")
+    if not 0 <= p.export.auto_score <= 100:
+        errors.append("export.auto_score must be between 0 and 100")
     if p.export.paper not in PAPERS:
         errors.append(f"export.paper must be one of {list(PAPERS)}")
     if p.export.renderer not in RENDERERS:

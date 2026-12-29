@@ -1,12 +1,15 @@
 """The Preferences page of the desktop app: a form that asks its parent window to save."""
 import json
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from jobinthebag import dashboard, prefspage, profileedit
+from jobinthebag import dashboard, db, prefspage, profileedit, scoreline
+from jobinthebag.config import db_path
 from tests.resume_fixtures import copy_home
 
 NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
@@ -35,7 +38,44 @@ class PrefsPageTest(unittest.TestCase):
         state = profileedit.current(self.home)
         html = prefspage.render(state)
         block = re.search(r'<script type="application/json" id="state">(.*?)</script>', html, re.S).group(1)
-        self.assertEqual(json.loads(block), {"base": state["base"], "values": state["values"]})
+        self.assertEqual(json.loads(block), {"base": state["base"], "values": state["values"], "scores": []})
+
+    def test_the_runs_section(self):
+        html = self.page()
+        runs = html.split('<section class="card runs">')[1].split("</section>")[0]
+        for name in ("shortlist", "tailor", "auto_score", "auto_export", "fetch_per_run", "tailor_per_run"):
+            self.assertEqual(html.count(f' id="f-{name}"'), 1, name)
+            self.assertIn(f' id="f-{name}"', runs)
+        self.assertEqual(runs.count('type="range"'), 5)
+        self.assertIn("More resumes per run means higher cost.", runs)
+        self.assertNotIn("$", runs)
+        self.assertIn('min="40" max="100"', runs)
+        self.assertIn('id="f-fetch_per_run" min="1" max="50"', runs)
+        self.assertIn('id="f-tailor_per_run" min="1" max="10"', runs)
+
+    def test_no_class_of_the_jobs_list_on_the_line(self):
+        self.assertNotIn(".mark{", dashboard._CSS)
+        self.assertNotIn("className='job'", scoreline.SCRIPT)
+
+    def test_values_from_the_file_are_never_out_of_reach(self):
+        html = self.page(shortlist=30, fetch_per_run=80, tailor_per_run=12)
+        self.assertEqual(html.count('min="0" max="100"'), 3)
+        self.assertIn('id="f-fetch_per_run" min="1" max="80"', html)
+        self.assertIn('id="f-tailor_per_run" min="1" max="12"', html)
+
+    def test_the_scores_of_the_last_jobs(self):
+        conn = db.connect(db_path(self.home))
+        for n in range(35):
+            db.insert_job(conn, dict(key=f"li:{n}", source="x", company="Co", role="Dev", status="skipped", score=float(n) if n else None), NOW + timedelta(minutes=n))
+        conn.commit()
+        conn.close()
+        self.assertEqual(profileedit.current(self.home)["scores"], list(range(34, 4, -1)))
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_score_line_script(self):
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("score_line.mjs"))], input=scoreline.SCRIPT,
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_hostile_values_are_inert(self):
         bad = '</script><img src=x onerror=alert(1)>"><i>'

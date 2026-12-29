@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from jobinthebag import dashboard, datapage
+from jobinthebag import dashboard, datapage, scoreline
 from jobinthebag.dashboard import esc
 from jobinthebag.fileedit import MAX_ITEM_LENGTH
 from jobinthebag.profileedit import FIELDS
@@ -19,16 +19,14 @@ _HINTS = {
     "exclude_titles": "Jobs with these words in the title are dropped.",
     "exclude_languages": "A title naming one is dropped, unless it also names a stack word.",
     "blocked_companies": "Always dropped.",
-    "shortlist": "Fit score, 0 to 100.",
-    "tailor": "Jobs at or above this get a resume.",
     "read_pages": "Slowly, signed out of LinkedIn, and only in a Claude chat.",
     "max_age_hours": "Older jobs that are still waiting are dropped.",
 }
 _CARDS = (
     ("Where and what", ("locations", "remote_ok", "contracts_ok", "salary_floor", "currency")),
-    ("Titles and companies", ("include_titles", "exclude_titles", "blocked_companies", "shortlist", "tailor")),
+    ("Titles and companies", ("include_titles", "exclude_titles", "blocked_companies")),
 )
-_MORE = ("stack_words", "exclude_languages", "remote_countries", "max_age_hours", "tailor_per_run", "read_pages")
+_MORE = ("stack_words", "exclude_languages", "remote_countries", "max_age_hours", "read_pages")
 
 _CSS = """
 main{padding-bottom:110px}
@@ -82,6 +80,7 @@ function show(){
   var n=changed().length+lists().filter(function(l){return el(l).value.trim();}).length;   /* typed, not added yet */
   bar.hidden=!n;msg.className='';msg.textContent=n===1?'1 unsaved change':n+' unsaved changes';
   send({type:'dirty',value:n>0});
+  window.scoreline();
 }
 function focus(name){var d=el(name).closest('details');if(d)d.open=true;el(name).focus();}
 function refuse(text){bar.hidden=false;msg.className='bad';msg.textContent='Not saved: '+text;}
@@ -173,7 +172,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
     cards = "".join(f'<section class="card"><h2>{esc(title)}</h2>{fields(names)}</section>' for title, names in _CARDS)
     undo = '<button type="button" id="undo">Undo last save</button>' if state["can_undo"] else ""
     card, script = (datapage.card(mine), datapage.SCRIPT) if mine else ("", "")
-    data = dashboard._json_block({"base": state["base"], "values": values})
+    data = dashboard._json_block({"base": state["base"], "values": values, "scores": state["scores"]})
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -182,7 +181,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JobInTheBag preferences</title>
-<style>{dashboard._CSS}{_CSS}{datapage.CSS}</style>
+<style>{dashboard._CSS}{_CSS}{scoreline.CSS}{datapage.CSS}</style>
 </head>
 <body>
 <main>
@@ -190,6 +189,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <div class="muted small">What to look for. Changes apply from the next scout run.</div></div>{undo}</header>
 <div id="prefs">
 <div class="cards">{cards}</div>
+{scoreline.card(values, len(state["scores"]))}
 <details class="card"><summary>More</summary>{fields(_MORE)}</details>
 <div id="savebar" hidden><div><span id="savemsg" role="status" aria-live="polite"></span>
 <button type="button" id="discard">Discard</button><button type="button" class="primary" id="save">Save changes</button></div></div>
@@ -197,7 +197,8 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 {card}
 </main>
 <script type="application/json" id="state">{data}</script>
-<script>{_SCRIPT}{script}</script>
+<script>(function(){{var state=JSON.parse(document.getElementById('state').textContent);{scoreline.SCRIPT}}})();
+{_SCRIPT}{script}</script>
 </body>
 </html>
 """

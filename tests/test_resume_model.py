@@ -156,11 +156,12 @@ class ProfileExportTests(unittest.TestCase):
     def test_export_defaults_and_values(self):
         p = config.parse_profile({})
         self.assertEqual((p.export.auto_export, p.export.paper, p.export.renderer), (False, "A4", "auto"))
+        self.assertEqual(p.export.auto_score, 75)
         p = config.parse_profile({"export": {"auto_export": True, "paper": "Letter", "renderer": "typst"}})
         self.assertEqual((p.export.auto_export, p.export.paper, p.export.renderer), (True, "Letter", "typst"))
 
     def test_export_validation(self):
-        for bad in ({"paper": "A3"}, {"renderer": "word"}, {"auto_export": "yes"}):
+        for bad in ({"paper": "A3"}, {"renderer": "word"}, {"auto_export": "yes"}, {"auto_score": 101}, {"auto_score": -1}):
             with self.assertRaises(ProfileError):
                 config.parse_profile({"export": bad})
 

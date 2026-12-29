@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import math
+import sqlite3
 import tomllib
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from jobinthebag import fileedit, tomledit, workflow
-from jobinthebag.config import Profile, load_profile, parse_profile, profile_path
+from jobinthebag.config import Profile, db_path, load_profile, parse_profile, profile_path
 from jobinthebag.errors import JobInTheBagError, ProfileError
 
 # What the app may change: name -> (section, key, the label people see).
@@ -26,12 +27,16 @@ FIELDS: dict[str, tuple[str, str, str]] = {
     "blocked_companies": ("search", "blocked_companies", "Blocked companies"),
     "max_age_hours": ("search", "max_age_hours", "Oldest job, in hours"),
     "shortlist": ("thresholds", "shortlist", "Shortlist at"),
-    "tailor": ("thresholds", "tailor", "Tailor at"),
-    "tailor_per_run": ("limits", "tailor_per_run", "Resumes tailored per run"),
+    "tailor": ("thresholds", "tailor", "Write a resume at"),
+    "auto_score": ("export", "auto_score", "Export at"),
+    "auto_export": ("export", "auto_export", "Export strong matches automatically"),
+    "fetch_per_run": ("limits", "fetch_per_run", "Job descriptions per run"),
+    "tailor_per_run": ("limits", "tailor_per_run", "Resumes per run"),
     "read_pages": ("jd", "chain", "Read job pages in Claude's browser"),     # a switch for one name in the list
 }
 MAX_NUMBER = 1_000_000_000
 _PAGES = "browser"
+_SCORES = 30         # how many of the last scored jobs the page counts
 
 
 def _value(profile: Profile, name: str) -> Any:
@@ -83,7 +88,19 @@ def current(home: Path) -> dict[str, Any]:
     base = workflow._sha(profile_path(home))   # before reading, so a change in between is caught at the save
     profile = load_profile(home)
     return {"base": base, "values": {name: _value(profile, name) for name in FIELDS},
-            "can_undo": fileedit.can_undo(home, profile_path(home), base)}
+            "can_undo": fileedit.can_undo(home, profile_path(home), base), "scores": _scores(home)}
+
+
+def _scores(home: Path) -> list[int]:
+    """The fit scores of the jobs found last, newest first. Only reads, and a missing or busy database is no reason to fail."""
+    try:
+        conn = sqlite3.connect(f"{db_path(home).resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            return [int(round(r[0])) for r in conn.execute("SELECT score FROM jobs WHERE score IS NOT NULL ORDER BY found_at DESC, key LIMIT ?", (_SCORES,))]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
 
 
 def save(home: Path, base: Any, changes: Any, now: datetime) -> str:

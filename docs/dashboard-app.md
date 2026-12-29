@@ -69,7 +69,11 @@ When jobs ask for skills your resume does not show, one line above the list says
 
 ## Change your preferences
 
-The **Preferences** tab holds the search settings from `profile.toml`: locations, remote work, minimum salary, title words, blocked companies, score thresholds and, under **More**, the rest. You can add to or remove from every list.
+The **Preferences** tab holds the search settings from `profile.toml`: locations, remote work, minimum salary, title words, blocked companies, what a run does and, under **More**, the rest. You can add to or remove from every list.
+
+**Runs** shows what happens at each score on one line. Drag a handle, or use the arrow keys, to set from which score a job is shortlisted, gets a resume, and has that resume exported. The marks on the line are your last scored jobs, so you see what a change would do. Two sliders set how many job descriptions and resumes one run handles. More resumes per run means higher cost.
+
+- **Export strong matches automatically** is off until you turn it on. It then exports new resumes that pass their review and score 75 or more. The others wait for **Export**, including one you asked for with **Tailor it** that scores lower. Resumes that were ready before stay as they are.
 
 - **Each save is checked first.** If something is wrong, nothing is written, the page says why, and what you typed stays.
 - **Your comments in the file stay.** Only the values you changed are rewritten.

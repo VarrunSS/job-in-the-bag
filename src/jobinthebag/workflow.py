@@ -1984,7 +1984,7 @@ def _make_ready(conn, home: Path, profile: Profile, job: sqlite3.Row, rid: int, 
     rbuild.write_json(wd / "ready-notes.json", {"notes": list(notes or [])})
     db.bump(conn, rid, "ready")
     msg = f"{key}: ready"
-    if profile.export.auto_export:
+    if profile.export.auto_export and (job["score"] or 0) >= max(profile.export.auto_score, profile.thresholds.tailor):
         try:
             res = _export(conn, home, profile, db.get_job(conn, key), resume, rid, now, render_kw, data)
             msg += f", exported to {res.pdf_path or res.html_path}"

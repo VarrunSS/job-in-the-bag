@@ -535,6 +535,31 @@ class AutoExportOn(TailorCase):
         self.assertIn("Ready to send", rep["text"])
 
 
+class AutoExportFromAScore(TailorCase):
+    renderer, auto_export = "html", True
+
+    def outcome(self, score, asked=False):
+        key = self.add_job(score=score)
+        if asked:
+            workflow.request_tailor(self.home, key, now=NOW)
+        self.submit(self.tailor_pass(), SEND)
+        return self.job(key)["status"]
+
+    def test_from_75_up(self):
+        self.assertEqual([self.outcome(s) for s in (75, 74)], ["exported", "ready"])
+
+    def test_one_that_was_asked_for_needs_the_score_too(self):
+        self.assertEqual(self.outcome(58, asked=True), "ready")
+
+    def test_never_below_the_score_that_earns_a_resume(self):
+        path = self.home / "profile.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace("tailor = 70", "tailor = 80"), encoding="utf-8")
+        self.assertEqual(self.outcome(78, asked=True), "ready")
+
+    def test_a_job_without_a_score_waits(self):
+        self.assertEqual(self.outcome(None, asked=True), "ready")
+
+
 class AutoExportOff(TailorCase):
     renderer, auto_export = "auto", False
 

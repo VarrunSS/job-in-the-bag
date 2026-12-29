@@ -131,7 +131,7 @@ The recheck is a quality re-score, not a safety net: every fixed plan goes throu
 
 After that the engine decides alone:
 - **`ready`:** the recheck says `send` (or it was skipped by `[review] recheck`) and the check passes (fixes it still lists are kept as notes in the report). The engine records hashes of the plan and the data; `export` refuses a changed plan and warns about changed data. Then:
-  - with `auto_export = true`, it renders the PDF and sets `exported`;
+  - with `auto_export = true` and a score of `export.auto_score` or more (never below `thresholds.tailor`), it renders the PDF and sets `exported`;
   - otherwise the job stays `ready`, and `jobinthebag export <key>` renders it.
 - **`needs_review`:** anything else, with the open issues in the report.
 
