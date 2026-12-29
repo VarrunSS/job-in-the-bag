@@ -175,6 +175,18 @@ class ShowTest(TailorCase):
         self.assertEqual(self.show(seen=info["started"])["state"], "ready")
         self.assertEqual(self.show(seen=db.iso(NOW - timedelta(days=1)))["state"], "finished")      # numbers start again after Clear everything
 
+    def test_the_last_seconds_stay_at_the_last_step(self):
+        self.agree()
+        self.finished(ready=1)
+        self.write(started=db.iso(NOW - timedelta(minutes=2)))      # the report is in and Claude says goodbye
+        with self.held():
+            info = self.show()
+        self.assertEqual((info["state"], info["run"], info["ready"]), ("running", 1, 1))
+        self.assertEqual([m for m, _ in self.steps(info)], ["done"] * 4 + ["now"])
+        self.write(started=db.iso(NOW + timedelta(minutes=1)))      # the next run, before Claude has made it
+        with self.held():
+            self.assertEqual([m for m, _ in self.steps(self.show(2))], ["now"] + ["todo"] * 4)
+
     def test_nothing_new_is_not_an_error(self):
         self.agree()
         self.finished()

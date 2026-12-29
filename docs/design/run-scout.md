@@ -217,3 +217,4 @@ The exact wording of small messages, how the watcher is cut loose on each system
 - **On macOS and Linux, Stop holds every program that came from Claude still before it ends them,** also one with a group of its own. The engine refuses a step or a result that was on its way when the run stopped.
 - **When Claude cannot be ended, no end is written,** so the card never says stopped for a Claude that goes on.
 - **The app remembers a closed result by when its run started,** because run numbers begin again after **Clear everything**.
+- **A real run was stopped and continued** on 2026-12-29 with a made-up profile and one job, in folders with a space, a quote, an accent and brackets in their names. It was stopped while the resume was being written, went on with the same run, and ended with one resume ready and nothing refused.

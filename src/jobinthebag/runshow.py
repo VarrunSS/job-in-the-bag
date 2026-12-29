@@ -85,6 +85,9 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     run = db.open_run(conn)
     if run is not None and workflow._is_stale(run, profile, now) and not held:
         run = None      # the next run closes it
+    leaving = run is None and held and last is not None and last["finished_at"] > _text(state.get("started"))     # the report is in, Claude is not gone yet
+    if leaving:
+        run = last
     if run is None:
         ours = last is not None and state.get("run") == last["id"] and state.get("ended") and not state.get("end")
         if held or not ours or last["started_at"] == seen:
@@ -97,7 +100,7 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     moved = runner.last_moved(conn, run)
     info.update(run=run["id"], started=run["started_at"], moved=db.iso(moved), new=_new(counts), ready=counts.get("ready", 0),
                 shortlisted=counts.get("shortlisted", 0), pages_waiting=workflow.waiting_pages(conn, profile), notes=_notes(counts, state, profile))
-    info["steps"] = _steps(5 if info["state"] == "finished" else _at(conn, home, profile, run, counts), _details(conn, home, profile, run, counts))
+    info["steps"] = _steps(5 if info["state"] == "finished" else 4 if leaving else _at(conn, home, profile, run, counts), _details(conn, home, profile, run, counts))
     if held or info["state"] == "finished":
         return run
     if workflow.is_paused(run):
