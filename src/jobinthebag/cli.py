@@ -19,6 +19,7 @@ from jobinthebag import (
     forget,
     gaps,
     gapsedit,
+    inboxsave,
     mydata,
     outcomes,
     profileedit,
@@ -97,6 +98,11 @@ def cmd_submit(args: argparse.Namespace) -> int:
 def cmd_skip(args: argparse.Namespace) -> int:
     runlock.check_driver(get_home(), os.environ)
     print(workflow.skip(get_home(), args.action_id))
+    return 0
+
+
+def cmd_inbox_save(args: argparse.Namespace) -> int:
+    print(inboxsave.save(get_home(), args.file, args.id))
     return 0
 
 
@@ -654,6 +660,12 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("skip", help="close an action without a result")
     s.add_argument("action_id", type=int)
     s.set_defaults(func=cmd_skip)
+    g = sub.add_parser("inbox", help="save an alert email for the next step to read, as the scout's mail helper does")
+    isub = g.add_subparsers(dest="inbox_command", required=True)
+    s = isub.add_parser("save", help="take an email that Claude Code kept as a tool result")
+    s.add_argument("file")
+    s.add_argument("id", help="the message id; it names the saved file")
+    s.set_defaults(func=cmd_inbox_save)
     s = sub.add_parser("add", help="add a job by hand, or paste a JD for a needs_jd job")
     s.add_argument("--url")
     s.add_argument("--company")

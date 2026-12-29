@@ -54,6 +54,15 @@ class FetchAgentTests(unittest.TestCase):
         self.assertIsNone(DASHES.search(self.skill))
 
 
+class MailAgentTests(unittest.TestCase):
+    def test_the_mail_helper_uses_it(self):
+        agent = (ROOT / "agents" / "mail.md").read_text(encoding="utf-8")
+        self.assertIn("ENGINE inbox save", agent)
+        self.assertNotIn("copy that file", agent)
+        skill = (ROOT / "skills" / "scout" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("the engine command", skill.split("- **`save_emails`**", 1)[1].split("- **`judge_titles`**", 1)[0])
+
+
 class CritiqueAgentTests(unittest.TestCase):
     def setUp(self):
         self.agent = (ROOT / "agents" / "critique.md").read_text(encoding="utf-8")

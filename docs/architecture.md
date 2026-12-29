@@ -83,6 +83,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `template import FILE --track T [--yes]` | Keeps your own DOCX resume as the look of a track's resumes. |
 | `mark KEY STATUS [--date D] [--note T]` | Records an outcome you report. |
 | `unmark KEY...` | Takes back the last outcome you marked on each job, all or none. |
+| `inbox save FILE ID` | Puts an email that Claude Code kept as a tool result into the inbox. It takes nothing else, so the mail helper needs no copy command. |
 | `opened KEY` | Remembers that you opened a posting to apply, so the dashboard offers Mark applied next. |
 | `mark-stale [--days N]` | Sets `no-reply` on `applied` jobs older than N days with no outcome. |
 | `sync-plan [--days N]` | Prints JSON for Claude: a mail query and the open applications. |
