@@ -783,9 +783,9 @@ def _release(conn: sqlite3.Connection, action: sqlite3.Row, now: datetime, reaso
     return again
 
 
-def pause(home: Path, now: datetime | None = None) -> str:
+def pause(home: Path, now: datetime | None = None, driver: str = "") -> str:
     """Stop the open run where it is, to be continued: its open step is put back and the user's files can be edited
-    again. Returns the key of the job whose resume will be written again, or ""."""
+    again. `driver` takes the run from who had it. Returns the key of the job whose resume will be written again, or ""."""
     now = db.to_utc(now) if now else db.utcnow()
     if not db_path(home).is_file():
         return ""
@@ -797,6 +797,8 @@ def pause(home: Path, now: datetime | None = None) -> str:
         act = db.open_action(conn, run["id"])
         again = _release(conn, act, now, "run stopped, the resume starts again", RELEASED) if act is not None else ""
         db.set_count(conn, run["id"], _PAUSED, db.iso(now))
+        if driver:
+            db.set_count(conn, run["id"], _DRIVER, driver)
         conn.commit()
         return again
     finally:
@@ -805,6 +807,36 @@ def pause(home: Path, now: datetime | None = None) -> str:
 
 def is_paused(run: sqlite3.Row) -> bool:
     return bool(json.loads(run["counts"]).get(_PAUSED))
+
+
+def driver_of(run: sqlite3.Row) -> str:
+    return json.loads(run["counts"]).get(_DRIVER) or "chat"
+
+
+def use_up_done(conn: sqlite3.Connection) -> None:
+    """Count the last run's `done` as given, so that the next `next` starts a run."""
+    last = db.last_finished_run(conn)
+    if last is not None:
+        db.set_count(conn, last["id"], _DONE, True)
+        conn.commit()
+
+
+def data_changed(home: Path) -> bool:
+    """Did the user's files change while the open step was out? The engine then refuses its result."""
+    conn = db.connect(db_path(home))
+    try:
+        run = db.open_run(conn)
+        act = db.open_action(conn, run["id"]) if run is not None else None
+        payload = json.loads(act["payload"]) if act is not None else {}
+        if payload.get("_hashes") is None:
+            return False
+        profile = load_profile(home)
+        now = _score_hashes(home, profile) if act["kind"] == "score" else _data_hashes(home, profile, payload["track"])  # type: ignore[index]
+        return now != payload["_hashes"]
+    except (JobInTheBagError, KeyError):
+        return True      # a file that cannot be read any more
+    finally:
+        conn.close()
 
 
 def end_paused(home: Path, now: datetime) -> None:

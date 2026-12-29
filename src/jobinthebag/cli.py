@@ -25,6 +25,7 @@ from jobinthebag import (
     profileedit,
     resumeedit,
     runlock,
+    runner,
     setupedit,
     skillask,
     stats,
@@ -104,6 +105,20 @@ def cmd_skip(args: argparse.Namespace) -> int:
 def cmd_inbox_save(args: argparse.Namespace) -> int:
     print(inboxsave.save(get_home(), args.file, args.id))
     return 0
+
+
+def cmd_run_start(args: argparse.Namespace) -> int:
+    print(runner.start(get_home(), args.allow, args.take_over))
+    return 0
+
+
+def cmd_run_stop(args: argparse.Namespace) -> int:
+    print(runner.stop(get_home()))
+    return 0
+
+
+def cmd_run_watch(args: argparse.Namespace) -> int:
+    return runner.watch(get_home())
 
 
 def cmd_add(args: argparse.Namespace) -> int:
@@ -666,6 +681,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("file")
     s.add_argument("id", help="the message id; it names the saved file")
     s.set_defaults(func=cmd_inbox_save)
+    g = sub.add_parser("run", help="run the scout in the background, as the desktop app does")
+    rusub = g.add_subparsers(dest="run_command", required=True)
+    s = rusub.add_parser("start", help="start the scout, or go on with the run that was stopped")
+    s.add_argument("--allow", type=int, metavar="N", help="you agree to what version N of the permission list lets the scout do")
+    s.add_argument("--take-over", action="store_true", help="go on with a run that a Claude chat left")
+    s.set_defaults(func=cmd_run_start)
+    rusub.add_parser("stop", help="stop the scout; it can go on later").set_defaults(func=cmd_run_stop)
+    rusub.add_parser("watch", help="for `run start` only").set_defaults(func=cmd_run_watch)
     s = sub.add_parser("add", help="add a job by hand, or paste a JD for a needs_jd job")
     s.add_argument("--url")
     s.add_argument("--company")
