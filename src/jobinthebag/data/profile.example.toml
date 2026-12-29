@@ -89,6 +89,10 @@ file_name = ""                       # exported file name without extension; "" 
 template = "auto"                    # "auto" = use a track's DOCX template when it has one; "builtin" = always the built-in look
 docx_converter = "auto"              # DOCX to PDF: "auto" (LibreOffice, then Word on Windows), "libreoffice", "word" or "none"
                                      # (none keeps the DOCX and makes the PDF with [export] renderer)
+# The built-in look, for a track without a template of its own:
+color = "blue"                       # "blue", "navy", "green", "burgundy" or "black"
+font = "calibri"                     # "calibri" or "arial"
+spacing = "normal"                   # "compact", "normal" or "roomy"; tighter by itself when that saves a page
 
 [costs]
 # Estimated model cost per action, in US dollars. These are rough numbers you tune, not a bill.

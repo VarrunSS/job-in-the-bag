@@ -10,6 +10,8 @@ from pathlib import Path
 
 from jobinthebag import dashboard, db, prefspage, profileedit, scoreline
 from jobinthebag.config import db_path
+from jobinthebag.errors import JobInTheBagError
+from jobinthebag.resume import look
 from tests.resume_fixtures import copy_home
 
 NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
@@ -52,6 +54,20 @@ class PrefsPageTest(unittest.TestCase):
         self.assertIn('min="40" max="100"', runs)
         self.assertIn('id="f-fetch_per_run" min="1" max="50"', runs)
         self.assertIn('id="f-tailor_per_run" min="1" max="10"', runs)
+
+    def test_the_look_choices(self):
+        html = self.page(color="green")
+        for name, choices in (("color", look.COLORS), ("font", look.FONTS), ("spacing", look.SPACINGS)):
+            self.assertEqual(re.findall(rf'name="look-{name}" value="(\w+)"', html), list(choices))
+        self.assertIn('value="green" data-hex="#0F6E56" checked', html)
+
+    def test_a_saved_look_is_in_the_profile(self):
+        base = profileedit.current(self.home)["base"]
+        self.assertEqual(profileedit.save(self.home, base, {"color": "navy", "spacing": "roomy"}, NOW), "saved: Colour, Spacing")
+        values = profileedit.current(self.home)["values"]
+        self.assertEqual([values[n] for n in ("color", "font", "spacing")], ["navy", "calibri", "roomy"])
+        with self.assertRaisesRegex(JobInTheBagError, "Colour must be one of"):
+            profileedit.save(self.home, profileedit.current(self.home)["base"], {"color": "pink"}, NOW)
 
     def test_no_class_of_the_jobs_list_on_the_line(self):
         self.assertNotIn(".mark{", dashboard._CSS)

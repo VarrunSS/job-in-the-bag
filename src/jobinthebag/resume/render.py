@@ -19,6 +19,7 @@ from string import Template
 from typing import Any
 
 from jobinthebag.resume.base import SECTION
+from jobinthebag.resume.look import DEFAULT, Look, right_to_work
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "data" / "templates"
 SECTION_LABELS = {"summary": "Summary", "skills": "Skills", "experience": "Experience",
@@ -130,7 +131,25 @@ def _ul(items: list[str]) -> str:
     return "<ul>\n" + "".join(f"<li>{_e(i)}</li>\n" for i in items) + "</ul>\n" if items else ""
 
 
-def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
+def job_rows(resume: dict[str, Any]) -> list[tuple[str, str]]:
+    """(title, dates and place) of every job."""
+    return [(f"{w['position']} | {w['name']}", " | ".join(x for x in (date_range(w), w.get("location", "")) if x)) for w in resume.get("work", [])]
+
+
+def study_rows(resume: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(", ".join(x for x in (" ".join(y for y in (ed.get("studyType"), ed.get("area")) if y), ed["institution"]) if x),
+             date_range(ed, current_word="")) for ed in resume.get("education", [])]
+
+
+def _head(row: tuple[str, str], beside: bool) -> str:
+    """The title of a job or a degree, with its dates on the right or on a line below."""
+    title, dates = row
+    if beside:
+        return f'<h3 class="row"><span>{_e(title)}</span>\t<span class="when">{_e(dates)}</span></h3>\n' if dates else f"<h3>{_e(title)}</h3>\n"
+    return f"<h3>{_e(title)}</h3>\n" + (f'<p class="meta">{_e(dates)}</p>\n' if dates else "")
+
+
+def render_html(resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT, title: str = "") -> str:
     """The resume as one HTML page. Every value is escaped; the page links to nothing external."""
     b = resume.get("basics", {})
     contact = []
@@ -141,16 +160,15 @@ def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
     if b.get("summary"):
         secs.append(("summary", f"<section>\n<h2>{lab('summary')}</h2>\n<p>{_e(b['summary'])}</p>\n</section>\n"))
     if resume.get("skills"):
-        rows = "".join(f"<p><strong>{_e(s['name'])}:</strong> {_e(', '.join(s['keywords']))}</p>\n"
-                       for s in resume["skills"])
+        rows = "<ul>\n" + "".join(f"<li><strong>{_e(s['name'])}:</strong> {_e(', '.join(s['keywords']))}</li>\n"
+                                  for s in resume["skills"]) + "</ul>\n"
         secs.append(("skills", f'<section class="skills">\n<h2>{lab("skills")}</h2>\n{rows}</section>\n'))
     if resume.get("work"):
-        arts = ""
-        for w in resume["work"]:
-            meta = " | ".join(x for x in (date_range(w), w.get("location", "")) if x)
+        arts, jobs = "", job_rows(resume)
+        beside = look.beside(jobs, paper)
+        for w, row in zip(resume["work"], jobs, strict=True):
             stack = tech_stack_text(w)
-            arts += (f"<article>\n<h3>{_e(w['position'])}, {_e(w['name'])}</h3>\n"
-                     + (f'<p class="meta">{_e(meta)}</p>\n' if meta else "")
+            arts += ("<article>\n" + _head(row, beside)
                      + "".join(f'<p class="role-summary">{_e(t)}</p>\n' for t in summary_lines(w))
                      + _ul(w.get("highlights", []))
                      + (f'<p class="techstack"><strong>Tech stack:</strong> {_e(stack)}</p>\n' if stack else "")
@@ -165,25 +183,19 @@ def render_html(resume: dict[str, Any], paper: str = "A4") -> str:
             arts += _ul(p.get("highlights", [])) + "</article>\n"
         secs.append(("projects", f"<section>\n<h2>{lab('projects')}</h2>\n{arts}</section>\n"))
     if resume.get("education"):
-        arts = ""
-        for ed in resume["education"]:
-            title = ", ".join(x for x in (" ".join(y for y in (ed.get("studyType"), ed.get("area")) if y),
-                                          ed["institution"]) if x)
-            arts += f"<article>\n<h3>{_e(title)}</h3>\n"
-            rng = date_range(ed, current_word="")
-            if rng:
-                arts += f'<p class="meta">{_e(rng)}</p>\n'
-            arts += "</article>\n"
+        rows = study_rows(resume)
+        arts = "".join(f"<article>\n{_head(row, look.beside(rows, paper))}</article>\n" for row in rows)
         secs.append(("education", f"<section>\n<h2>{lab('education')}</h2>\n{arts}</section>\n"))
     for s in resume.get("sections", []):   # certifications, languages and the like, printed as the user wrote them
         secs.append((SECTION + s["name"], f"<section>\n<h2>{_e(s['name'])}</h2>\n"
                      + "".join(f"<p>{_e(t)}</p>\n" for t in s["lines"]) + "</section>\n"))
-    title = f"Resume {b.get('name', '')}".strip()
+    title = title or f"Resume {b.get('name', '')}".strip()
+    right = "".join(f"<strong>{_e(t)}</strong>" if bold else _e(t) for t, bold in right_to_work(b.get("rightToWork") or ""))
     return Template((TEMPLATES / "resume.html").read_text(encoding="utf-8")).safe_substitute(
-        title=_e(title), paper=_e(paper), name=_e(b.get("name", "")),
+        title=_e(title), paper=_e(paper), look=look.css(), name=_e(b.get("name", "")),
         label=f'<p class="headline">{_e(b["label"])}</p>\n' if b.get("label") else "",
         contact=(f'<p class="contact">{" | ".join(contact)}</p>\n' if contact else "")
-        + (f'<p class="rtw">{_e(b["rightToWork"])}</p>\n' if b.get("rightToWork") else ""),
+        + (f'<p class="rtw">{right}</p>\n' if b.get("rightToWork") else ""),
         sections="".join(_arranged(resume, secs)))
 
 
@@ -229,7 +241,7 @@ def _ts(s: Any) -> str:
     return f'"{s}"'
 
 
-def render_typst(resume: dict[str, Any], paper: str = "A4") -> str:
+def render_typst(resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT, title: str = "") -> str:
     b = resume.get("basics", {})
     body = [f'#heading(level: 1)[#{_ts(b.get("name", ""))}]']
     if b.get("label"):
@@ -250,7 +262,7 @@ def render_typst(resume: dict[str, Any], paper: str = "A4") -> str:
     if resume.get("work"):
         secs.append(("experience", part := [h2("experience")]))
         for w in resume["work"]:
-            part.append(f'#heading(level: 3)[#{_ts(w["position"] + ", " + w["name"])}]')
+            part.append(f'#heading(level: 3)[#{_ts(w["position"] + " | " + w["name"])}]')
             meta = " | ".join(x for x in (date_range(w), w.get("location", "")) if x)
             if meta:
                 part.append(f"#{_ts(meta)}")
@@ -278,7 +290,7 @@ def render_typst(resume: dict[str, Any], paper: str = "A4") -> str:
         secs.append((SECTION + s["name"], [f"#heading(level: 2)[#{_ts(s['name'])}]", *(f"#{_ts(t)}" for t in s["lines"])]))
     body += [line for lines in _arranged(resume, secs) for line in lines]
     return Template((TEMPLATES / "resume.typ").read_text(encoding="utf-8")).safe_substitute(
-        doc_title=_ts(f"Resume {b.get('name', '')}".strip()), doc_author=_ts(b.get("name", "")),
+        accent=look.accent, font=_ts(look.type.word), size=look.type.base, doc_title=_ts(title or f"Resume {b.get('name', '')}".strip()), doc_author=_ts(b.get("name", "")),
         paper="us-letter" if paper == "Letter" else "a4", body="\n\n".join(body))
 
 
@@ -400,13 +412,13 @@ def render_files(resume: dict[str, Any], out_dir: Path, pdf_name: str, paper: st
                  renderer: str = "auto", runner: Callable[..., Any] | None = None,
                  which: Callable[[str], str | None] | None = None,
                  exists: Callable[[str], bool] | None = None,
-                 env: dict[str, str] | None = None) -> RenderResult:
+                 env: dict[str, str] | None = None, look: Look = DEFAULT) -> RenderResult:
     """Write resume.html, then make a PDF with the first renderer that works. `runner` replaces subprocess.run."""
     runner = runner or subprocess.run
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     html_path = out_dir / "resume.html"
-    html_path.write_text(render_html(resume, paper), encoding="utf-8")
+    html_path.write_text(render_html(resume, paper, look, Path(pdf_name).stem), encoding="utf-8")
     pdf = out_dir / (pdf_name if pdf_name.lower().endswith(".pdf") else pdf_name + ".pdf")
     if pdf.exists():
         pdf.unlink()
@@ -420,7 +432,7 @@ def render_files(resume: dict[str, Any], out_dir: Path, pdf_name: str, paper: st
             exe = find_typst(which)
             if exe:
                 typ = out_dir / "resume.typ"
-                typ.write_text(render_typst(resume, paper), encoding="utf-8")
+                typ.write_text(render_typst(resume, paper, look, Path(pdf_name).stem), encoding="utf-8")
                 why = _typst_pdf(exe, typ, pdf, runner)
             else:
                 why = "typst not found"

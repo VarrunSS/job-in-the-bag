@@ -7,7 +7,7 @@ import unittest
 import zlib
 from pathlib import Path
 
-from jobinthebag.resume import build, render, tracer
+from jobinthebag.resume import build, look, render, tracer
 from tests.resume_fixtures import FakeRunner, browser_found, load_example, long_resume, nothing_found, tiny_pdf
 
 
@@ -36,7 +36,7 @@ class HtmlTests(RenderCase):
         self.assertNotIn("<img", h)
         self.assertNotIn("http-equiv", h)
         self.assertRegex(h, r"@page \{ size: A4;")
-        self.assertIn("Senior Software Engineer, Examplecorp", h)
+        self.assertIn("Senior Software Engineer | Examplecorp", h)
         self.assertIn("Mar 2022 to Present | London", h)
         self.assertIn("<li>Built event-driven order processing", h)
         self.assertNotIn("$", re.sub(r"[£$]\d", "", h))      # no unfilled template placeholder
@@ -381,7 +381,9 @@ class RealRendererTests(unittest.TestCase):
     def test_example_resume_is_one_page(self):
         track, bullets, facts, plan, _ = load_example()
         r = build.build_resume(track, plan, bullets)
-        self.assertEqual(self.pages(r), 1)
+        with tempfile.TemporaryDirectory() as d:
+            res = render.render_files(r, Path(d), "r.pdf", renderer="chromium", look=tracer.settled(r, "A4", look.DEFAULT))
+        self.assertEqual(res.pages, 1)
         self.assertLessEqual(tracer.estimate_pages(r), 1.5)
 
     def test_about_24_bullets_makes_two_pages(self):

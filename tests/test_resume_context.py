@@ -63,7 +63,7 @@ class FixedContextRender(ContextCase):
         self.assertIn("Context: a platform rebuild.", h)
         self.assertEqual(h.count('class="role-summary"'), 3)    # one string, two list items
         i = h.index("Client: a retailer.")
-        self.assertLess(h.index('class="meta"'), i)
+        self.assertLess(h.index('class="when"'), i)
         self.assertLess(i, h.index("<li>", i))
 
     def test_work_summary_in_text_and_typst(self):
@@ -204,7 +204,7 @@ class TechStack(ContextCase):
         h = render.render_html(self.resume(self.no_stack_plan()))
         stack = ", ".join(self.track["work"][0]["techStack"])
         self.assertIn(f'<p class="techstack"><strong>Tech stack:</strong> {stack}</p>', h)
-        article = h[h.index("Senior Software Engineer, Examplecorp"):]
+        article = h[h.index("Senior Software Engineer | Examplecorp"):]
         self.assertLess(article.index("</ul>"), article.index('class="techstack"'))
         self.assertIn(f"Tech stack: {stack}", render.render_text(self.resume(self.no_stack_plan())))
         self.assertIn('"Tech stack:"', render.render_typst(self.resume(self.no_stack_plan())))

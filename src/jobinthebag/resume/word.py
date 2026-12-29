@@ -15,17 +15,19 @@ from xml.sax.saxutils import escape, quoteattr
 from jobinthebag.errors import ResumeError
 from jobinthebag.resume.base import SECTION
 from jobinthebag.resume.docx_template import Package, child_texts
+from jobinthebag.resume.look import DEFAULT, MUTED, SIDE_MM, TEXT, TOP_MM, Look, right_to_work
 from jobinthebag.resume.render import (
     _arranged,
     _safe_link,
     contact_items,
-    date_range,
+    job_rows,
     section_label,
+    study_rows,
     summary_lines,
     tech_stack_text,
 )
 
-LAYOUT = 1      # raise it when the look changes: files the user did not touch are then made again
+LAYOUT = 2      # raise it when the look changes: files the user did not touch are then made again
 MM = 56.7       # twentieths of a point in a millimetre
 PAPER = {"A4": (11906, 16838), "Letter": (12240, 15840)}
 
@@ -41,14 +43,16 @@ class Run:
     text: str
     bold: bool = False
     link: str = ""
+    style: str = ""         # a character style
 
 
 @dataclass
 class Para:
     style: str
     runs: list[Run]
-    last: bool = False      # the last bullet of a list: more room below it, and it stays with a tech stack line
-    joined: bool = False
+    after: str = ""         # the space below, when it is not the one of its style
+    joined: bool = False    # stays on the page of the next one
+    first: bool = False     # right under a section heading, which has room below it already
 
 
 def _clean(text: Any) -> str:
@@ -58,10 +62,19 @@ def _clean(text: Any) -> str:
 
 def _bullets(items: list[str], stack: bool = False) -> list[Para]:
     n = len(items) - 1
-    return [Para("ListBullet", [Run(t)], i == n, i == n and stack) for i, t in enumerate(items)]
+    return [Para("ListBullet", [Run(t)], "last" if i == n else "", i == n and stack) for i, t in enumerate(items)]
 
 
-def paragraphs(resume: dict[str, Any]) -> list[Para]:
+def _heads(rows: list[tuple[str, str]], beside: bool) -> list[list[Para]]:
+    """The title of each job or degree, with its dates at a tab on the right or on a line below."""
+    out = []
+    for i, (title, dates) in enumerate(rows):
+        runs = [Run(title), Run("\t"), Run(dates, style="When")] if beside and dates else [Run(title)]
+        out.append([Para("Heading2", runs, first=not i)] + ([Para("Dates", [Run(dates)])] if dates and not beside else []))
+    return out
+
+
+def paragraphs(resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT) -> list[Para]:
     """The whole resume, in the order it prints."""
     b = resume.get("basics", {})
     out = [Para("Title", [Run(b.get("name", ""))])]
@@ -73,7 +86,7 @@ def paragraphs(resume: dict[str, Any]) -> list[Para]:
     if contact:
         out.append(Para("Contact", contact))
     if b.get("rightToWork"):
-        out.append(Para("Contact", [Run(b["rightToWork"])]))
+        out.append(Para("Contact", [Run(t, bold) for t, bold in right_to_work(b["rightToWork"])]))
 
     def head(key: str) -> list[Para]:
         return [Para("Heading1", [Run(section_label(resume, key))])]
@@ -84,28 +97,24 @@ def paragraphs(resume: dict[str, Any]) -> list[Para]:
         secs.append(("skills", head("skills") + [Para("Skills", [Run(s["name"] + ":", True), Run(" " + ", ".join(s["keywords"]))])
                                                   for s in resume["skills"]]))
     if resume.get("work"):
-        jobs = head("experience")
-        for w in resume["work"]:
-            meta, stack = " | ".join(x for x in (date_range(w), w.get("location", "")) if x), tech_stack_text(w)
-            jobs.append(Para("Heading2", [Run(f"{w['position']}, {w['name']}")]))
-            jobs += [Para("Dates", [Run(meta)])] if meta else []
+        jobs, rows = head("experience"), job_rows(resume)
+        for w, top in zip(resume["work"], _heads(rows, look.beside(rows, paper)), strict=True):
+            stack = tech_stack_text(w)
+            jobs += top
             jobs += [Para("RoleSummary", [Run(t)]) for t in summary_lines(w)]
             jobs += _bullets(w.get("highlights", []), bool(stack))
-            jobs += [Para("Normal", [Run("Tech stack:", True), Run(" " + stack)])] if stack else []
+            jobs += [Para("TechStack", [Run("Tech stack:", True), Run(" " + stack)])] if stack else []
         secs.append(("experience", jobs))
     if resume.get("projects"):
         items = head("projects")
-        for p in resume["projects"]:
-            items.append(Para("Heading2", [Run(p["name"])]))
+        for i, p in enumerate(resume["projects"]):
+            items.append(Para("Heading2", [Run(p["name"])], first=not i))
             items += [Para("RoleSummary", [Run(p["description"])])] if p.get("description") else []
             items += _bullets(p.get("highlights", []))
         secs.append(("projects", items))
     if resume.get("education"):
-        items = head("education")
-        for ed in resume["education"]:
-            title = ", ".join(x for x in (" ".join(y for y in (ed.get("studyType"), ed.get("area")) if y), ed["institution"]) if x)
-            items.append(Para("Heading2", [Run(title)]))
-            items += [Para("Dates", [Run(rng)])] if (rng := date_range(ed, current_word="")) else []
+        rows = study_rows(resume)
+        items = head("education") + [p for top in _heads(rows, look.beside(rows, paper)) for p in top]
         secs.append(("education", items))
     for s in resume.get("sections", []):
         secs.append((SECTION + s["name"], [Para("Heading1", [Run(s["name"])]), *(Para("Normal", [Run(t)]) for t in s["lines"])]))
@@ -120,29 +129,42 @@ def _style(sid: str, name: str, ppr: str = "", rpr: str = "", based: str = "Norm
             f'<w:pPr>{ppr}</w:pPr><w:rPr>{rpr}</w:rPr></w:style>')
 
 
-def _size(half_points: int, bold: bool = False, color: str = "", caps: bool = False) -> str:
-    return (("<w:b/>" if bold else "") + ("<w:caps/>" if caps else "") + (f'<w:color w:val="{color}"/>' if color else "")
-            + ('<w:spacing w:val="8"/>' if caps else "") + f'<w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/>')
+def _size(points: float, bold: bool = False, color: str = "") -> str:
+    half = round(points * 2)
+    return (("<w:b/>" if bold else "") + (f'<w:color w:val="{color}"/>' if color else "") + f'<w:sz w:val="{half}"/><w:szCs w:val="{half}"/>')
 
 
-# Spacing is in twentieths of a point. Word adds the space after a paragraph to the space before the next one, where a
-# browser takes the larger, so the numbers here are smaller than the ones in resume.html.
-_STYLES = (_HEAD + f'<w:styles {_NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" '
-           'w:eastAsia="Arial" w:cs="Arial"/><w:color w:val="111111"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr></w:rPrDefault>'
-           '<w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="60" w:line="272" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
-           + _style("Normal", "Normal", "<w:widowControl/>", extra=' w:default="1"')
-           + _style("Title", "Title", '<w:spacing w:after="40" w:line="240" w:lineRule="auto"/>', _size(40, True))
-           + _style("Headline", "Headline", '<w:spacing w:after="40"/>', _size(21, True))
-           + _style("Contact", "Contact", "", '<w:color w:val="333333"/>')
-           + _style("Heading1", "heading 1", '<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="444444"/></w:pBdr>'
-                    '<w:spacing w:before="170" w:after="90"/><w:outlineLvl w:val="0"/>', _size(21, True, caps=True))
-           + _style("Heading2", "heading 2", '<w:keepNext/><w:spacing w:before="70" w:after="0"/><w:outlineLvl w:val="1"/>', _size(20, True))
-           + _style("Dates", "Dates", '<w:keepNext/><w:spacing w:after="30"/>', '<w:color w:val="333333"/>')
-           + _style("RoleSummary", "Role Summary", "<w:keepNext/>", '<w:color w:val="333333"/>')
-           + _style("Skills", "Skills", '<w:spacing w:after="30"/>')
-           + _style("ListBullet", "List Bullet", '<w:keepLines/><w:numPr><w:numId w:val="1"/></w:numPr><w:spacing w:after="32"/>'
-                    '<w:ind w:left="280" w:hanging="200"/>')
-           + "</w:styles>")
+def _styles(look: Look, wide: int) -> str:
+    """The styles. `wide` is the width of the text, for the dates on the right. Spacing is in twentieths of a point."""
+    f = look.type
+
+    def gap(after: str = "", before: str = "") -> str:
+        return ("<w:spacing" + (f' w:before="{round(look.space(before) * 20)}"' if before else "")
+                + (f' w:after="{round(look.space(after) * 20)}"' if after else "") + "/>")
+    bullet = '<w:keepLines/><w:numPr><w:numId w:val="1"/></w:numPr>'
+    ind = '<w:ind w:left="280" w:hanging="200"/>'
+    fonts = "".join(f' w:{k}="{f.word}"' for k in ("ascii", "hAnsi", "eastAsia", "cs"))
+    return (_HEAD + f'<w:styles {_NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts{fonts}/>{_size(f.base, color=TEXT)}</w:rPr></w:rPrDefault>'
+            f'<w:pPrDefault><w:pPr><w:spacing w:before="0" w:after="{round(look.space("text_after") * 20)}" w:line="{round(240 * look.line)}" w:lineRule="auto"/>'
+            '</w:pPr></w:pPrDefault></w:docDefaults>'
+            + _style("Normal", "Normal", "<w:widowControl/>", extra=' w:default="1"')
+            + _style("Title", "Title", f'<w:spacing w:after="{round(look.space("name") * 20)}" w:line="240" w:lineRule="auto"/>', _size(f.name, True, look.accent))
+            + _style("Headline", "Headline", gap("label"), _size(f.label))
+            + _style("Contact", "Contact", gap("contact"))
+            + _style("Heading1", "heading 1", f'<w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="{look.accent}"/></w:pBdr>'
+                     + gap("section_after", "section_before") + '<w:outlineLvl w:val="0"/>', _size(f.section, True, look.accent))
+            + _style("Heading2", "heading 2", f'<w:keepNext/><w:tabs><w:tab w:val="right" w:pos="{wide}"/></w:tabs>' + gap("entry_after", "entry_before")
+                     + '<w:outlineLvl w:val="1"/>', _size(f.base, True))
+            + _style("Dates", "Dates", "<w:keepNext/>" + gap("entry_after"), _size(f.dates, color=MUTED))
+            + _style("RoleSummary", "Role Summary", "<w:keepNext/>", f'<w:color w:val="{MUTED}"/>')
+            + _style("TechStack", "Tech Stack", "", f'<w:color w:val="{MUTED}"/>')
+            + _style("ListBullet", "List Bullet", bullet + gap("bullet") + ind)
+            + _style("Skills", "Skills", gap("skill"), based="ListBullet")
+            + '<w:style w:type="character" w:styleId="When"><w:name w:val="When"/><w:qFormat/><w:rPr>'
+            + _size(f.dates, color=MUTED) + '</w:rPr></w:style><w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/>'
+            f'<w:rPr><w:color w:val="{look.accent}"/><w:u w:val="single"/></w:rPr></w:style></w:styles>')
+
+
 _NUMBERING = (_HEAD + f'<w:numbering {_NS}><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>'
               '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:pStyle w:val="ListBullet"/><w:lvlText w:val="\u2022"/><w:lvlJc w:val="left"/>'
               '<w:pPr><w:ind w:left="280" w:hanging="200"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial" w:hint="default"/></w:rPr>'
@@ -165,23 +187,27 @@ def _rels(items: list[tuple[str, str, str, bool]]) -> str:
                       for i, t, to, out in items) + "</Relationships>")
 
 
-def _paragraph(p: Para, link_id: dict[str, str]) -> str:
+def _paragraph(p: Para, link_id: dict[str, str], look: Look) -> str:
     runs = ""
     for r in p.runs:
-        run = f'<w:r>{"<w:rPr><w:b/></w:rPr>" if r.bold else ""}<w:t xml:space="preserve">{escape(_clean(r.text))}</w:t></w:r>'
+        style = "Hyperlink" if r.link else r.style
+        fmt = (f'<w:rStyle w:val="{style}"/>' if style else "") + ("<w:b/>" if r.bold else '<w:b w:val="0"/>' if r.style == "When" else "")
+        text = "<w:tab/>" if r.text == "\t" else f'<w:t xml:space="preserve">{escape(_clean(r.text))}</w:t>'
+        run = f'<w:r>{f"<w:rPr>{fmt}</w:rPr>" if fmt else ""}{text}</w:r>'
         runs += f'<w:hyperlink r:id="{link_id[r.link]}">{run}</w:hyperlink>' if r.link else run
-    own = ("<w:keepNext/>" if p.joined else "") + ('<w:spacing w:after="80"/>' if p.last else "")
+    gap = (' w:before="0"' if p.first else "") + (f' w:after="{round(look.space(p.after) * 20)}"' if p.after else "")
+    own = ("<w:keepNext/>" if p.joined else "") + (f"<w:spacing{gap}/>" if gap else "")
     return f'<w:p><w:pPr><w:pStyle w:val="{p.style}"/>{own}</w:pPr>{runs}</w:p>'
 
 
-def write(resume: dict[str, Any], out: Path | str, paper: str = "A4") -> Path:
+def write(resume: dict[str, Any], out: Path | str, paper: str = "A4", look: Look = DEFAULT) -> Path:
     """Write the resume as a DOCX."""
-    paras = paragraphs(resume)
+    paras = paragraphs(resume, paper, look)
     links = list(dict.fromkeys(r.link for p in paras for r in p.runs if r.link))
     ids = {link: f"rId{n}" for n, link in enumerate(links, 10)}
     wide, high = PAPER.get(paper, PAPER["A4"])
-    up, side = round(13 * MM), round(15 * MM)
-    body = "".join(_paragraph(p, ids) for p in paras)
+    up, side = round(TOP_MM * MM), round(SIDE_MM * MM)
+    body = "".join(_paragraph(p, ids, look) for p in paras)
     document = (_HEAD + f'<w:document {_NS}><w:body>{body}<w:sectPr><w:pgSz w:w="{wide}" w:h="{high}"/>'
                 f'<w:pgMar w:top="{up}" w:right="{side}" w:bottom="{up}" w:left="{side}" w:header="400" w:footer="400" w:gutter="0"/>'
                 "</w:sectPr></w:body></w:document>")
@@ -197,7 +223,7 @@ def write(resume: dict[str, Any], out: Path | str, paper: str = "A4") -> Path:
              "word/_rels/document.xml.rels": _rels([(f"rId{n}", f"{_REL}/{part}", f"{part}.xml", False)
                                                     for n, part in enumerate(("styles", "numbering", "settings"), 1)]
                                                    + [(ids[to], _REL + "/hyperlink", to, True) for to in links]),
-             "word/styles.xml": _STYLES, "word/numbering.xml": _NUMBERING, "word/settings.xml": _SETTINGS,
+             "word/styles.xml": _styles(look, wide - 2 * side), "word/numbering.xml": _NUMBERING, "word/settings.xml": _SETTINGS,
              "docProps/core.xml": core}
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -214,9 +240,9 @@ def read(path: Path | str) -> list[str]:
     return [t for kid in Package(path).kids for t in child_texts(kid)]
 
 
-def problems(path: Path | str, resume: dict[str, Any]) -> list[str]:
+def problems(path: Path | str, resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT) -> list[str]:
     """What the file says differently from the resume it was made from: nothing, unless something went wrong."""
-    want = ["".join(_clean(r.text) for r in p.runs) for p in paragraphs(resume)]
+    want = ["".join(r.text if r.text == "\t" else _clean(r.text) for r in p.runs) for p in paragraphs(resume, paper, look)]
     try:
         have = read(path)
     except ResumeError as e:

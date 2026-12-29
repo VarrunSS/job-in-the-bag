@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from jobinthebag import dashboard, datapage, scoreline
+from jobinthebag import dashboard, datapage, lookcard, scoreline
 from jobinthebag.dashboard import esc
 from jobinthebag.fileedit import MAX_ITEM_LENGTH
 from jobinthebag.profileedit import FIELDS
@@ -80,7 +80,7 @@ function show(){
   var n=changed().length+lists().filter(function(l){return el(l).value.trim();}).length;   /* typed, not added yet */
   bar.hidden=!n;msg.className='';msg.textContent=n===1?'1 unsaved change':n+' unsaved changes';
   send({type:'dirty',value:n>0});
-  window.scoreline();
+  window.scoreline();window.look();
 }
 function focus(name){var d=el(name).closest('details');if(d)d.open=true;el(name).focus();}
 function refuse(text){bar.hidden=false;msg.className='bad';msg.textContent='Not saved: '+text;}
@@ -181,7 +181,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JobInTheBag preferences</title>
-<style>{dashboard._CSS}{_CSS}{scoreline.CSS}{datapage.CSS}</style>
+<style>{dashboard._CSS}{_CSS}{scoreline.CSS}{lookcard.CSS}{datapage.CSS}</style>
 </head>
 <body>
 <main>
@@ -190,6 +190,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <div id="prefs">
 <div class="cards">{cards}</div>
 {scoreline.card(values, len(state["scores"]))}
+{lookcard.card(values)}
 <details class="card"><summary>More</summary>{fields(_MORE)}</details>
 <div id="savebar" hidden><div><span id="savemsg" role="status" aria-live="polite"></span>
 <button type="button" id="discard">Discard</button><button type="button" class="primary" id="save">Save changes</button></div></div>
@@ -198,6 +199,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 </main>
 <script type="application/json" id="state">{data}</script>
 <script>(function(){{var state=JSON.parse(document.getElementById('state').textContent);{scoreline.SCRIPT}}})();
+(function(){{{lookcard.SCRIPT}}})();
 {_SCRIPT}{script}</script>
 </body>
 </html>

@@ -147,7 +147,7 @@ class WordSafetyTests(unittest.TestCase):
         s = dc.WORD_SCRIPT
         self.assertIn("Get-Process -Name WINWORD", s)
         self.assertRegex(s, r"Documents\.Open\(\$InPath, \$false, \$true, \$false")
-        self.assertIn("ExportAsFixedFormat($OutPath, 17)", s)
+        self.assertIn("ExportAsFixedFormat($OutPath, 17, $false, 0, 0, 1, 1, 0, $true)", s)
         self.assertIn("$doc.Close([ref]0)", s)
         self.assertIn("$word.DisplayAlerts = 0", s)
         self.assertIn("try", s)

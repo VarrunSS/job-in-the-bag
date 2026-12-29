@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag.errors import ProfileError
+from jobinthebag.resume.look import COLORS, FONTS, SPACINGS
 
 DEFAULT_TITLE_GUIDANCE = """\
 Keep hands-on software engineering roles.
@@ -97,6 +98,9 @@ TEMPLATES = ("auto", "builtin")
 class Render:
     template: str = "auto"         # "auto": a track's DOCX template when it has one; "builtin": always the built-in look
     docx_converter: str = "auto"   # "auto", "libreoffice", "word" or "none"
+    color: str = "blue"            # how the built-in look looks, see resume/look.py
+    font: str = "calibri"
+    spacing: str = "normal"
 
 
 @dataclass
@@ -538,6 +542,9 @@ def parse_profile(data: dict[str, Any]) -> Profile:
         errors.append(f"export.renderer must be one of {list(RENDERERS)}")
     if p.render.docx_converter not in DOCX_CONVERTERS:
         errors.append(f"render.docx_converter must be one of {list(DOCX_CONVERTERS)}")
+    for key, can in (("color", tuple(COLORS)), ("font", FONTS), ("spacing", SPACINGS)):
+        if getattr(p.render, key) not in can:
+            errors.append(f"render.{key} must be one of {list(can)}")
     if p.render.template not in TEMPLATES:
         errors.append(f"render.template must be one of {list(TEMPLATES)}")
     for f in dataclasses.fields(Limits):

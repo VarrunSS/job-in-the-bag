@@ -14,6 +14,7 @@ from jobinthebag.errors import WorkflowError
 from jobinthebag.resume import docx_template as rtemplate
 from jobinthebag.resume import tracer, word
 from jobinthebag.resume.build import write_json
+from jobinthebag.resume.look import DEFAULT, Look
 
 EARLIER = "Earlier versions"      # in the job's folder: what a newly tailored resume took the place of
 
@@ -38,16 +39,16 @@ def _read(file: Path) -> dict[str, Any]:
     return rec if isinstance(rec, dict) else {}
 
 
-def _source(resume: dict[str, Any], template: rtemplate.Template | None, paper: str) -> str:
+def _source(resume: dict[str, Any], template: rtemplate.Template | None, paper: str, look: Look) -> str:
     """What the file is made from. The same source gives the same file."""
-    look = rtemplate.sha256_file(template.path) if template else f"built-in {word.LAYOUT} {paper}"
-    return hashlib.sha256((look + json.dumps(resume, sort_keys=True)).encode("utf-8")).hexdigest()
+    made = rtemplate.sha256_file(template.path) if template else f"built-in {word.LAYOUT} {paper} {look}"
+    return hashlib.sha256((made + json.dumps(resume, sort_keys=True)).encode("utf-8")).hexdigest()
 
 
-def _check(path: Path, resume: dict[str, Any], template: rtemplate.Template | None) -> tracer.Result:
+def _check(path: Path, resume: dict[str, Any], template: rtemplate.Template | None, paper: str, look: Look) -> tracer.Result:
     if template:
         return tracer.docx_text_result(path, template, resume)
-    wrong = word.problems(path, resume)
+    wrong = word.problems(path, resume, paper, look)
     return tracer.Result("FAIL", "docx-text", wrong[0]) if wrong else \
         tracer.Result("PASS", "docx-text", "every paragraph is the built resume's text")
 
@@ -70,25 +71,25 @@ def made_from(wd: Path) -> dict[str, Any]:
 
 
 def ensure(folder: Path, wd: Path, stem: str, resume: dict[str, Any], template: rtemplate.Template | None, paper: str,
-           fresh: bool = False, suffix: str = "") -> WordFile:
+           fresh: bool = False, suffix: str = "", look: Look = DEFAULT) -> WordFile:
     """The Word file of this resume: the one in the folder when it is of this plan and the user changed it, or when it is
     of this very resume, else a new one. What the user changed in the file of another plan is kept in EARLIER, and so is
     its PDF: it says something else. `fresh` says that the job was tailored just now, for files from before the record."""
     path, pdf, file = folder / (stem + ".docx"), folder / (stem + ".pdf"), _record(wd, suffix)
-    rec, source = _read(file), _source(resume, template, paper)
+    rec, source = _read(file), _source(resume, template, paper, look)
     there, same_plan = path.is_file(), not suffix and bool(made_from(wd))
     sha = rtemplate.sha256_file(path) if there else ""
     edited = there and sha != rec.get("sha")
     if there and rec.get("name") == path.name and (rec.get("source") == source or same_plan and edited):
-        return WordFile(path, edited, checks=[] if edited else [_check(path, resume, template)])
+        return WordFile(path, edited, checks=[] if edited else [_check(path, resume, template, paper, look)])
     folder.mkdir(parents=True, exist_ok=True)
     wd.mkdir(parents=True, exist_ok=True)
     new = wd / f"word{suffix}-new.docx"
     if template:
         rtemplate.fill(template.path, template.map, resume, new)
     else:
-        word.write(resume, new, paper)
-    check = _check(new, resume, template)
+        word.write(resume, new, paper, look)
+    check = _check(new, resume, template, paper, look)
     if check.level == "FAIL":
         new.unlink()
         raise WorkflowError("the DOCX did not pass the docx-text check, so nothing was exported: " + check.detail)
@@ -103,6 +104,11 @@ def ensure(folder: Path, wd: Path, stem: str, resume: dict[str, Any], template: 
     plan = "" if suffix or not (wd / "plan.json").is_file() else rtemplate.sha256_file(wd / "plan.json")
     write_json(file, {"name": path.name, "source": source, "plan": plan, "sha": rtemplate.sha256_file(path)})
     return WordFile(path, made=True, checks=[check])
+
+
+def is_changed(wd: Path, path: Path) -> bool:
+    """Whether the user saved the Word file since it was made."""
+    return rtemplate.sha256_file(path) != _read(_record(wd)).get("sha")
 
 
 def is_open(path: Path) -> bool:

@@ -32,6 +32,9 @@ FIELDS: dict[str, tuple[str, str, str]] = {
     "auto_export": ("export", "auto_export", "Export strong matches automatically"),
     "fetch_per_run": ("limits", "fetch_per_run", "Job descriptions per run"),
     "tailor_per_run": ("limits", "tailor_per_run", "Resumes per run"),
+    "color": ("render", "color", "Colour"),
+    "font": ("render", "font", "Font"),
+    "spacing": ("render", "spacing", "Spacing"),
     "read_pages": ("jd", "chain", "Read job pages in Claude's browser"),     # a switch for one name in the list
 }
 MAX_NUMBER = 1_000_000_000

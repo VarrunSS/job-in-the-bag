@@ -59,6 +59,7 @@ from jobinthebag.resume import docx_convert as rconvert
 from jobinthebag.resume import docx_template as rtemplate
 from jobinthebag.resume import model as rmodel
 from jobinthebag.resume import render as rrender
+from jobinthebag.resume.look import chosen
 
 ATS_PREFIXES = ("gh:", "lv:", "ab:")
 DONE_WINDOW = timedelta(hours=1)
@@ -1621,7 +1622,7 @@ def _evaluate(profile: Profile, data: TailorData, plan_file: Path,
         rep.add("FAIL", "plan", str(e))
         return None, rep
     rep = tracer.run_checks(data.track, plan, data.bullets, data.facts, pages=pages,
-                            paper=profile.export.paper, track_name=data.track_name, require_top=new_plan, most=data.most if new_plan else None,
+                            paper=profile.export.paper, look=chosen(profile.render), track_name=data.track_name, require_top=new_plan, most=data.most if new_plan else None,
                             template_lines=data.template.fixed_lines() if data.template else None)
     if data.template_error:
         rep.add("FAIL", "template", data.template_error)
@@ -2004,7 +2005,8 @@ def _word_file(home: Path, profile: Profile, job: sqlite3.Row, resume: dict[str,
     """The job's Word file, made when it is not there yet, with the job description beside it."""
     folder = job_out_dir(home, job["key"] + suffix, job["company"] or "", job["role"] or "")
     res = wordfile.ensure(folder, job_work_dir(home, job["key"]), rrender.file_stem(resume, profile.export.file_name), resume,
-                          data.template if data else None, profile.export.paper, fresh, suffix)
+                          data.template if data else None, profile.export.paper, fresh, suffix,
+                          tracer.settled(resume, profile.export.paper, chosen(profile.render)))
     _copy_jd(home, job["jd_path"], folder)
     return res
 
@@ -2030,12 +2032,18 @@ def word_file(home: Path, key: str) -> tuple[Path, bool]:
     """The job's Word file, and whether it had to be made just now."""
     profile, job, data, wd, plan, _ = _job_context(home, key, None, None)
     there = job_out_dir(Path(home), key) / str(wordfile.made_from(wd).get("name") or "")
-    if there.is_file():      # as it is: opening a resume never changes it
-        return there, False
+    there_now = there.is_file()
+    if there_now and (wordfile.is_changed(wd, there) or there.with_suffix(".pdf").is_file()):
+        return there, False      # as it is: opening never changes what the user wrote or sent
     resume, rep = _evaluate(profile, data, plan)
     if resume is None:
         raise WorkflowError("the resume cannot be built: " + "; ".join(r.as_text() for r in rep.fails)[:300])
-    res = _word_file(Path(home), profile, job, resume, data)
+    try:
+        res = _word_file(Path(home), profile, job, resume, data)
+    except (JobInTheBagError, OSError):
+        if there_now:            # open in Word, say: the one that is there will do
+            return there, False
+        raise
     return res.path, res.made
 
 
@@ -2067,7 +2075,8 @@ def _render_resume(home: Path, profile: Profile, job: sqlite3.Row, resume: dict[
             raise WorkflowError(f"your changed Word file could not be made into a PDF ({'; '.join(conv.tried)}). "
                                 f"Try again, or open {doc.path.name} in Word and save it as a PDF in the same folder")
         else:
-            res = rrender.render_files(resume, folder, pdf.name, paper=profile.export.paper, renderer=profile.export.renderer, **kw)
+            res = rrender.render_files(resume, folder, pdf.name, paper=profile.export.paper, renderer=profile.export.renderer,
+                                       look=tracer.settled(resume, profile.export.paper, chosen(profile.render)), **kw)
             res.tried = conv.tried + res.tried
             why = "The PDF, if any, is from the built-in resume layout, not your template. " if data and data.template else ""
             res.note = f"The Word file is {doc.path.name}; {conv.note or 'no DOCX converter was used'}. {why}{res.note}".strip()

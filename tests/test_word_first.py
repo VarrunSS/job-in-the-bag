@@ -5,6 +5,7 @@ import json
 import os
 import re
 import unittest
+import zipfile
 from unittest import mock
 
 from jobinthebag import cli, dashboard, wordfile, workflow
@@ -54,11 +55,15 @@ class WordFirst(TailorCase):
         self.assertFalse(self.pdf(key).exists())
         self.assertFalse((self.folder(key) / "resume.html").exists())
 
+    def body(self, docx):
+        with zipfile.ZipFile(io.BytesIO(docx)) as z:
+            return z.read("word/document.xml")
+
     def test_export_makes_the_pdf_from_that_file(self):
         key, run = self.to_ready(), Seen(pages=2)
         before = self.docx(key).read_bytes()
         msg = self.export(key, run)
-        self.assertEqual(run.docx, before)
+        self.assertEqual(self.body(run.docx), self.body(before))
         self.assertTrue(self.pdf(key).is_file())
         self.assertNotIn("made in Word", msg)
 
@@ -66,7 +71,7 @@ class WordFirst(TailorCase):
         key, run = self.to_ready(), Seen()
         mine = self.edit(key)
         msg = self.export(key, run)
-        self.assertEqual((run.docx, self.docx(key).read_bytes()), (mine, mine))
+        self.assertEqual((self.body(run.docx), self.docx(key).read_bytes()), (self.body(mine), mine))
         self.assertRegex(msg, r"(?m)^note: .*changes .*made in Word.*not checked")
 
     def test_with_no_converter_it_says_the_changes_are_missing(self):
@@ -136,7 +141,7 @@ class WordFirst(TailorCase):
         mine = self.edit(key)
         with mock.patch.object(wordfile, "_source", return_value="other data"):
             self.export(key, run)
-        self.assertEqual(run.docx, mine)
+        self.assertEqual(self.body(run.docx), self.body(mine))
 
     def test_a_job_under_review_has_its_file_too(self):
         key = self.add_job()
@@ -184,7 +189,7 @@ class WordFirst(TailorCase):
         self.assertIn(">Export</button>", self.row(key))
         run = Seen()
         self.export(key, run)
-        self.assertEqual(run.docx, self.docx(key).read_bytes())
+        self.assertEqual(self.body(run.docx), self.body(self.docx(key).read_bytes()))
         self.assertNotIn(">Export</button>", self.row(key))
 
 

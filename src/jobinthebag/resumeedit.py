@@ -19,6 +19,7 @@ from jobinthebag.config import bullets_path, facts_path, load_profile, profile_p
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import docx_template, model, tracer
 from jobinthebag.resume.base import SECTION, by_id, fill, lines, out_of_step
+from jobinthebag.resume.look import chosen
 from jobinthebag.resume.render import SECTION_LABELS, contact_items, section_keys, section_label, summary_lines
 
 BY = "resume-"      # the backups of this page, apart from those of the pages that edit the same files
@@ -111,7 +112,7 @@ def current(home: Path) -> dict[str, Any]:
     track, bank, facts = model.load_track(file), model.load_bullets(bullets_path(home)), model.load_facts(facts_path(home))
     mine = [b for b in bank if b.role in model.work_names(track)]
     groups = {b.id: n for n, group in enumerate(tracer.wordings(mine)) for b in group}
-    word = _word_import(home)
+    word, full = _word_import(home), fill(track, bank)
     try:
         undo_files = fileedit.group_undo(home, _files(home), BY)
     except JobInTheBagError:
@@ -119,7 +120,7 @@ def current(home: Path) -> dict[str, Any]:
     return {
         "base": at, "track": profile.tracks[0].name, "more_tracks": len(profile.tracks) > 1, **_parts(track, bank),
         "labels": {k: section_label(track, k) for k in SECTION_LABELS},
-        "pages": round(tracer.estimate_pages(fill(track, bank), profile.export.paper), 1),
+        "pages": round(tracer.estimate_pages(full, profile.export.paper, tracer.settled(full, profile.export.paper, chosen(profile.render))), 1),
         "known": [{"name": s.name, "roles": s.roles, "skills": not s.placement or "skills" in s.placement} for s in facts.skills.values()],
         "bank": [{"id": b.id, "role": b.role, "text": b.text, "group": groups[b.id]} for b in mine],
         "word": out_of_step(track, word) if word else None, "start_over": mydata.start_over(home),

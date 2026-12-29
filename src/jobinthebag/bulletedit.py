@@ -15,6 +15,7 @@ from jobinthebag.config import bullets_path, facts_path, load_profile, track_doc
 from jobinthebag.errors import JobInTheBagError, ResumeError
 from jobinthebag.resume import fit, model
 from jobinthebag.resume.base import by_id, fill, lines
+from jobinthebag.resume.look import chosen
 from jobinthebag.resume.tracer import source_text_problems, wordings
 from jobinthebag.resume.validate import validate_profile_data
 
@@ -73,8 +74,8 @@ def limits(home: Path, bank: list[model.Bullet]) -> dict[str, dict[str, Any]]:
         except ResumeError:
             continue
         mine, paper = most.get(t.name, {}), profile.export.paper
-        out[t.name] = {"most": mine, "fits": fit.recommend(track, bank, t.name, paper),
-                       "pages": round(fit.longest_pages(track, bank, t.name, mine, paper), 1),
+        out[t.name] = {"most": mine, "fits": fit.recommend(track, bank, t.name, paper, chosen(profile.render)),
+                       "pages": round(fit.longest_pages(track, bank, t.name, mine, paper, chosen(profile.render)), 1),
                        "template": track_docx_path(home, t).is_file()}
     return out
 

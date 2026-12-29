@@ -10,12 +10,13 @@ import math
 import re
 import unicodedata
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from jobinthebag.errors import ResumeError
 from jobinthebag.resume import docx_template
 from jobinthebag.resume.build import build_resume, fixed_parts
+from jobinthebag.resume.look import DEFAULT, SPACINGS, Look
 from jobinthebag.resume.model import Bullet, Facts, Skill, all_skill_terms, resume_plain_text, work_summary_lines
 
 DASHES = ("\u2013", "\u2014", "\u2015")
@@ -351,8 +352,8 @@ def keyword_hit(phrase: str, text: str) -> str:
 
 # ---------------------------------------------------------------- length
 
-def estimate_pages(resume: dict[str, Any], paper: str = "A4") -> float:
-    """A rough page count from the text, in the layout of templates/resume.html."""
+def estimate_pages(resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT) -> float:
+    """A rough page count from the text, in the built-in layout."""
     def rows(text: str, width: int) -> int:
         return max(1, math.ceil(len(text) / width))
 
@@ -374,7 +375,18 @@ def estimate_pages(resume: dict[str, Any], paper: str = "A4") -> float:
         lines += 2.0 + 1.6 * len(resume["education"])
     for s in resume.get("sections", []):
         lines += 2.0 + sum(rows(t, 105) for t in s["lines"])
-    return lines / LINES_PER_PAGE.get(paper, 72.0)
+    return lines * look.length / LINES_PER_PAGE.get(paper, 72.0)
+
+
+def settled(resume: dict[str, Any], paper: str, look: Look) -> Look:
+    """The look with its spacing, or a tighter one when that keeps the resume on 1 page, or on 2."""
+    def pages(tried: Look) -> int:
+        length = estimate_pages(resume, paper, tried)
+        return 1 if length <= 0.98 else 2 if length <= 1.93 else 3     # a bullet that moves to page 2 whole leaves a gap
+
+    looks = [replace(look, spacing=s) for s in SPACINGS[:SPACINGS.index(look.spacing) + 1]]
+    fewest = pages(looks[0])
+    return next(tried for tried in reversed(looks) if pages(tried) == fewest)
 
 
 # ---------------------------------------------------------------- segments
@@ -434,7 +446,7 @@ def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet
                resume: dict[str, Any] | None = None, pages: float | None = None,
                paper: str = "A4", track_name: str | None = None,
                template_lines: list[tuple[str, str]] | None = None, require_top: bool = False,
-               most: dict[str, int] | None = None) -> Report:
+               most: dict[str, int] | None = None, look: Look = DEFAULT) -> Report:
     """All checks on one tailoring plan. `pages` is a real page count when a PDF exists. `template_lines` are the
     fixed lines of a DOCX template ((label, text) pairs), which no plan ever wrote: they get the text checks too.
     `require_top` is for a new plan: it must have the `top` field and tell each achievement once. An older plan skips
@@ -473,7 +485,7 @@ def run_checks(track: dict[str, Any], plan: dict[str, Any], bullets: list[Bullet
     if template_lines is not None:
         _check_template_text(rep, template_lines, track, facts, matcher)
     _check_keywords(rep, plan, resume, facts)
-    _check_length(rep, resume, pages, paper)
+    _check_length(rep, resume, pages, paper, look)
     return rep
 
 
@@ -1291,9 +1303,9 @@ def _check_keywords(rep: Report, plan: dict[str, Any], resume: dict[str, Any], f
         rep.add("WARN", "keywords-gaps", "a gap keyword is on the resume: " + _list(gap_in))
 
 
-def _check_length(rep: Report, resume: dict[str, Any], pages: float | None, paper: str) -> None:
+def _check_length(rep: Report, resume: dict[str, Any], pages: float | None, paper: str, look: Look = DEFAULT) -> None:
     if pages is None:
-        est = estimate_pages(resume, paper)
+        est = estimate_pages(resume, paper, settled(resume, paper, look))
         rep.pages = round(est, 2)
         n = math.ceil(est - 0.02)
         src = f"estimated {est:.2f} pages"

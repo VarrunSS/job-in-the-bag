@@ -6,6 +6,7 @@ JobInTheBag is in alpha. The whole pipeline works end to end: collecting, filter
 - More than one resume track in the dashboard app: setup makes one for now. `profile.toml` already takes several.
 - With more tracks: a setting on each project, **Every resume** or **Only when it suits the job**. Today every project goes on every resume.
 - Wider testing, then the first tagged release.
+- Upload your own template: add a Word file in Preferences and have new resumes take its fonts, colours and layout, with the wording still coming from your bullets. A Word template can be imported today with `template import`, but only when its content matches your resume.
 
 ## Later
 - An Indeed alert-email parser.

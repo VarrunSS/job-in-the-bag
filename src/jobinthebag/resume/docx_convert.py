@@ -16,10 +16,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape
 
 CONVERTERS = ("auto", "libreoffice", "word", "none")
 LIBREOFFICE_TIMEOUT = 180
@@ -59,7 +61,7 @@ try {
     $word.DisplayAlerts = 0
     $m = [Type]::Missing
     $doc = $word.Documents.Open($InPath, $false, $true, $false, $m, $m, $false, $m, $m, $m, $m, $false)
-    $doc.ExportAsFixedFormat($OutPath, 17)
+    $doc.ExportAsFixedFormat($OutPath, 17, $false, 0, 0, 1, 1, 0, $true)     # $true: with the title
 }
 catch {
     [Console]::Error.WriteLine($_.Exception.Message)
@@ -207,11 +209,25 @@ def _word(powershell: str, docx: Path, pdf: Path, runner: Callable[..., Any], ti
     return f"Word exited with code {getattr(proc, 'returncode', '?')} and wrote no PDF" + (f" ({err[0][:120]})" if err else "")
 
 
+def _titled(docx: Path, copy: Path, title: str) -> None:
+    """A copy with this title. A PDF without one, or with an old one, shows the wrong name at the top of a PDF viewer."""
+    try:
+        with zipfile.ZipFile(docx) as old, zipfile.ZipFile(copy, "w", zipfile.ZIP_DEFLATED) as new:
+            for part in old.infolist():
+                data = old.read(part)
+                if part.filename == "docProps/core.xml":
+                    text = re.sub(r"<dc:title\b[^>]*?(/>|>.*?</dc:title>)", "", data.decode("utf-8"), flags=re.S)
+                    data = text.replace("</cp:coreProperties>", f"<dc:title>{escape(title)}</dc:title></cp:coreProperties>").encode("utf-8")
+                new.writestr(part, data)
+    except (zipfile.BadZipFile, UnicodeDecodeError):
+        shutil.copyfile(docx, copy)
+
+
 def _of_a_copy(program: Callable[..., str], exe: str, docx: Path, pdf: Path, runner: Callable[..., Any]) -> str:
     with tempfile.TemporaryDirectory(prefix="jobinthebag-docx-", ignore_cleanup_errors=True) as tmp:
         copy = Path(tmp).resolve() / f"resume-{os.getpid()}-{secrets.token_hex(3)}.docx"
         try:
-            shutil.copyfile(docx, copy)
+            _titled(docx, copy, pdf.stem)
         except OSError as e:
             return f"could not read {docx.name}: {e.strerror or e}"
         return program(exe, copy, pdf, runner)

@@ -79,6 +79,8 @@ The **Preferences** tab holds the search settings from `profile.toml`: locations
 
 - **Export strong matches automatically** is off until you turn it on. It then exports new resumes that pass their review and score 75 or more. The others wait for **Export**, including one you asked for with **Tailor it** that scores lower. Resumes that were ready before stay as they are.
 
+**Resume look** sets the colour of the headings and links, the font and the spacing of resumes in the built-in layout, with a sample that changes as you pick. It applies to new resumes and to ready ones that you have not exported or changed in Word. When tighter spacing saves a page, the resume gets it by itself. A track with a Word template of its own keeps the look of that template.
+
 - **Each save is checked first.** If something is wrong, nothing is written, the page says why, and what you typed stays.
 - **Your comments in the file stay.** Only the values you changed are rewritten.
 - **Undo last save** puts the file back as it was before the last save. It asks first, and is not offered once you have edited the file by hand since.
