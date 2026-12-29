@@ -1,6 +1,6 @@
 # Scheduling a daily run
 
-JobInTheBag does nothing by itself: a run starts when something asks Claude to run `/jobinthebag:scout`. This page shows three ways to do that on a timer. They all send the same prompt, so use whichever fits your machine.
+JobInTheBag does nothing by itself: a run starts when something asks Claude to run `/jobinthebag:scout`. To start one by hand, use **Run scout** in [the dashboard app](dashboard-app.md#run-the-scout). This page shows three ways to do it on a timer. They all send the same prompt, so use whichever fits your machine.
 
 ## How often
 
@@ -8,7 +8,7 @@ Run it **once a day**. Job alerts arrive through the day, and one run handles ev
 
 ## A missed day is caught up
 
-You do not need to worry about a laptop that was asleep or off. Collection looks back from the time of the last finished run (with one day of overlap), and never more than 7 days. If you skip a day, the next run picks up what it missed. After 7 days away, postings older than that are not collected; the alert emails of those days stay in your mail if you want to save them by hand into `inbox/`.
+You do not need to worry about a laptop that was asleep or off. Collection looks back from the last run that read all your sources (with one day of overlap), and never more than 7 days. If you skip a day, the next run picks up what it missed. After 7 days away, postings older than that are not collected; the alert emails of those days stay in your mail if you want to save them by hand into `inbox/`.
 
 The first run ever looks back 3 days.
 
@@ -26,6 +26,8 @@ When the next model action would pass the cap, the run stops starting new work, 
 ## Reading mail without a model
 
 For an unattended run, set `[sources.email_alerts] mode = "imap"` so the engine reads your alert emails itself, read-only, and no model handles your mail (see "Mail mode: IMAP" in [architecture.md](architecture.md)). The scheduler must see the environment variable named by `imap_password_env`: cron, launchd and Task Scheduler start with their own environment, so set the variable where the job runs. `jobinthebag doctor` run the same way tells you whether it is visible.
+
+A scheduled run and a run from the dashboard app do not mix: while the app's run goes, the scheduled one stops at once and says why.
 
 A run left open for more than `[run] stale_hours` (12 by default) is closed as stale by the next one, so a session that was interrupted does not carry over stale work.
 

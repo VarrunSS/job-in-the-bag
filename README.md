@@ -158,6 +158,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 |---|---|
 | `status` | Lists your jobs and their state |
 | `dashboard` | Writes the dashboard, a single offline HTML page, and prints its path (`--app` prints it for the dashboard app instead) |
+| `run start`, `show`, `stop`, `pages` | Starts, shows and stops a scout run in the background, as the dashboard app does |
 | `setup show`, `docx`, `draft`, `keep`, `set` | The steps of the first-time setup, as the dashboard app does them |
 | `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
 | `resume show`, `set`, `undo` | Reads your main resume, changes one part of it, and restores it |

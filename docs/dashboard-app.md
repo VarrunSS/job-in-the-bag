@@ -31,7 +31,22 @@ The first time, the app takes you through three steps. **Finish later** keeps wh
    - If the app cannot ask Claude, it gives you a command to finish this step in a Claude chat.
 3. **Job sources:** job alert emails, company job boards on Greenhouse, Lever or Ashby, or both. How alert emails are read, and reading public job pages, are still set with `/jobinthebag:setup` or in the file.
 
-**Run scout** then copies the command that finds jobs. It runs in a Claude chat, not in the app.
+The last screen has the scout's card, so you can find your first jobs from there.
+
+## Run the scout
+
+The card at the top of **Jobs** starts a full run in the background: read your alerts, get the job descriptions, score them, write and check resumes, finish the report. It shows which step it is on and what it has found.
+
+- **The first time, it asks.** The card lists what a background run may do: search and read your job alert emails, score jobs, and write resumes in your JobInTheBag folder. It never applies, sends mail or signs in anywhere. **Not now** folds the card away.
+- **It needs Claude Code's command line,** installed and signed in. The card says so when it is missing, with a link to its guide. The run counts towards your Claude plan, or your API key if that is how the command line is signed in. It uses Sonnet as the main model.
+- **You can close the window.** The run goes on, and the card picks it up when you open the app again. Do not shut the computer down.
+- **Stop** ends it at once and keeps every finished resume. A resume that was still being written or checked is done again. **Continue** goes on where it stopped, with the same limits. A run that ended by itself, because your Claude limit was reached for example, says why and has **Continue** too.
+- **One run at a time.** While the app's run goes, a Claude chat or a schedule cannot join it. A run that a chat started shows here too. When it has not moved for 30 minutes you can **Take over**; close that chat first.
+- **Your edits wait.** Saving in Preferences, Resume or Gaps is refused while a scoring or resume step is open, and works again when you stop the run.
+- **Email** needs the Gmail connector in Claude, or the `imap` mode (see [scheduling](scheduling.md#reading-mail-without-a-model)). Without either, the run goes on with your job boards and says that your email was not read. The next run looks back over those days.
+- **Job pages that Claude has to read** wait for a Claude chat, because a background run has no browser. This is off unless you turn on **Read job pages in Claude's browser** under **More** in Preferences. When jobs wait for it, **Continue in Claude** opens a chat with the command typed in. Press Enter there: it reads those pages, scores the jobs and writes resumes, and nothing else.
+
+The job list follows by itself when a resume is ready and when the run ends. macOS and Linux run the same code and the same automatic tests, but nobody has tried a background run there by hand yet.
 
 ## Work through your jobs
 

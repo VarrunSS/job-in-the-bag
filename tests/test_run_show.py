@@ -121,6 +121,12 @@ class ShowTest(TailorCase):
         self.next("chat")
         self.assertEqual(self.show()["state"], "elsewhere")
 
+    def test_stopped_at_the_report(self):
+        self.next()
+        workflow.pause(self.home, now=NOW)
+        self.write(run=1, ended=db.iso(NOW), end="stopped")
+        self.assertEqual([m for m, _ in self.steps(self.show())], ["done"] * 4 + ["now"])
+
     def test_a_lost_watcher_is_flagged(self):
         self.agree()
         self.add_job()

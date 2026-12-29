@@ -84,6 +84,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `mark KEY STATUS [--date D] [--note T]` | Records an outcome you report. |
 | `unmark KEY...` | Takes back the last outcome you marked on each job, all or none. |
 | `inbox save FILE ID` | Puts an email that Claude Code kept as a tool result into the inbox. It takes nothing else, so the mail helper needs no copy command. |
+| `run start [--allow N] [--take-over]`, `show`, `stop`, `pages` | Runs the scout in the background, as the desktop app does. `show` prints how any run is going and only reads. `pages` lets the next run from a chat read the waiting job pages and nothing else. See [Runs in the background](#runs-in-the-background). |
 | `opened KEY` | Remembers that you opened a posting to apply, so the dashboard offers Mark applied next. |
 | `mark-stale [--days N]` | Sets `no-reply` on `applied` jobs older than N days with no outcome. |
 | `sync-plan [--days N]` | Prints JSON for Claude: a mail query and the open applications. |
@@ -284,6 +285,17 @@ The critic writes gaps as `{"topic", "text"}` objects (plain strings are still a
 - The page makes no network loads and carries a Content-Security-Policy.
 - Job text is HTML-escaped, and the embedded JSON escapes `<`, `>` and `&`.
 - Only `http(s)` URLs become links.
+
+## Runs in the background
+
+`runner.py` starts, watches and stops a run for the desktop app, `runlock.py` holds what says that it is alive, `procs.py` looks at and ends programs on each system, `runshow.py` works out what to show and `runpage.py` draws it. The reasons are in [the design](design/run-scout.md).
+
+- **The watcher** (`run watch`) is a program of its own. It holds `run/lock` for as long as it lives, starts `claude -p` with the fixed permission list of `runner.permissions`, and writes `run/state.json`. The system drops the lock when the watcher dies.
+- **One driver.** The watcher gives Claude a random key in `JOBINTHEBAG_RUN_KEY`. While the lock is held, `next`, `submit` and `skip` without that key are refused.
+- **A pause** (`workflow.pause`) releases the open step: a resume goes back to where its cycle began and its place under the cap is given back, and the other steps are marked as not done. The run stays open, and the next `next` goes on with it.
+- **The database decides** whether a run is finished, not what Claude says.
+- **`run show` only reads.** It opens the database read-only. When the watcher is gone without a word it says `watcher_lost`, and the app calls `run stop` once.
+- **`JOBINTHEBAG_CLAUDE`** names another program to use as Claude's command line, for an unusual install and for the tests.
 
 ## Statistics
 

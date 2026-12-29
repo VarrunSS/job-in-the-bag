@@ -16,7 +16,7 @@ The dashboard is an offline HTML page. Its buttons can only copy a command for t
 ## Non-goals (this phase)
 
 - Profile setup and editing the user's own files. [Preferences](#preferences), [Bullets](#bullets), [Facts](#facts) and [Gaps](#gaps) came next; then the [first-time setup](#first-time-setup).
-- Running Claude's agents (scout, tailor, gaps) from the app. Those buttons keep copying a command.
+- Tailoring one chosen job or running the gap interview from the app. Those buttons keep copying a command. The scout came later: see [run the scout](run-scout.md).
 - Any copy of the user's data in the artifact, its storage or Claude's servers.
 
 ## Anti-goals

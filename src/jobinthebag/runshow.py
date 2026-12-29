@@ -96,7 +96,7 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     moved = runner.last_moved(conn, run)
     info.update(run=run["id"], started=run["started_at"], moved=db.iso(moved), new=_new(counts), ready=counts.get("ready", 0),
                 shortlisted=counts.get("shortlisted", 0), pages_waiting=workflow.waiting_pages(conn, profile), notes=_notes(counts, state))
-    info["steps"] = _steps(5 if info["state"] == "finished" else _at(conn, run, counts), _details(conn, home, profile, run, counts))
+    info["steps"] = _steps(5 if info["state"] == "finished" else _at(conn, home, profile, run, counts), _details(conn, home, profile, run, counts))
     if held or info["state"] == "finished":
         return run
     if workflow.is_paused(run):
@@ -122,7 +122,7 @@ def _new(counts: dict[str, Any]) -> int:
     return max(0, counts.get("collected", 0) - counts.get("duplicates", 0))
 
 
-def _at(conn: sqlite3.Connection, run: sqlite3.Row, counts: dict[str, Any]) -> int:
+def _at(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row, counts: dict[str, Any]) -> int:
     """The step the run is on: the one of the open action, else the first with something left to do."""
     act = db.open_action(conn, run["id"])
     if act is not None:
@@ -131,7 +131,9 @@ def _at(conn: sqlite3.Connection, run: sqlite3.Row, counts: dict[str, Any]) -> i
         return 0
     if not counts.get("_fetched"):
         return 1
-    return 2 if db.jobs_by_status(conn, workflow.FETCHED) else 3
+    if db.jobs_by_status(conn, workflow.FETCHED):
+        return 2
+    return 3 if any(workflow.tailor_queue(conn, home, profile, counts)) else 4
 
 
 def _steps(at: int, details: list[str]) -> list[dict[str, str]]:

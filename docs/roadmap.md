@@ -5,7 +5,6 @@ JobInTheBag is in alpha. The whole pipeline works end to end: collecting, filter
 ## Next (0.1.0)
 - More than one resume track in the dashboard app: setup makes one for now. `profile.toml` already takes several.
 - With more tracks: a setting on each project, **Every resume** or **Only when it suits the job**. Today every project goes on every resume.
-- Start the scout from the dashboard app: **Run scout** starts it and shows how far it has got, both after setup and on the Jobs tab. Today the button only copies the command, to paste in a Claude chat. To settle first: how the app starts a run that can also use the user's email and browser, and how the user sees and stops one.
 - Wider testing, then the first tagged release.
 
 ## Later

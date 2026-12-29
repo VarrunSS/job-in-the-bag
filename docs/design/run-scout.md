@@ -1,6 +1,6 @@
 # Run the scout in the app
 
-Status: design, waiting for approval.
+Status: built. [What came out differently](#what-came-out-differently) is at the end.
 
 ## Why
 Finding jobs is the main thing the user still has to leave the dashboard app for. **Run scout** only copies a command to paste in a Claude chat, and nothing shows how the run is going. The user wants a daily check they can start, watch and stop in the app, and trust while they are not watching.
@@ -204,3 +204,11 @@ The exact wording of small messages, how the watcher is cut loose on each system
 4. The card, and the app's part.
 5. Page reading: the switch and **Continue in Claude**.
 6. Docs, then one full try in the app.
+
+## What came out differently
+- **Proof 2, a full run with this list, worked** on 2026-12-29 on Windows, with a made-up profile and one job: the report was in after about 2 minutes, one resume was ready, nothing was refused, and it cost about 50 cents. The first try stopped early because Claude did not know where the profile folder was, so the command now says so.
+- **What the card shows is worked out in `runshow.py`,** beside `runner.py`.
+- **Not now** is remembered: the card stays folded, with **Run scout** in it.
+- **Without the command line, or signed out,** the card also offers to copy the command for a Claude chat, so nobody loses what they had before.
+- **The engine tells the app which version of the permission list the card shows,** and the app sends that number back with the yes.
+- **An open run without a watcher counts as lost** when the database says the app drives it, also when `state.json` is gone.
