@@ -71,6 +71,7 @@ _EMAIL, _COLLECTED, _FETCHED, _REPORT, _DONE = "_email", "_collected", "_fetched
 _DRIVER, _PAUSED = "_driver", "_paused"   # who asked for the last step ("app" or "chat"); when the run was paused, or ""
 _UNREAD = "_unread"   # a source that is switched on could not be read, so the next run looks back past this one
 _MAIL_WHY = "_mail_unread"   # why the mail could not be read
+_PAGES_ONLY = "_pages_only"   # a run that only reads the pages that the app's run left waiting
 _PAGES = "_pages"   # the fetch_pages (browser) action was considered this run
 _TAILOR_N, _TAILOR_SKIP = "_tailor_started", "_tailor_skipped"   # auto tailors begun this run; data problem seen
 _BUDGET, _BUDGET_TAILOR = "_budget_hit", "_budget_tailor_left"   # the per-run cost cap stopped model work
@@ -200,6 +201,8 @@ def _since(conn: sqlite3.Connection, now: datetime) -> datetime:
     since = now - timedelta(days=3)
     for run in db.finished_runs(conn):
         counts = json.loads(run["counts"])
+        if counts.get(_PAGES_ONLY):
+            continue
         if counts.get(_COLLECTED) and not counts.get(_UNREAD):
             since = db.parse_ts(run["started_at"]) - timedelta(days=1)
             break
@@ -848,6 +851,51 @@ def _may_say_done(conn: sqlite3.Connection, last: sqlite3.Row, now: datetime) ->
     return not pending
 
 
+PAGES_WINDOW = timedelta(hours=1)
+_PAGES_REQUEST = "pages_request"       # in the meta table
+
+
+def waiting_pages(conn: sqlite3.Connection, profile: Profile) -> int:
+    """Jobs whose page a chat could read. 0 when page reading is off."""
+    return sum(1 for j in db.jobs_by_status(conn, NEEDS_JD) if _page_url(j)) if "browser" in profile.jd.chain else 0
+
+
+def request_pages(home: Path, now: datetime | None = None) -> str:
+    """Make the next run of a chat read the waiting pages and nothing else, with what the last run left of the limits."""
+    home = Path(home)
+    now = db.to_utc(now) if now else db.utcnow()
+    profile = load_profile(home)
+    conn = db.connect(db_path(home))
+    try:
+        run = db.open_run(conn)
+        if run is not None and not _is_stale(run, profile, now):
+            raise WorkflowError("a scout run is not finished")
+        waiting = waiting_pages(conn, profile)
+        if not waiting:
+            raise WorkflowError("no jobs wait for a page to be read")
+        last = db.last_finished_run(conn)
+        used = {"at": db.iso(now), "tailored": 0, "cost": 0.0}
+        if last is not None:
+            used["tailored"] = db.get_counts(conn, last["id"]).get(_TAILOR_N, 0)
+            used["cost"] = costs.spent(conn, last["id"], profile)
+        conn.execute("INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+                     (_PAGES_REQUEST, json.dumps(used)))
+        conn.commit()
+        return f"{waiting} job page{'' if waiting == 1 else 's'} can be read in a Claude chat"
+    finally:
+        conn.close()
+
+
+def _take_pages_request(conn: sqlite3.Connection, now: datetime) -> dict[str, Any] | None:
+    """The request, once. An old one lapses."""
+    row = conn.execute("SELECT value FROM meta WHERE name = ?", (_PAGES_REQUEST,)).fetchone()
+    if row is None:
+        return None
+    conn.execute("DELETE FROM meta WHERE name = ?", (_PAGES_REQUEST,))
+    asked = json.loads(row["value"])
+    return asked if abs(now - db.parse_ts(asked["at"])) < PAGES_WINDOW else None
+
+
 def _need_a_resume(home: Path, profile: Profile) -> None:
     """There is nothing to score a job against after the resume was cleared, or before it was added."""
     if not bullets_path(home).is_file() and not any(f(home, t).is_file() for t in profile.tracks for f in (track_path, track_json_path)):
@@ -871,6 +919,15 @@ def next_action(home: Path, sources: list[Any] | None = None,
         if run is not None and _is_stale(run, profile, now):
             _close_stale_run(conn, run, now)
             run, fresh = None, True
+        asked = _take_pages_request(conn, now) if run is None and driver != "app" else None
+        if asked is not None:
+            _need_a_resume(home, profile)
+            rid = db.start_run(conn, _since(conn, now), now)
+            for name in (_EMAIL, _COLLECTED, _FETCHED, _PAGES_ONLY):
+                db.set_count(conn, rid, name, True)
+            db.set_count(conn, rid, _TAILOR_N, asked["tailored"])
+            db.set_count(conn, rid, costs.BEFORE, asked["cost"])
+            run = db.get_run(conn, rid)
         if run is None:
             last = db.last_finished_run(conn)
             if last is not None and not fresh and _may_say_done(conn, last, now):
@@ -914,6 +971,10 @@ def next_action(home: Path, sources: list[Any] | None = None,
             if act is not None:
                 if _set_aside(conn, act, now):
                     continue
+                if driver == "app" and act["kind"] == "fetch_pages":     # only a chat has the browser pane
+                    _release(conn, act, now, "", RELEASED)
+                    conn.commit()
+                    continue
                 return _render(act)
             state = db.get_counts(conn, rid)
 
@@ -941,7 +1002,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 conn.commit()
                 continue
 
-            judge = db.jobs_by_status(conn, JUDGE)[:profile.limits.judge_per_action]
+            judge = [] if state.get(_PAGES_ONLY) else db.jobs_by_status(conn, JUDGE)[:profile.limits.judge_per_action]
             if judge:
                 if costs.affordable(conn, rid, profile, profile.costs.judge_titles, 1):
                     _new_action(conn, rid, "judge_titles", {
@@ -960,7 +1021,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 conn.commit()
                 continue
 
-            if chain_live and "browser" in profile.jd.chain and not state.get(_PAGES):
+            if driver != "app" and chain_live and "browser" in profile.jd.chain and not state.get(_PAGES):
                 db.set_count(conn, rid, _PAGES, True)
                 names = db.get_counts(conn, rid).get("_jd_chain") or []
                 db.set_count(conn, rid, "_jd_chain", names + ["browser"])

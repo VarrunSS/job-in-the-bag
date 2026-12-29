@@ -1,8 +1,9 @@
+import json
 from datetime import timedelta
 from pathlib import Path
 
-from jobinthebag import db, workflow
-from jobinthebag.config import db_path
+from jobinthebag import costs, db, workflow
+from jobinthebag.config import db_path, load_profile
 from jobinthebag.errors import WorkflowError
 from tests.test_jd_chain_workflow import JD_TEXT, jobs
 from tests.test_workflow import NOW, PROFILE, FakeEmail, WorkflowCase, raw
@@ -189,6 +190,133 @@ class BrowserStepTests(WorkflowCase):
             self.assertIn("browser 1", workflow.build_report(conn, db.open_run(conn), self.home))
         finally:
             conn.close()
+
+
+class PagesRunTests(WorkflowCase):
+    """The app's run leaves page reading to a chat, and a chat asked by the app reads the pages and nothing else."""
+    profile_text = PROFILE.replace("fetch_per_run = 3", "fetch_per_run = 10") + '\n[jd]\nchain = ["boards", "browser"]\n'
+
+    def nxt(self, sources, now=NOW, driver="chat"):
+        return workflow.next_action(self.home, sources=sources, now=now, resolvers=[], driver=driver)
+
+    def counts(self):
+        conn = db.connect(db_path(self.home))
+        try:
+            return json.loads(conn.execute("SELECT counts FROM runs ORDER BY id DESC").fetchone()["counts"])
+        finally:
+            conn.close()
+
+    def waiting(self):
+        conn = db.connect(db_path(self.home))
+        try:
+            return workflow.waiting_pages(conn, load_profile(self.home))
+        finally:
+            conn.close()
+
+    def app_run(self, n=2):
+        src = FakeEmail(jobs(n))
+        a = self.nxt([src], driver="app")
+        self.assertEqual(a["action"], "report")
+        self.submit(a, {})
+        self.assertEqual(self.nxt([src], driver="app")["action"], "done")
+
+    def used(self, tailored):
+        """As if the last run had written this many resumes."""
+        conn = db.connect(db_path(self.home))
+        db.set_count(conn, 1, "_tailor_started", tailored)
+        conn.commit()
+        conn.close()
+
+    def test_an_app_run_never_reads_pages(self):
+        self.app_run()
+        self.assertEqual([self.job(k)["status"] for k in ("li:1", "li:2")], ["needs_jd", "needs_jd"])
+        self.assertEqual(self.waiting(), 2)
+
+    def test_an_app_run_does_not_take_a_request(self):
+        self.app_run()
+        workflow.request_pages(self.home, now=NOW)
+        self.assertEqual(self.nxt([FakeEmail([])], driver="app")["action"], "report")   # an ordinary run
+        self.assertFalse(self.counts().get("_pages_only"))
+
+    def test_a_pages_step_left_by_a_chat_is_put_back(self):
+        self.assertEqual(self.nxt([FakeEmail(jobs(1))])["action"], "fetch_pages")
+        self.assertEqual(self.nxt([FakeEmail(jobs(1))], driver="app")["action"], "report")
+
+    def test_a_pages_run_reads_pages_only(self):
+        self.app_run()
+        workflow.request_pages(self.home, now=NOW)
+        src = FakeEmail(jobs(3))
+        a = self.nxt([src])
+        self.assertEqual((a["action"], len(a["jobs"])), ("fetch_pages", 2))
+        self.assertEqual(src.since_seen, [])
+        out = Path(a["jobs"][0]["out_path"])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(JD_TEXT, encoding="utf-8")
+        self.submit(a, {"saved": [a["jobs"][0]["key"]], "closed": [], "failed": []})
+        s = self.nxt([src])
+        self.assertEqual(s["action"], "score")
+        workflow.skip(self.home, s["id"], now=NOW)
+        r = self.nxt([src])
+        self.assertEqual(r["action"], "report")
+        self.submit(r, {})
+        self.assertEqual(self.nxt([src])["action"], "done")
+        self.assertEqual(src.since_seen, [])
+
+    def test_a_pages_run_has_what_is_left_of_the_caps(self):
+        (self.home / "profile.toml").write_text(self.profile_text.replace("[limits]\n", "[limits]\ntailor_per_run = 3\n")
+                                                + "\n[costs]\nmax_per_run = 2.0\n", encoding="utf-8")
+        self.app_run()
+        self.used(2)
+        workflow.request_pages(self.home, now=NOW)
+        self.nxt([])
+        self.assertEqual(self.counts()["_tailor_started"], 2)       # 1 of 3 left
+        conn = db.connect(db_path(self.home))
+        self.addCleanup(conn.close)
+        db.set_count(conn, 2, "_cost_before", 1.5)
+        self.assertEqual(costs.affordable(conn, 2, load_profile(self.home), 0.25, 9), 2)
+        self.assertEqual(costs.run_estimate(conn, 2, load_profile(self.home)), 0)
+
+    def test_the_request_is_used_once(self):
+        self.app_run()
+        workflow.request_pages(self.home, now=NOW)
+        a = self.nxt([])
+        self.submit(a, {"saved": [], "closed": [], "failed": [{"key": j["key"], "reason": "no"} for j in a["jobs"]]})
+        r = self.nxt([])
+        self.submit(r, {})
+        self.nxt([])       # the done
+        src = FakeEmail([])
+        self.nxt([src])
+        self.assertEqual(len(src.since_seen), 1)
+
+    def test_a_request_older_than_an_hour_lapses(self):
+        self.app_run()
+        workflow.request_pages(self.home, now=NOW)
+        src = FakeEmail([])
+        self.nxt([src], now=NOW + timedelta(minutes=61))
+        self.assertEqual(len(src.since_seen), 1)
+
+    def test_a_pages_run_does_not_move_the_look_back(self):
+        self.app_run()
+        workflow.request_pages(self.home, now=NOW + timedelta(minutes=30))
+        later = NOW + timedelta(minutes=40)
+        a = self.nxt([], now=later)
+        workflow.skip(self.home, a["id"], now=later)
+        self.submit(self.nxt([], now=later), {}, now=later)
+        src = FakeEmail([])
+        self.nxt([src], now=NOW + timedelta(days=2))
+        self.assertEqual(src.since_seen, [NOW - timedelta(days=1)])
+
+    def test_when_a_request_is_refused(self):
+        with self.assertRaisesRegex(WorkflowError, "no jobs wait"):
+            workflow.request_pages(self.home, now=NOW)
+        self.nxt([FakeEmail(jobs(1))], driver="app")       # its report is open
+        with self.assertRaisesRegex(WorkflowError, "not finished"):
+            workflow.request_pages(self.home, now=NOW)
+
+    def test_nothing_waits_when_page_reading_is_off(self):
+        self.app_run()
+        (self.home / "profile.toml").write_text(PROFILE, encoding="utf-8")
+        self.assertEqual(self.waiting(), 0)
 
 
 if __name__ == "__main__":

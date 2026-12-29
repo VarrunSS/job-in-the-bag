@@ -9,9 +9,11 @@ import json
 import sqlite3
 from typing import Any
 
+from jobinthebag import db
 from jobinthebag.config import Profile
 
 EPS = 1e-9
+BEFORE = "_cost_before"       # run count: what the run that a pages run goes on from had used
 
 
 FORGOTTEN = "_forgotten"      # payload count of jobs taken out of a batch by `forget`; they were still paid for
@@ -39,6 +41,11 @@ def run_estimate(conn: sqlite3.Connection, run_id: int, profile: Profile) -> flo
     return total
 
 
+def spent(conn: sqlite3.Connection, run_id: int, profile: Profile) -> float:
+    """What counts against max_per_run: this run, and for a pages run also the run it goes on from."""
+    return run_estimate(conn, run_id, profile) + db.get_counts(conn, run_id).get(BEFORE, 0.0)
+
+
 def money(value: float) -> str:
     return f"${value:.2f}"
 
@@ -50,5 +57,5 @@ def affordable(conn: sqlite3.Connection, run_id: int, profile: Profile, unit_cos
     cap = profile.costs.max_per_run
     if cap <= 0 or unit_cost <= 0:
         return wanted
-    left = cap - run_estimate(conn, run_id, profile)
+    left = cap - spent(conn, run_id, profile)
     return max(0, min(wanted, int((left + EPS) / unit_cost)))
