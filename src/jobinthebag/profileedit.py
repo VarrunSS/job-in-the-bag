@@ -28,11 +28,15 @@ FIELDS: dict[str, tuple[str, str, str]] = {
     "shortlist": ("thresholds", "shortlist", "Shortlist at"),
     "tailor": ("thresholds", "tailor", "Tailor at"),
     "tailor_per_run": ("limits", "tailor_per_run", "Resumes tailored per run"),
+    "read_pages": ("jd", "chain", "Read job pages in Claude's browser"),     # a switch for one name in the list
 }
 MAX_NUMBER = 1_000_000_000
+_PAGES = "browser"
 
 
 def _value(profile: Profile, name: str) -> Any:
+    if name == "read_pages":
+        return _PAGES in profile.jd.chain
     section, key, _ = FIELDS[name]
     value = getattr(getattr(profile, section), key)
     return int(value) if isinstance(value, float) and value.is_integer() else value
@@ -40,6 +44,8 @@ def _value(profile: Profile, name: str) -> Any:
 
 def _clean(name: str, value: Any) -> Any:
     label = FIELDS[name][2]
+    if name == "read_pages" and not isinstance(value, bool):
+        raise JobInTheBagError(f"{label} must be on or off")
     if isinstance(value, list):
         return fileedit.words(label, value)
     if name == "currency":
@@ -54,6 +60,13 @@ def _clean(name: str, value: Any) -> Any:
             raise JobInTheBagError(f"{label} must be a number")
         return int(value) if value.is_integer() else value
     return value
+
+
+def _written(profile: Profile, name: str, value: Any) -> Any:
+    """What goes in the file."""
+    if name != "read_pages":
+        return value
+    return [n for n in profile.jd.chain if n != _PAGES] + ([_PAGES] if value else [])
 
 
 def plain(error: ProfileError) -> str:
@@ -90,7 +103,7 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
              if value != _value(profile, name) or isinstance(value, bool) != isinstance(_value(profile, name), bool)}
     if not clean:
         return "no changes to save"
-    text = tomledit.set_values(raw.decode("utf-8"), {FIELDS[n][:2]: v for n, v in clean.items()})
+    text = tomledit.set_values(raw.decode("utf-8"), {FIELDS[n][:2]: _written(profile, n, v) for n, v in clean.items()})
     try:
         parse_profile(tomllib.loads(text))
     except ProfileError as e:

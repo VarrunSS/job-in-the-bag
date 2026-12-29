@@ -21,13 +21,14 @@ _HINTS = {
     "blocked_companies": "Always dropped.",
     "shortlist": "Fit score, 0 to 100.",
     "tailor": "Jobs at or above this get a resume.",
+    "read_pages": "Slowly, signed out of LinkedIn, and only in a Claude chat.",
     "max_age_hours": "Older jobs that are still waiting are dropped.",
 }
 _CARDS = (
     ("Where and what", ("locations", "remote_ok", "contracts_ok", "salary_floor", "currency")),
     ("Titles and companies", ("include_titles", "exclude_titles", "blocked_companies", "shortlist", "tailor")),
 )
-_MORE = ("stack_words", "exclude_languages", "remote_countries", "max_age_hours", "tailor_per_run")
+_MORE = ("stack_words", "exclude_languages", "remote_countries", "max_age_hours", "tailor_per_run", "read_pages")
 
 _CSS = """
 main{padding-bottom:110px}
@@ -48,8 +49,9 @@ background:var(--accent-bg);color:var(--accent);font-weight:550;font-size:14px;o
 .pill button:hover{background:var(--card)}
 .adder{display:flex;gap:8px}
 .adder button{flex:none}
-.field.switch{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.field.switch{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
 .field.switch label{margin:0}
+.field.switch .hint{flex:1 1 100%;margin:0}
 .switch input{appearance:none;flex:none;width:44px;height:26px;margin:0;border-radius:999px;background:var(--muted);cursor:pointer;
 position:relative;transition:background .15s}
 .switch input::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;
@@ -151,7 +153,7 @@ def _field(name: str, value: Any) -> str:
     hint = f'<p class="hint" id="h-{name}">{esc(_HINTS[name])}</p>' if name in _HINTS else ""
     ref = f' aria-describedby="h-{name}"' if hint else ""
     if isinstance(value, bool):
-        return f'<div class="field switch">{label}<input type="checkbox" role="switch" id="f-{name}"></div>'
+        return f'<div class="field switch">{label}<input type="checkbox" role="switch" id="f-{name}"{ref}>{hint}</div>'
     if isinstance(value, list):
         return (f'<div class="field">{label}<div class="chips" id="c-{name}"></div><div class="adder">'
                 f'<input type="text" id="f-{name}" maxlength="{MAX_ITEM_LENGTH}" autocomplete="off"{ref}>'

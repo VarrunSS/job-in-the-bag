@@ -127,6 +127,11 @@ def cmd_run_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run_pages(args: argparse.Namespace) -> int:
+    print(workflow.request_pages(get_home()))
+    return 0
+
+
 def cmd_run_watch(args: argparse.Namespace) -> int:
     return runner.watch(get_home())
 
@@ -703,6 +708,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seen", type=int, default=0, metavar="N", help="the run whose result you closed")
     s.add_argument("--check", action="store_true", help="also ask Claude whether it is signed in")
     s.set_defaults(func=cmd_run_show)
+    rusub.add_parser("pages", help="let the next scout in a Claude chat read the waiting job pages, and nothing else").set_defaults(func=cmd_run_pages)
     rusub.add_parser("watch", help="for `run start` only").set_defaults(func=cmd_run_watch)
     s = sub.add_parser("add", help="add a job by hand, or paste a JD for a needs_jd job")
     s.add_argument("--url")

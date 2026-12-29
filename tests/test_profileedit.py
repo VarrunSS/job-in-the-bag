@@ -193,6 +193,26 @@ class ProfileEditTest(unittest.TestCase):
             with self.subTest(changes=list(changes)):
                 self.refused(changes, "too large")
 
+    def test_the_switch_adds_and_removes_browser_only(self):
+        text = self.file.read_text(encoding="utf-8").split("[jd]")[0]
+        with_jd = text + '[jd]\n# where to look\nchain = ["boards", "linkedin"]   # in this order\n'
+        for start, after in ((with_jd, ["boards", "linkedin", "browser"]), (text, ["boards", "browser"])):
+            with self.subTest(start=start[-20:]):
+                self.file.write_text(start, encoding="utf-8")
+                self.assertIs(profileedit.current(self.home)["values"]["read_pages"], False)
+                self.assertEqual(self.save({"read_pages": True}), "saved: Read job pages in Claude's browser")
+                self.assertEqual(load_profile(self.home).jd.chain, after)
+                self.assertIs(profileedit.current(self.home)["values"]["read_pages"], True)
+                self.save({"read_pages": False})
+                self.assertEqual(load_profile(self.home).jd.chain, after[:-1])
+                profileedit.undo(self.home, NOW)
+                self.assertEqual(load_profile(self.home).jd.chain, after)
+        self.file.write_text(with_jd, encoding="utf-8")
+        self.save({"read_pages": True})
+        self.assertIn('# where to look\n', self.file.read_text(encoding="utf-8"))
+        self.assertIn("# in this order", self.file.read_text(encoding="utf-8"))
+        self.refused({"read_pages": "yes"}, "on or off")
+
     def test_contract_roles_can_be_turned_off(self):
         self.save({"contracts_ok": False})
         self.assertFalse(load_profile(self.home).search.contracts_ok)

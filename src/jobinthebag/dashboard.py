@@ -497,11 +497,13 @@ document.addEventListener('newpage',function(e){
   document.querySelector('header>div').innerHTML=d.querySelector('header>div').innerHTML;
   between(document,function(n){n.remove();});
   between(d,function(n){document.getElementById('jobs').before(document.importNode(n,true));});
+  var more=Object.keys(fresh).filter(function(k){return !rows.some(function(r){return r.getAttribute('data-key')===k;});});   /* found by a run */
+  more.forEach(function(k){rows.push(document.importNode(fresh[k],true));});
   chips.forEach(function(c,i){c.querySelector('.n').textContent=d.querySelectorAll('[data-filter-chip] .n')[i].textContent;});
   var was=document.getElementById('bulk'),now=d.getElementById('bulk');
   if(was)was.remove();
   if(now)body.before(document.importNode(now,true));
-  showChips();
+  if(more.length)apply();else showChips();
   if(held&&!held.contains(document.activeElement)){var to=held.querySelector('.acts button,.acts summary');if(to)to.focus({preventScroll:true});}
 });
 chips.forEach(function(c){c.addEventListener('click',function(){current=c.getAttribute('data-filter-chip');settle();});});
@@ -596,8 +598,15 @@ new MutationObserver(function(){
 }).observe(root,{attributes:true,attributeFilter:['data-theme','data-hash']});
 window.addEventListener('message',function(e){
   if(e.source!==parent||!e.data||e.data.jitb!==1||e.data.type!=='page')return;
-  document.dispatchEvent(new CustomEvent('newpage',{detail:new DOMParser().parseFromString(String(e.data.html),'text/html')}));
+  held='';
+  if(e.data.soft&&inUse())held=String(e.data.html);else show(e.data.html);
 });
+/* A page that comes by itself, after a run, waits until no menu is open. */
+var held='';
+function show(html){document.dispatchEvent(new CustomEvent('newpage',{detail:new DOMParser().parseFromString(String(html),'text/html')}));}
+function inUse(){var a=document.activeElement;return !!document.querySelector('details.more[open]')||!!(a&&a.classList&&a.classList.contains('markas'));}
+function free(){setTimeout(function(){if(held&&!inUse()){var h=held;held='';show(h);}},0);}
+document.addEventListener('toggle',free,true);document.addEventListener('focusout',free);
 var y=parseInt(root.getAttribute('data-scroll')||'0',10);if(y>0)window.scrollTo(0,y);   /* back where the user was */
 var t;window.addEventListener('scroll',function(){clearTimeout(t);
   t=setTimeout(function(){send({type:'scroll',y:Math.round(window.scrollY)});},150);});

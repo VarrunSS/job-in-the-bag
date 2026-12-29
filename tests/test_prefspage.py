@@ -29,7 +29,7 @@ class PrefsPageTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(f'for="f-{name}"', html)
                 self.assertRegex(html, rf'<input[^>]* id="f-{name}"')
-                self.assertIn(f">{label}<", html)
+                self.assertIn(f">{dashboard.esc(label)}<", html)
 
     def test_state_carries_the_values_and_base(self):
         state = profileedit.current(self.home)

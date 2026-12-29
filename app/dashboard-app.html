@@ -11,7 +11,8 @@
   This page holds no personal data. Once installed, it runs the engine on this computer
   (`jobinthebag dashboard --app`) and shows the page it prints in a sandboxed frame. Buttons in
   that frame only ask; this page checks each request and runs a fixed list of engine commands.
-  It asks Claude for two things only: to sort the resume the person gives it, and to help word a bullet from their notes.
+  The scout runs in the background: this page starts it, stops it and shows the card that the engine draws.
+  It asks Claude itself for two things only: to sort the resume the person gives it, and to help word a bullet from their notes.
 -->
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0e1020);--card:light-dark(#fff,#181a2f);--ink:light-dark(#14162b,#eceefb);--mute:light-dark(#585d76,#a3a7c2);--line:light-dark(#e3e5f0,#2a2d4a);--acc:light-dark(#4f46e5,#9b95ff);--bad:light-dark(#b42318,#f87171);--ok:light-dark(#116932,#4ade80);--btn:light-dark(#4f46e5,#5b52ee)}
@@ -241,7 +242,7 @@ function showDetails(r) {
 async function step(act) {
   if (busy) { say("Wait for the current step to finish."); return; }
   busy = true; front.inert = true;
-  try { await act(); } finally { busy = false; front.inert = false; }
+  try { await act(); } finally { busy = false; front.inert = false; freshen(); }
 }
 
 // Load the open tab. False when it could not; `done` is what had just finished, so the message can say so.
@@ -249,12 +250,13 @@ async function step(act) {
 // that is there is updated in place: jobs keep their place, and nothing goes blank while another window covers the app.
 async function load(note, done, undo) {
   for (const name of Object.keys(hidden)) delete hidden[name];   // they may be out of date now
-  wanted = null;
+  wanted = null; loads++; behind = false;
   closeAsk();
   if (!saved.py || !saved.dir) { opening(kind === "folder" || kind === "python" ? kind : "first"); return false; }
   say(note || "Loading...", "busy");
   if (shown !== view) $("loading").hidden = false;   // not the page of the tab before
   if (keeping) await keeping;   // the setup page opens where the user left it
+  const looked = view === "jobs" ? look({ first: true }) : null;   // beside it, so that the page opens with the card in it
   const r = await engine(["dashboard", "--app", ...(view === "jobs" ? [] : ["--view", view])]);
   let payload = null;
   try { payload = JSON.parse(r.out); } catch {}
@@ -272,11 +274,11 @@ async function load(note, done, undo) {
     return false;
   }
   outDir = String(payload.out_dir || "");
-  const open = Number.isInteger(payload.gaps) ? payload.gaps : 0;
-  $("gapcount").textContent = open || ""; $("gapcount").hidden = !open;
+  showGaps(payload.gaps);
   if (done && view === "jobs" && shown === "jobs") {
     front.contentWindow.postMessage({ jitb: 1, type: "page", html: payload.html }, "*"); return true;
   }
+  await looked;
   front.hidden = false;   // first, so that the page has a size to lay itself out in
   front.srcdoc = pageOf(html = payload.html, view);
   shown = view; dirty = false; showTab();
@@ -285,13 +287,17 @@ async function load(note, done, undo) {
   return true;
 }
 
+function showGaps(n) { const open = Number.isInteger(n) ? n : 0; $("gapcount").textContent = open || ""; $("gapcount").hidden = !open; }
+
 function pageOf(html, view) {
   const theme = ["light", "dark"].includes(saved.theme) ? ` data-theme="${saved.theme}"` : "";
   const at = places[view] || {}, was = (view === "jobs" ? saved.hash : at.once || at.hash) || "";
   if (at.once) delete at.once;   // a page opens at a link once
   const hash = was && HASH.test(was) ? ` data-hash="${was}"` : "";
   const scroll = at.y > 0 && view !== "setup" ? ` data-scroll="${at.y}"` : "";
-  return html.replace('<html lang="en">', `<html lang="en" data-claude="1" data-sorts="1" data-resume="1"${theme}${hash}${scroll}>`);
+  const scout = (view === "jobs" && run.html) || view === "setup" ? ` data-scout="${saved.later ? "later" : "1"}"` : "";
+  return html.replace('<html lang="en">', `<html lang="en" data-claude="1" data-sorts="1" data-resume="1"${scout}${theme}${hash}${scroll}>`)
+    .replace('<section id="scout"></section>', slot => run.html || slot);
 }
 
 // Get the other views of the Resume tab ready in the hidden frames. It only reads, so it may run beside a step; load() makes it void.
@@ -752,12 +758,107 @@ function openUrl(raw) {
   let url = "";
   try { const u = new URL(raw); if (u.protocol === "https:" || u.protocol === "http:") url = u.href; } catch {}
   if (!url || typeof raw !== "string" || !/^https?:\/\/[^\s"'<>`]+$/i.test(raw) || url.length > 2000) return "That link is not a web address.";
-  const [cmd, args] = plat === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
-    : plat === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
-  const p = desktop.childProcess.spawn(cmd, args);
-  p.on("error", e => say("Could not open the link: " + e.message, "bad"));
+  opener(url).on("error", e => say("Could not open the link: " + e.message, "bad"));
   return "";
 }
+function opener(url) {
+  const [cmd, args] = plat === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+    : plat === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  return desktop.childProcess.spawn(cmd, args);
+}
+function copyIt(text) {
+  const where = text.startsWith("/") ? "Paste it in Claude." : "Paste it in a terminal.";
+  say(`Copy this and run it: ${text}`, "stay");   // shown first: the clipboard can wait on the system or refuse
+  navigator.clipboard?.writeText(text).then(() => say(`Copied: ${text}. ${where}`), () => {});
+}
+
+// ---- the scout: a run in the background, which goes on when this window closes. The engine draws its card and knows its state.
+
+const COMMAND = "/jobinthebag:scout";
+const CHAT = "claude://code/new?q=%2Fjobinthebag%3Ascout";   // the one link that is not a web address; nothing a page sends gets into it
+const GUIDE = "https://code.claude.com/docs/en/setup";
+const GOING = ["running", "quiet", "elsewhere"];
+const run = { html: "", state: "", id: 0, ready: 0, allow: 0 };   // what the last look found
+let looks = 0, looking = false, timer = 0, checked = false, signedOut = false, cleaned = false, acting = false;
+let loads = 0, behind = false;   // whether the job list on the page is from before something the run did
+
+// One look at a time. A look that a load or a click asks for makes the one before it void. `first`: the job list is loaded with it.
+async function look({ first = false, check = false } = {}) {
+  clearTimeout(timer);
+  const mine = ++looks, sure = check || signedOut || run.state === "first";   // asking Claude about its sign-in takes a moment
+  looking = true;
+  const r = await engine(["run", "show", "--app", "--seen", String(Number.isInteger(saved.seen) ? saved.seen : 0), ...(sure ? ["--check"] : [])]);
+  if (mine !== looks) return;
+  looking = false;
+  let now = null;
+  try { now = JSON.parse(r.out); } catch {}
+  if (r.code !== 0 || now?.version !== 1 || typeof now.html !== "string") {   // an older engine has no card
+    if (GOING.includes(run.state)) again();
+    return;
+  }
+  const ready = Number.isInteger(now.ready) ? now.ready : 0;
+  if (!first && GOING.includes(run.state) && (!GOING.includes(now.state) || ready > run.ready)) behind = true;
+  Object.assign(run, { html: now.html, state: String(now.state), id: Number.isInteger(now.run) ? now.run : 0, ready, allow: Number.isInteger(now.allow) ? now.allow : 0 });
+  if (sure) { checked = true; signedOut = run.state === "blocked"; }
+  if (shown === view && ["jobs", "setup"].includes(view)) tell({ type: "card", html: run.html });
+  if (now.watcher_lost && !cleaned) {   // the program that watched the run was ended: put its open step back
+    cleaned = true;
+    await engine(["run", "stop"]);
+    if (mine === looks) await look({ first });
+    return;
+  }
+  if (GOING.includes(run.state)) again();
+  else if (!checked && ["first", "ready"].includes(run.state)) { checked = true; look({ check: true }); }
+  freshen();
+}
+function again() { clearTimeout(timer); timer = setTimeout(() => { if (!document.hidden && ["jobs", "setup"].includes(shown)) look(); }, 3000); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && run.html && !looking && !acting && ["jobs", "setup"].includes(shown)) look(); });
+
+// The job list again, in place. The page waits with it while a menu is open. It only reads, so it may run beside a look, but not beside a step.
+async function freshen() {
+  if (!behind || busy || view !== "jobs" || shown !== "jobs") return;
+  behind = false;
+  const at = loads, r = await engine(["dashboard", "--app"]);
+  if (at !== loads) return;   // a load was later
+  if (busy) { behind = true; return; }
+  let payload = null;
+  try { payload = JSON.parse(r.out); } catch {}
+  if (r.code !== 0 || payload?.version !== 1 || payload.view !== "jobs" || typeof payload.html !== "string") return;
+  showGaps(payload.gaps);
+  tell({ type: "page", html: payload.html, soft: true });
+}
+
+// Beside the other steps: a run can be stopped while something is saved.
+async function runScout(args, doing) {
+  if (acting) return;
+  acting = true; clearTimeout(timer); looks++;
+  say(doing, "busy");
+  const r = await engine(["run", ...args]);
+  acting = false;
+  if (r.code !== 0) say(reason(r), "bad"); else { say(""); if (args[0] === "start") { cleaned = signedOut = false; run.state = ""; } }
+  await look();
+  return r.code === 0;
+}
+const startScout = (...more) => runScout(["start", ...more], "Starting the scout...");
+const fold = on => { saved.later = on; keep(); };
+const SCOUT = {   // what the buttons of the card do
+  show: () => look(),
+  allow: () => { fold(false); startScout("--allow", String(run.allow)); },
+  start: () => startScout(), continue: () => startScout(),
+  again: () => run.state === "blocked" ? look({ check: true }) : startScout(),
+  stop: () => runScout(["stop"], "Stopping the scout..."),
+  takeover: () => ask("Close the Claude chat that started this run first. Otherwise both may work on it.", "Take over", "Cancel", () => startScout("--take-over")),
+  close: () => { saved.seen = run.id; keep(); look(); },
+  later: () => fold(true), open: () => fold(false),
+  see: () => leaving(() => openTab("jobs")), setup: () => leaving(() => openTab("setup")),
+  guide: () => { openUrl(GUIDE); }, copy: () => copyIt(COMMAND),
+  pages: async () => {
+    if (!(await runScout(["pages"], "Asking for the job pages..."))) return;
+    const p = opener(CHAT), failed = () => copyIt(COMMAND);
+    p.on("error", failed); p.on("close", code => { if (code) failed(); });
+    say("Claude opens with the command typed in. Press Enter there.", "stay");
+  },
+};
 
 window.addEventListener("message", e => {
   const frame = front;
@@ -777,11 +878,7 @@ window.addEventListener("message", e => {
     return;
   }
   if (m.type === "copy") {
-    const text = typeof m.text === "string" ? m.text.slice(0, 1000) : "";
-    if (!text) return;
-    const where = text.startsWith("/") ? "Paste it in Claude." : "Paste it in a terminal.";
-    say(`Copy this and run it: ${text}`, "stay");   // shown first: the clipboard can wait on the system or refuse
-    navigator.clipboard?.writeText(text).then(() => say(`Copied: ${text}. ${where}`), () => {});
+    if (typeof m.text === "string" && m.text) copyIt(m.text.slice(0, 1000));
     return;
   }
   if (m.type === "dirty") { dirty = m.value === true; return; }
@@ -810,6 +907,7 @@ window.addEventListener("message", e => {
   if (["read", "ask", "stop", "keep"].includes(m.type)) { if (view === "setup" && shown === "setup") setupMessage(m); return; }
   if (m.type === "open") { openPath(m.path).then(why => { if (why) say(why, "bad"); }); return; }
   if (m.type === "url") { const why = openUrl(m.url); if (why) say(why, "bad"); return; }
+  if (m.type === "scout") { if (view === shown && ["jobs", "setup"].includes(view) && typeof m.act === "string" && Object.hasOwn(SCOUT, m.act)) SCOUT[m.act](); return; }
   if (!["run", "apply"].includes(m.type) || view !== "jobs") return;
   if (busy) { say("Wait for the current step to finish."); return; }
   if (m.type === "apply") { applyTo(m); return; }
