@@ -8,7 +8,7 @@ Finding jobs is the main thing the user still has to leave the dashboard app for
 ## Goals
 - One click on the Jobs tab, or at the end of setup, starts a full run in the background.
 - The app shows which step the run is on and what it has found, for any run: from the app, a Claude chat or a schedule.
-- **Stop** ends it at once and loses no finished work. A stopped or broken run can be continued.
+- **Stop** ends it at once and keeps every finished resume. A resume still being written or checked is done again. A stopped or broken run can be continued.
 - A background run can do only what the user allowed once, on a card that says so in plain words.
 - A run that ends early says so, with the reason when it is known.
 
@@ -70,13 +70,14 @@ The total in "2 of 3" is the smaller of the per-run cap and the jobs that qualif
 
 **Claude** runs the same scout skill with Sonnet as the main model, no terminal window, the folder `<home>/run/` as its place, and no question ever asked: whatever is not allowed is refused.
 
-**Which Claude.** The watcher uses `claude` from the PATH, then the usual install folder. Before starting, it checks that Claude is signed in. After starting, it reads Claude's opening message and stops the run if the scout skill is not in it: "The JobInTheBag plugin is not installed for Claude's command line."
+**Which Claude.** The watcher uses `claude` from the PATH, then the usual install folder. Before starting, it checks that Claude is signed in. It starts Claude without the user's own Claude settings (`--setting-sources ""`) and loads the plugin from the engine's own folder (`--plugin-dir`), so the plugin and the engine are always the same version. After starting, it reads Claude's opening message and stops the run if the scout skill is not in it.
 
 ## One driver at a time
 - The watcher makes a random key for its run and hands it to Claude in the environment, which passes it to every engine command.
 - While the lock is held, `next`, `submit` and `skip` from anyone without that key are refused: "a scout run is going in the dashboard app; stop it there first". So a chat or a schedule cannot join an app run.
 - `run start` is refused while the lock is held, so a double click or a second window starts nothing.
-- An open run without a watcher belongs to a chat or a schedule, and the engine cannot see whether that is alive. It goes by the last thing that moved: an action issued or submitted. Under 30 minutes, the app only shows it. After that, **Take over** asks: "Close the Claude chat that started this run first. Otherwise both may work on it."
+- The database records who drives the open run and whether it is paused. A command without the key makes it a chat's run, also when a chat picks up a run the app had paused. So **Continue** never joins a run that a chat has taken.
+- An open, unpaused run without a watcher belongs to a chat or a schedule, and the engine cannot see whether that is alive. It goes by the last thing that moved: an action issued or submitted. Under 30 minutes, the app only shows it. After that, **Take over** asks: "Close the Claude chat that started this run first. Otherwise both may work on it."
 - Taking over releases the open step (below), so a late result from the chat is refused.
 - `mark`, `remove` and the editing tabs work during a run as they do today. Saves wait while a scoring or resume step is open.
 
@@ -84,7 +85,7 @@ The total in "2 of 3" is the smaller of the per-run cap and the jobs that qualif
 Stop, a crash, a shutdown and a used-up Claude limit all end in one state: **the run is paused**. It stays open, so **Continue** goes on with the same counts, the same limits and the same report.
 
 Pausing **releases** the open step:
-- A resume that was being written goes back to where that job's cycle began, and the place it took in the per-run cap is given back.
+- A resume that was being written or checked goes back to where that job's cycle began, even when a draft exists, and the place it took in the per-run cap is given back. The user can edit their facts and resume during the pause, so an old draft may no longer be true. The card says "The resume for Northwind will be written again."
 - Jobs being judged or scored stay as they are.
 - The email, page-reading and report steps are marked as not done.
 - The step is closed as released, not as skipped. Skipping would set jobs being scored to skipped and lose them.
@@ -92,9 +93,13 @@ Pausing **releases** the open step:
 
 **Stop** ends Claude and every program it started, waits until they are gone, then releases the step. If it cannot end them, it says so and does not claim to have stopped.
 
-**When the watcher itself was killed,** Claude may still be going. The next `run show` finds the lock free but the state "running". The app shows "Stopped early", and `run stop` or `run start` first ends what is left. A process is ended only if its number and its start time both match what the watcher wrote.
+**When the watcher itself was killed,** Claude may still be going. The next `run show` finds the lock free but the state "running". `run show` only reads, so the app then calls `run stop` once by itself. That ends what is left and releases the step, and the card shows "Stopped early". Without it, a restart of the computer in the middle of a resume would keep the editing tabs from saving. A process is ended only if its number and its start time both match what the watcher wrote.
 
-**A paused run after `stale_hours`** is closed by the next run, as today. The new run must look back from the last run that finished reading the job sources, not from the paused one. Today's `_since` uses any closed run, so a run stopped before the mail was read would hide those days. This is a fix to the engine and also helps runs from a chat.
+**Finished means the report is in.** That is when the engine closes the run. If Claude ends between the report and the last `done`, the run is still finished, and the watcher uses up that `done` so that the next **Run scout** starts a real run.
+
+**Clear, restore and delete** are refused during a run, and allowed when it is paused. The paused run is closed first, so a backup does not bring it back.
+
+**A paused run after `stale_hours`** is closed by the next run, as today. The new run must look back from the last run that read every source that is switched on, not from the paused one, and still at most 7 days. Today's `_since` uses any closed run, so a run stopped before the mail was read would hide those days. So would a run that went on without Gmail: "no mail tool" and "no new mail" are both `{"saved": 0}` today. The mail step gets a result of its own for "could not read". This is a fix to the engine and also helps runs from a chat.
 
 ## What a background run may do
 The card says:
@@ -110,7 +115,9 @@ Behind it, a fixed list in the engine, passed on the command line:
 - the plugin's own helpers;
 - the search and read tools of the Gmail connector.
 
-Everything else is refused. The tools that send, reply, forward, draft, delete or label mail, the web tools and the browser tools are also **denied by name**, because the user's own Claude settings may allow them and a deny wins over an allow. The card cannot promise more than that: other things the user has allowed in their own Claude settings stay allowed, and [Privacy](../privacy.md) says so.
+Everything else that could change something is refused. The user's own Claude settings are left out, so nothing they allowed elsewhere widens the list. The tools that send, reply, forward, draft, delete or label mail, the web tools and the browser tools are also denied by name, as a second lock. Claude Code always lets harmless look-only commands through, such as the one that prints the user's name; [Privacy](../privacy.md) says so. Rules set by a company for its computers still apply.
+
+Tried on Windows on 2026-12-29 with the command-line version 2.1.341: started this way, Claude found the plugin and the Gmail search tool, and refused a program that was not on the list. No mail was read.
 
 **`inbox save FILE ID`** replaces the mail helper's copy command. Large emails arrive as a file that Claude Code saved. The command takes only a file in Claude Code's own results folder, checks that it reads as an email, and writes it to `inbox/<ID>.json`. Without it a background run would need a general copy permission. The mail helper uses it in a chat too.
 
@@ -121,7 +128,8 @@ The list has a version. A new version that allows more shows the card again. The
 ## Jobs that need their page read
 - In a background run the engine does not issue `fetch_pages`. Those jobs keep waiting, and the result says how many.
 - **Continue in Claude** shows only when page reading is on and jobs wait for it. It opens a fixed link, `claude://code/new` with `/jobinthebag:scout` as the text. The user presses Enter there. If the link does not open, the app copies the command, as today.
-- For an hour after a run, the engine answers `done` when nothing new asks for another run. Jobs left for a page read by a background run must count as something new, or the chat would stop at once.
+- **It reads the waiting pages and nothing else.** The button first leaves a request with the engine. The next run from a chat within an hour takes it and becomes a pages run: read the pages, score, write resumes, report. It reads no mail and no boards, and has what is left of the first run's caps. An unused request lapses, and the next scout is a normal one.
+- A background run never sees that request, so jobs waiting for a page cannot make it start over.
 - Page reading is off by default. Preferences gets a switch: **Read job pages in Claude's browser**, with the line "Slowly, signed out of LinkedIn, and only in a Claude chat." It adds or removes `"browser"` in `[jd] chain` and leaves the rest of the list alone.
 
 ## Edge cases
@@ -134,7 +142,8 @@ The list has a version. A new version that allows more shows the card again. The
 | The window closes | The run goes on. If the test below shows it cannot, the card says so before the start |
 | The app artifact is updated or reloaded | The run goes on; the page picks it up |
 | The plugin is updated during a run | The run may fail; it shows as stopped early, and **Continue** uses the new version |
-| The profile is cleared, restored or deleted | Refused while the lock is held: "stop the scout first" |
+| A paused run is picked up in a chat | It becomes the chat's run, and the 30-minute rule applies |
+| The profile is cleared, restored or deleted | Refused during a run: "stop the scout first". Allowed when paused |
 | The computer sleeps | The quiet time counts only while the computer is awake, as far as the watcher's own clock shows it |
 | Claude's limit runs out | "Your Claude limit was reached", with the time it resets when Claude gives one |
 | No internet | Stopped early, with that reason |
@@ -142,7 +151,7 @@ The list has a version. A new version that allows more shows the card again. The
 | The profile data changed while a step was open | The scout stops, as today. Never `--accept-data-change` |
 | The run's own cost cap is reached | Finished, with the jobs left for next time |
 | Nothing new | "No new jobs since yesterday", not an error |
-| Claude ends without reaching `done` | Stopped early, whatever Claude's last words say. Only the engine's records decide |
+| Claude ends before the report is in | Stopped early, whatever Claude's last words say. Only the engine's records decide |
 
 ## Privacy
 - `state.json` holds times, counts, the step, process numbers and the reason a run ended. No email or job text.
@@ -155,7 +164,8 @@ The list has a version. A new version that allows more shows the card again. The
 |---|---|
 | `runner.py` (new) | start, watch, show, stop, the lock, the permission list |
 | `runpage.py` (new) | the card, for the Jobs tab and the last step of setup |
-| `workflow.py` | release a step, refuse a second driver, leave out page reading in a background run, look back from the last run that read its sources |
+| `workflow.py`, `db.py` | release a step, record the driver and the pause, refuse a second driver, leave out page reading in a background run, the pages run, look back from the last run that read its sources |
+| `mydata.py` | allow a clear, restore or delete while a run is paused |
 | `cli.py` | `run start`, `show`, `stop`, `watch`; `inbox save` |
 | `app/dashboard-app.html` | starts, stops and polls; opens the fixed Claude link |
 | `profileedit.py`, `prefspage.py` | the page-reading switch |
@@ -175,10 +185,11 @@ macOS and Linux get the same code and automatic tests, but nobody has tried them
 - A command without the key is refused while a run goes, and works after it.
 - Stop during each kind of step: no job is lost, the cap is given back, the editing tabs save, and **Continue** issues that step again.
 - A killed watcher shows as stopped early, and what is left of Claude is ended; a process with the same number and another start time is not touched.
-- A run stopped before the mail was read does not shorten the next look-back.
-- A background run never issues `fetch_pages`, and a chat run right after it does.
+- A run stopped before the mail was read, or that could not read it, does not shorten the next look-back.
+- A chat that picks up a paused run cannot be joined by **Continue**.
+- A background run never issues `fetch_pages`, and a pages run right after it does, without reading mail or boards.
 - `inbox save` refuses a path outside the results folder, a link that leads out of it, an ID with a path in it, and a file that is not an email.
-- The permission list has no mail tool that writes, and denies those by name.
+- The permission list has no mail tool that writes and denies those by name, and the user's own settings are left out.
 - `run show` gives every state of the card, and writes nothing.
 
 Tests use a stand-in program in place of `claude`, so they cost nothing and run on all three systems.
