@@ -26,6 +26,7 @@ from jobinthebag import (
     resumeedit,
     runlock,
     runner,
+    runshow,
     setupedit,
     skillask,
     stats,
@@ -114,6 +115,11 @@ def cmd_run_start(args: argparse.Namespace) -> int:
 
 def cmd_run_stop(args: argparse.Namespace) -> int:
     print(runner.stop(get_home()))
+    return 0
+
+
+def cmd_run_show(args: argparse.Namespace) -> int:
+    print(json.dumps(runshow.show(get_home(), db.utcnow(), args.seen, args.check)))
     return 0
 
 
@@ -688,6 +694,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--take-over", action="store_true", help="go on with a run that a Claude chat left")
     s.set_defaults(func=cmd_run_start)
     rusub.add_parser("stop", help="stop the scout; it can go on later").set_defaults(func=cmd_run_stop)
+    s = rusub.add_parser("show", help="print how the run is going as JSON; changes nothing")
+    s.add_argument("--seen", type=int, default=0, metavar="N", help="the run whose result you closed")
+    s.add_argument("--check", action="store_true", help="also ask Claude whether it is signed in")
+    s.set_defaults(func=cmd_run_show)
     rusub.add_parser("watch", help="for `run start` only").set_defaults(func=cmd_run_watch)
     s = sub.add_parser("add", help="add a job by hand, or paste a JD for a needs_jd job")
     s.add_argument("--url")

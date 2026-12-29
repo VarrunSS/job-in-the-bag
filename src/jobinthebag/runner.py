@@ -247,13 +247,15 @@ def _let_go(home: Path) -> str:
 # ---------------------------------------------------------------- the watcher
 
 class Clock:
-    """Counts the time the computer slept: a look every half second that comes over a minute late."""
+    """Notes when the computer slept: a look every half second that comes over a minute late."""
+    naps: list[list[Any]]      # when it woke, and the seconds it had slept
+
     def __init__(self, now: float) -> None:
-        self.last, self.asleep = now, 0.0
+        self.last, self.naps = now, []
 
     def look(self, now: float) -> None:
         if now - self.last > 60:
-            self.asleep += now - self.last
+            self.naps = [*self.naps, [db.iso(datetime.fromtimestamp(now, UTC)), round(now - self.last)]][-20:]
         self.last = now
 
 
@@ -301,7 +303,7 @@ def watch(home: Path) -> int:
         for name in ("stop", "last-error.txt"):
             (folder / name).unlink(missing_ok=True)
         state = {"key": runlock.digest(key), "run": None, "watcher": procs.look(os.getpid()), "claude": None, "started": db.iso(db.utcnow()),
-                 "ended": "", "end": "", "resets": "", "asleep": 0, "refused": [], "redo": ""}
+                 "ended": "", "end": "", "resets": "", "asleep": [], "refused": [], "redo": ""}
         was = _last_run(home)
         runlock.write_state(home, state)
         end = "ended"
@@ -337,8 +339,8 @@ def _with_claude(home: Path, state: dict[str, Any]) -> str:
             end = "stopped"
         elif heard.skills is not None and SKILL not in heard.skills:
             end = "no_skill"
-        if state["asleep"] != round(clock.asleep) or state["refused"] != heard.refused:
-            state["asleep"], state["refused"] = round(clock.asleep), list(heard.refused)
+        if state["asleep"] != clock.naps or state["refused"] != heard.refused:
+            state["asleep"], state["refused"] = clock.naps, list(heard.refused)
             runlock.write_state(home, state)
     if end:
         procs.end(state["claude"])
@@ -400,7 +402,7 @@ def _pause(home: Path) -> str:
 def _lost(home: Path) -> bool:
     """Did the watcher go without saying how the run ended?"""
     state = runlock.read_state(home)
-    return bool(state) and not state.get("ended") and not runlock.held(home)
+    return not runlock.held(home) and (bool(state) and not state.get("ended") or _app_drives(home))
 
 
 def stop(home: Path, now: datetime | None = None) -> str:
@@ -431,9 +433,12 @@ def stop(home: Path, now: datetime | None = None) -> str:
 
 
 def _app_drives(home: Path) -> bool:
+    """Is the open run the app's, and not paused?"""
+    if not db_path(home).is_file():
+        return False
     conn = db.connect(db_path(home))
     try:
         run = db.open_run(conn)
-        return run is not None and workflow.driver_of(run) == "app"
+        return run is not None and workflow.driver_of(run) == "app" and not workflow.is_paused(run)
     finally:
         conn.close()

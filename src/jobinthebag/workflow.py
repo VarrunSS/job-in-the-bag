@@ -1595,18 +1595,23 @@ def _needs_review(conn: sqlite3.Connection, home: Path, key: str, run_id: int | 
 
 # ---------------------------------------------------------------- starting a tailor
 
+def tailor_queue(conn: sqlite3.Connection, home: Path, profile: Profile, state: dict[str, Any]) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
+    """The jobs that still get a resume in this run: the ones asked for, and the best shortlisted ones there is room for."""
+    room = 0 if state.get(_TAILOR_SKIP) else max(0, profile.limits.tailor_per_run - state.get(_TAILOR_N, 0))
+    auto = [j for j in db.jobs_by_status(conn, SHORTLISTED)
+            if j["score"] is not None and j["score"] >= profile.thresholds.tailor and _jd_exists(home, j)] if room else []
+    requested = _requested_jobs(conn)
+    asked = {j["key"] for j in requested}
+    return requested, sorted((j for j in auto if j["key"] not in asked), key=lambda j: (-j["score"], j["found_at"], j["key"]))[:room]
+
+
 def _start_tailoring(conn: sqlite3.Connection, home: Path, profile: Profile, rid: int,
                      now: datetime) -> bool:
     """Issue a tailor action for the next job: manual requests first (no cap), then shortlisted jobs
     at or above thresholds.tailor, up to limits.tailor_per_run for the run. True when one was issued."""
     state = db.get_counts(conn, rid)
     job, manual = None, False
-    requested = _requested_jobs(conn)
-    auto: list[sqlite3.Row] = []
-    if not state.get(_TAILOR_SKIP) and state.get(_TAILOR_N, 0) < profile.limits.tailor_per_run:
-        auto = [j for j in db.jobs_by_status(conn, SHORTLISTED)
-                if j["score"] is not None and j["score"] >= profile.thresholds.tailor and _jd_exists(home, j)]
-        auto.sort(key=lambda j: (-j["score"], j["found_at"], j["key"]))
+    requested, auto = tailor_queue(conn, home, profile, state)
     if requested:
         job, manual = requested[0], True
     elif auto:
@@ -1614,9 +1619,8 @@ def _start_tailoring(conn: sqlite3.Connection, home: Path, profile: Profile, rid
     if job is None:
         return False
     if not costs.affordable(conn, rid, profile, profile.costs.tailor, 1):
-        room = max(0, profile.limits.tailor_per_run - state.get(_TAILOR_N, 0))
         db.set_count(conn, rid, _BUDGET, True)
-        db.set_count(conn, rid, _BUDGET_TAILOR, len(requested) + min(len(auto), room))
+        db.set_count(conn, rid, _BUDGET_TAILOR, len(requested) + len(auto))
         conn.commit()
         return False
     try:

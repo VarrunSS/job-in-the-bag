@@ -341,7 +341,8 @@ class SleepTest(unittest.TestCase):
         clock = runner.Clock(1000.0)
         for now, asleep in ((1000.5, 0), (1030.0, 0), (1030.5, 0), (4630.5, 3600), (4631.0, 3600), (4600.0, 3600)):
             clock.look(now)
-            self.assertAlmostEqual(clock.asleep, asleep, delta=1)
+            self.assertEqual(sum(n[1] for n in clock.naps), asleep)
+        self.assertEqual(clock.naps[0][0], "1970-01-01T01:17:10Z")
 
 
 if __name__ == "__main__":
