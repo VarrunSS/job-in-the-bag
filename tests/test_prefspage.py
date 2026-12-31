@@ -40,7 +40,7 @@ class PrefsPageTest(unittest.TestCase):
         state = profileedit.current(self.home)
         html = prefspage.render(state)
         block = re.search(r'<script type="application/json" id="state">(.*?)</script>', html, re.S).group(1)
-        self.assertEqual(json.loads(block), {"base": state["base"], "values": state["values"], "scores": [], "look": state["look"]})
+        self.assertEqual(json.loads(block), {"base": state["base"], "values": state["values"], "scores": [], "look": state["look"], "sources": state["sources"]})
 
     def test_the_runs_section(self):
         html = self.page()

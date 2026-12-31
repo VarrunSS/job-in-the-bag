@@ -365,6 +365,15 @@ const tests = {
     app.say({ ...file, id: 5, data: "x" }); await app.settle(); assert.match(app.sent.at(-1).error, /could not be read/);
     const other = await open(); other.calls.length = 0; other.say(file); await other.settle(); assert.deepEqual([other.calls, other.sent], [[], []]);
   },
+  async "a job source is asked about through standard input, for the preferences page alone"() {
+    const ask = { type: "source", id: 3, data: { key: "made-up" } };
+    const app = await preferences({ replies: { "profile source": [{ out: '{"key": true, "checked": true}' }, { code: 1, err: "error: Reed did not accept the key" }] } });
+    app.say(ask); await app.settle();
+    assert.deepEqual(app.calls.at(-1), ["profile", "source", "--file", "-"]); assert.deepEqual(JSON.parse(app.input[0]), { key: "made-up" });
+    assert.deepEqual(app.sent.at(-1), { jitb: 1, type: "source", id: 3, got: { key: true, checked: true } });
+    app.say({ ...ask, id: 4 }); await app.settle(); assert.equal(app.sent.at(-1).type, "failed"); assert.match(app.sent.at(-1).error, /did not accept/);
+    const other = await open(); other.calls.length = 0; other.say(ask); await other.settle(); assert.deepEqual([other.calls, other.sent], [[], []]);
+  },
   async "a setup step is saved through standard input"() {
     const app = await setup(), big = "x".repeat(50000);
     app.say({ type: "save", what: "setup", data: { base: "", changes: { resume: { text: big } } } }); await app.settle();

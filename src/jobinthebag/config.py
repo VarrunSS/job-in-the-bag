@@ -30,7 +30,12 @@ DEFAULT_SOURCES: dict[str, dict[str, Any]] = {
     "greenhouse": {"boards": []},
     "lever": {"boards": []},
     "ashby": {"boards": []},
+    "workable": {"boards": []},
+    "smartrecruiters": {"boards": []},
+    "recruitee": {"boards": []},
+    "reed": {"enabled": False, "searches": [], "agencies": True},
 }
+MAX_REED_SEARCHES = 10
 
 
 @dataclass
@@ -439,6 +444,19 @@ _HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\Z")
 _SENDER = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\Z")
 
 
+def _check_reed_settings(reed: dict[str, Any], errors: list[str]) -> None:
+    """Validate [sources.reed]. A key is never echoed."""
+    where = "sources.reed"
+    for key in ("key", "api_key"):
+        if key in reed:
+            errors.append(f"{where}.{key}: never store a key in profile.toml; add it in the app under Preferences, Job sources")
+    for key in ("enabled", "agencies"):
+        if key in reed and not isinstance(reed[key], bool):
+            errors.append(f"{where}.{key} must be true or false")
+    if "searches" in reed and not (_is_str_list(reed["searches"]) and len(reed["searches"]) <= MAX_REED_SEARCHES):
+        errors.append(f"{where}.searches must be a list of at most {MAX_REED_SEARCHES} text values")
+
+
 def _check_email_settings(em: dict[str, Any], errors: list[str]) -> None:
     """Validate [sources.email_alerts]. Values are never echoed for the password-related keys."""
     where = "sources.email_alerts"
@@ -544,6 +562,8 @@ def parse_profile(data: dict[str, Any]) -> Profile:
                 if "enabled" in em and not isinstance(em["enabled"], bool):
                     errors.append("sources.email_alerts.enabled must be true or false")
                 _check_email_settings(em, errors)
+            if "reed" in raw:
+                _check_reed_settings(raw["reed"], errors)
 
     s, th, lim = p.search, p.thresholds, p.limits
     if s.max_age_hours <= 0:

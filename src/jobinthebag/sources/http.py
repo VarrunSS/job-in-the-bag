@@ -23,13 +23,14 @@ class PoliteHttp:
 
     def __init__(self, opener=None, clock=time.monotonic, sleep=time.sleep,
                  gap: float = MIN_GAP_SECONDS, timeout: float = TIMEOUT_SECONDS,
-                 accept: str = "application/json") -> None:
+                 accept: str = "application/json", headers: dict[str, str] | None = None) -> None:
         self._open = opener or urllib.request.urlopen
         self._clock = clock
         self._sleep = sleep
         self._gap = gap
         self._timeout = timeout
         self._accept = accept
+        self._headers = headers or {}
         self._last: dict[str, float] = {}
 
     def __call__(self, url: str) -> bytes:
@@ -39,8 +40,7 @@ class PoliteHttp:
             wait = self._gap - (self._clock() - last)
             if wait > 0:
                 self._sleep(wait)
-        request = urllib.request.Request(
-            url, headers={"User-Agent": USER_AGENT, "Accept": self._accept})
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": self._accept, **self._headers})
         try:
             with self._open(request, timeout=self._timeout) as response:
                 return response.read()

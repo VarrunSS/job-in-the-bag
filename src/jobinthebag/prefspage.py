@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from jobinthebag import dashboard, datapage, lookcard, scoreline
+from jobinthebag import dashboard, datapage, lookcard, scoreline, sourcescard
 from jobinthebag.dashboard import esc
 from jobinthebag.fileedit import MAX_ITEM_LENGTH
 from jobinthebag.profileedit import FIELDS
@@ -19,6 +19,10 @@ _HINTS = {
     "exclude_titles": "Jobs with these words in the title are dropped.",
     "exclude_languages": "A title naming one is dropped, unless it also names a stack word.",
     "blocked_companies": "Always dropped.",
+    "email_on": "Claude reads the alerts from your mailbox. Turn them on at LinkedIn or Totaljobs.",
+    "reed_on": "A UK job site. It searches in the places you set above.",
+    "reed_searches": "One job title each, such as Senior .NET Developer. At most 10.",
+    "reed_agencies": "The same job can then show more than once, from different agencies.",
     "read_pages": "Slowly, signed out of LinkedIn, and only in a Claude chat.",
     "max_age_hours": "Older jobs that are still waiting are dropped.",
 }
@@ -80,7 +84,7 @@ function show(){
   var c=changed(),n=c.filter(function(k){return k!=='own'||c.indexOf('look')<0;}).length+lists().filter(function(l){return el(l).value.trim();}).length;   /* a new file and its choice are one; typed, not added yet */
   bar.hidden=!n;msg.className='';msg.textContent=n===1?'1 unsaved change':n+' unsaved changes';
   send({type:'dirty',value:n>0});
-  window.scoreline();window.look();
+  window.scoreline();window.look();window.places();
 }
 function focus(name){var d=el(name).closest('details');if(d)d.open=true;el(name).focus();}
 function refuse(text){bar.hidden=false;msg.className='bad';msg.textContent='Not saved: '+text;}
@@ -172,7 +176,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
     cards = "".join(f'<section class="card"><h2>{esc(title)}</h2>{fields(names)}</section>' for title, names in _CARDS)
     undo = '<button type="button" id="undo">Undo last save</button>' if state["can_undo"] else ""
     card, script = (datapage.card(mine), datapage.SCRIPT) if mine else ("", "")
-    data = dashboard._json_block({"base": state["base"], "values": values, "scores": state["scores"], "look": state["look"]})
+    data = dashboard._json_block({"base": state["base"], "values": values, "scores": state["scores"], "look": state["look"], "sources": state["sources"]})
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -181,7 +185,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <meta name="color-scheme" content="light dark">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JobInTheBag preferences</title>
-<style>{dashboard._CSS}{_CSS}{scoreline.CSS}{lookcard.CSS}{datapage.CSS}</style>
+<style>{dashboard._CSS}{_CSS}{scoreline.CSS}{lookcard.CSS}{sourcescard.CSS}{datapage.CSS}</style>
 </head>
 <body>
 <main>
@@ -189,6 +193,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <div class="muted small">What to look for. Changes apply from the next scout run.</div></div>{undo}</header>
 <div id="prefs">
 <div class="cards">{cards}</div>
+{sourcescard.card(values, _field)}
 {scoreline.card(values, len(state["scores"]))}
 {lookcard.card(values, state["look"])}
 <details class="card"><summary>More</summary>{fields(_MORE)}</details>
@@ -200,6 +205,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <script type="application/json" id="state">{data}</script>
 <script>(function(){{var state=JSON.parse(document.getElementById('state').textContent);{scoreline.SCRIPT}}})();
 (function(){{{lookcard.SCRIPT}}})();
+(function(){{{sourcescard.SCRIPT}}})();
 {_SCRIPT}{script}</script>
 </body>
 </html>

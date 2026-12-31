@@ -60,8 +60,9 @@ from jobinthebag.resume import docx_template as rtemplate
 from jobinthebag.resume import model as rmodel
 from jobinthebag.resume import render as rrender
 from jobinthebag.resume.look import chosen
+from jobinthebag.sources import LABELS
 
-ATS_PREFIXES = ("gh:", "lv:", "ab:")
+ATS_PREFIXES = ("gh:", "lv:", "ab:", "wk:", "sr:", "rc:")
 DONE_WINDOW = timedelta(hours=1)
 AGED = ("aged out", "aged out, no JD")      # why a job that waited too long was dropped
 TWIN_WINDOW = timedelta(days=60)    # an earlier posting only makes a new one a duplicate within this time
@@ -72,6 +73,7 @@ DATA_CHANGED = ("profile data changed while the action was open; check it and re
 _EMAIL, _COLLECTED, _FETCHED, _REPORT, _DONE = "_email", "_collected", "_fetched", "_report", "_done_sent"
 _DRIVER, _PAUSED = "_driver", "_paused"   # who asked for the last step ("app" or "chat"); when the run was paused, or ""
 _UNREAD = "_unread"   # a source that is switched on could not be read, so the next run looks back past this one
+_BOARDS_FAILED = "_boards_failed"   # what people call the boards that could not be read; the mail is not read again for them
 _STOPPED = "this run was stopped in the meantime; do not go on with it"
 _MAIL_WHY = "_mail_unread"   # why the mail could not be read
 _WEEKS = "_weeks"   # the weeks of mail still to read, when a run looks further back
@@ -274,6 +276,24 @@ def _error(conn: sqlite3.Connection, run_id: int, text: str) -> None:
     db.append_count(conn, run_id, "errors", text)
 
 
+_RESULTS = "sources"     # in the meta table: what the last run got from each source
+
+
+def source_results(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    """For each source by name: when it was last read ("at"), jobs "found" and "new", an "error" or "", and the boards that "failed"."""
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE name = ?", (_RESULTS,)).fetchone()
+        return json.loads(row["value"]) if row else {}
+    except (sqlite3.OperationalError, ValueError):       # a database from before the table
+        return {}
+
+
+def _keep_result(conn: sqlite3.Connection, src: Any, now: datetime, found: int, new: int, error: str) -> None:
+    results = source_results(conn)
+    results[getattr(src, "name", "source")] = {"at": db.iso(now), "found": found, "new": new, "error": error, "failed": f if isinstance(f := getattr(src, "failed", []), list) else []}
+    conn.execute("INSERT INTO meta (name, value) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value", (_RESULTS, json.dumps(results)))
+
+
 def _collect(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite3.Row,
              sources: list[Any], now: datetime) -> None:
     run_id = run["id"]
@@ -281,16 +301,26 @@ def _collect(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
     further = bool(db.get_counts(conn, run_id).get(lookback.RUN))      # read the mail again
     index = _title_index(conn)
     for src in sources:
+        web = LABELS.get(getattr(src, "name", ""), "")       # not the mail
+        if hasattr(src, "known"):
+            src.known = lambda key: db.get_job(conn, key) is not None
         account = getattr(src, "mail_account", "")
         if account:   # a mailbox source resumes after the highest message it already read
             before = db.get_mail_state(conn, account)
             src.mail_state = (before[0], 0) if further else before
         try:
-            raws = list(src.collect(since))
+            # Known jobs are skipped, so looking further back makes up for a run in which a board could not be read.
+            raws = list(src.collect(min(since, now - timedelta(hours=profile.search.max_age_hours)) if web else since))
         except Exception as e:  # a failing source is reported, the run goes on
             _error(conn, run_id, f"{getattr(src, 'name', 'source')}: {type(e).__name__}: {e}")
-            db.set_count(conn, run_id, _UNREAD, True)
+            if web:
+                db.append_count(conn, run_id, _BOARDS_FAILED, web)
+            else:
+                db.set_count(conn, run_id, _UNREAD, True)
+            _keep_result(conn, src, now, 0, 0, str(e) or type(e).__name__)
+            conn.commit()
             continue
+        new = sum(db.get_job(conn, key) is None for key in {raw.key for raw in raws})
         for raw in raws:
             try:
                 _ingest(conn, home, profile, run_id, raw, index, now)
@@ -308,8 +338,14 @@ def _collect(conn: sqlite3.Connection, home: Path, profile: Profile, run: sqlite
             db.set_count(conn, run_id, "email", stats)
         if getattr(src, "unread", ""):
             _mail_unread(conn, run_id, src.unread)
-        for msg in getattr(src, "errors", None) or []:
+        errors = getattr(src, "errors", None) or []
+        for msg in errors:
             _error(conn, run_id, f"{getattr(src, 'name', 'source')}: {msg}")
+        if web and errors:
+            db.append_count(conn, run_id, _BOARDS_FAILED, web)
+        unread = "" if web else getattr(src, "unread", "") or db.get_counts(conn, run_id).get(_MAIL_WHY, "")
+        why = f"your email was not read: {unread}" if unread else errors[0] if web and errors else ""
+        _keep_result(conn, src, now, len(raws), new, why)
         conn.commit()
 
 
@@ -340,6 +376,9 @@ def _ingest(conn: sqlite3.Connection, home: Path, profile: Profile, run_id: int,
     db.set_status(conn, raw.key, status, reason, run_id, now)
     if twin:
         db.bump(conn, run_id, "duplicates")
+        t = db.get_job(conn, twin)
+        if t is not None and t["status"] == NEEDS_JD and raw.source in LABELS:      # its double can lend a description, so try again now
+            db.update_job(conn, twin, now=now, jd_tried_at="")
     else:
         if ck[0] and ck[1]:
             index.setdefault(ck, []).append(_twin_entry(raw.key, row["location"], row["found_at"], status, reason))
@@ -468,6 +507,8 @@ def _fetch_one(conn: sqlite3.Connection, home: Path, run_id: int, job: sqlite3.R
         except Exception as e:
             note = f"JD fetch failed: {type(e).__name__}: {e}"
             _error(conn, run_id, f"{key}: {note}")
+    if result is None:
+        result = _from_double(conn, run_id, key, get_sources())
     found_by = ""
     if result is None and chain:
         result, found_by, tried = _run_chain(conn, run_id, job, chain, blocked if blocked is not None else set())
@@ -489,6 +530,20 @@ def _fetch_one(conn: sqlite3.Connection, home: Path, run_id: int, job: sqlite3.R
         db.bump(conn, run_id, "fetched")
         if found_by:
             db.bump(conn, run_id, "jd_" + found_by)
+
+
+def _from_double(conn: sqlite3.Connection, run_id: int, key: str, sources: list[Any]) -> JDResult | None:
+    """The description of the same job on a site that gives one, such as Reed's copy of a job from an alert email."""
+    for r in conn.execute("SELECT * FROM jobs WHERE status = ? AND reason = ?", (DROPPED, f"duplicate of {key}")).fetchall():
+        src = next((s for s in sources if r["source"] in LABELS and getattr(s, "name", None) == r["source"]), None)
+        try:
+            got = src.fetch_jd(_raw_from_row(r)) if src is not None else None
+        except Exception as e:
+            _error(conn, run_id, f"{r['key']}: JD fetch failed: {type(e).__name__}: {e}")
+            continue
+        if got is not None and got.open and got.text:
+            return got
+    return None
 
 
 def _run_chain(conn: sqlite3.Connection, run_id: int, job: sqlite3.Row, chain: list[Any],
@@ -531,8 +586,8 @@ def _fetch_step(conn: sqlite3.Connection, home: Path, profile: Profile, run_id: 
     cap = profile.limits.fetch_per_run
     todo, rest = ranked[:cap], ranked[cap:]
     chain = get_chain() or []
-    if chain and len(todo) < cap:
-        due = [j for j in db.jobs_by_status(conn, NEEDS_JD) if _due_for_retry(j, now)]
+    if len(todo) < cap:       # without a chain, only a job whose double was just found
+        due = [j for j in db.jobs_by_status(conn, NEEDS_JD) if (_due_for_retry(j, now) if chain else not j["jd_tried_at"])]
         todo += triage.rank(due, profile)[:cap - len(todo)]
     counts = db.get_counts(conn, run_id)
     blocked: set[str] = set(counts.get("_blocked", []))
@@ -1059,7 +1114,7 @@ def next_action(home: Path, sources: list[Any] | None = None,
                 else:
                     from jobinthebag.sources import build_sources
                     settings = {k: v for k, v in profile.sources.items() if k != "manual"}
-                    cached.extend(build_sources(settings, home))
+                    cached.extend(build_sources(settings, home, search=profile.search))
             return cached
 
         while True:

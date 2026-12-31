@@ -33,6 +33,7 @@ from jobinthebag.config import (
 )
 from jobinthebag.errors import DBError, JobInTheBagError
 from jobinthebag.resume import docx_template, model
+from jobinthebag.sources.reed import key_path
 
 KINDS = {"profile": "Profile only", "resume": "Resume only", "all": "Everything"}
 _PROFILE = ("profile.toml", "bullets.toml", "facts.toml", "setup.json", "setup-draft.json", "tracks", "backups")
@@ -230,7 +231,7 @@ def _check_idle(home: Path, now: datetime) -> None:
 def current(home: Path, now: datetime) -> dict[str, Any]:
     """For the Preferences page: what each clear there would take, what stays, and the backups."""
     home = Path(home)
-    return {"clear": {k: _holds(home, k) for k in ("profile", "all")}, "outside": _tracks(home)[1], "running": _running(home, now), "backups": backups(home)}
+    return {"clear": {k: _holds(home, k) for k in ("profile", "all")}, "outside": _tracks(home)[1], "running": _running(home, now), "key": key_path(home).is_file(), "backups": backups(home)}
 
 
 def start_over(home: Path) -> dict[str, Any]:
@@ -603,14 +604,23 @@ def clear(home: Path, kind: str, now: datetime) -> str:
     with _alone(home):
         _ready(home, now)
         items = _items(home, kind)
-        if not items:
+        key = key_path(home)
+        if not items and not (kind == "all" and key.is_file()):
             raise JobInTheBagError("there is nothing to clear")
         if kind == "resume":
             if why := _not_alone(home):
                 raise JobInTheBagError(why)
             _keep_tailored(home)
         _end_paused(home, now)
-        _clear(home, kind, items, now)
+        if items:
+            _clear(home, kind, items, now)
+        if kind == "all":       # a key is not kept in a backup
+            try:
+                key.unlink(missing_ok=True)
+            except OSError as e:
+                raise JobInTheBagError(f"everything but the Reed key is cleared. Delete {key} yourself ({e.strerror or e})") from e
+        if not items:
+            return "deleted the Reed key"
     return f"cleared {_SAID[kind]}" + ". The backup is on this computer until you delete it"
 
 

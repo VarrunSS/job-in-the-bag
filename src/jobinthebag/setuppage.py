@@ -581,7 +581,7 @@ function isIn(){
 function sources(){
   if(!greeted)return isIn();
   var email=true,on=chips('senders','Your job alerts come from',state.senders,'LinkedIn alerts are filled in. Add other alert addresses if you get them.',null,touch);
-  var boards=chips('boards','Company job boards',[],'Paste a link to any job at a company you follow. It works for companies that use Greenhouse, Lever or Ashby.',null,touch);
+  var boards=chips('boards','Company job boards',[],'Paste a link to any job at a company you follow. It works for companies that use Greenhouse, Lever, Ashby, Workable, SmartRecruiters or Recruitee. You can add Reed later, in Preferences.',null,touch);
   boards.node.querySelector('input').maxLength=900;
   return [title('Where should jobs come from?'),
     tick('Job alert emails',true,function(x){email=x;on.node.hidden=!x;}),

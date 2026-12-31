@@ -600,6 +600,15 @@ async function readLook(m) {
   return JSON.parse(r.out);
 }
 
+// A question of the Job sources card: a company board, the Reed key, or a test of the searches.
+async function askSource(m) {
+  const text = JSON.stringify(m.data ?? null);
+  if (text.length > 5000) throw new Error("That is too long.");
+  const r = await engine(["profile", "source", "--file", "-"], text);
+  if (r.code !== 0) throw new Error(reason(r));
+  return JSON.parse(r.out);
+}
+
 const ASK = {   // what to say for each way asking Claude can fail
   not_granted: "Claude was not allowed for this app.", sampling_disabled: "Claude is not available to apps on your account.",
   rate_limited: "Claude is busy, or you have reached your usage limit. Try again later.",
@@ -925,6 +934,11 @@ window.addEventListener("message", e => {
   if (m.type === "look") {
     if (view !== shown || view !== "preferences" || !Number.isInteger(m.id)) return;
     reading(async () => ({ type: "look", id: m.id, look: await readLook(m) }), m.id);
+    return;
+  }
+  if (m.type === "source") {
+    if (view !== shown || view !== "preferences" || !Number.isInteger(m.id)) return;
+    reading(async () => ({ type: "source", id: m.id, got: await askSource(m) }), m.id);
     return;
   }
   if (m.type === "stop" && ["bullets", "gaps"].includes(view)) { stopAsking(); return; }

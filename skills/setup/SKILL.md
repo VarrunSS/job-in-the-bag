@@ -42,7 +42,8 @@ description: Set up JobInTheBag for a new user. Creates the private profile fold
    - **Job descriptions** (`[jd] chain`, default `["boards"]`): alert emails carry no description, and many jobs are not on a company board. Tell the user that JobInTheBag can read the public job page for those, and that LinkedIn's terms forbid automated access, even to public pages, so it is off unless they choose it. Without it, those jobs wait for a pasted description. Then ask:
      - If they use the Claude desktop app: "Should Claude read those pages in the app's built-in browser pane, slowly and signed out of LinkedIn?" If yes, add `"browser"` after `"boards"`.
      - "Should the engine request the public LinkedIn page itself?" If yes, add `"linkedin"` after `"boards"`.
-   - **ATS boards:** ask for companies they follow. Find each one's Greenhouse, Lever or Ashby board token from its careers page URL, for example `boards.greenhouse.io/<token>`, and add it.
+   - **ATS boards:** ask for companies they follow. Find each one's Greenhouse, Lever, Ashby, Workable, SmartRecruiters or Recruitee board token from its careers page URL, for example `boards.greenhouse.io/<token>`, and add it to `[sources.<name>] boards`.
+   - **Reed** (UK): it needs the user's own key. Never ask for the key in the chat or write it to a file. Tell them to add it in the dashboard app, under Preferences, Job sources.
 5. **Optional: use my own resume's look.** Offer this once the tracks exist. It makes the user's own DOCX the template of a track, so resumes keep their fonts, spacing and layout.
    - Ask for the DOCX. If the resume is a Google Doc: File, Download, Microsoft Word (.docx).
    - Tell them what works best: one column, no tables, text boxes or images, and one paragraph per line. Also tell them the paper size in `[export] paper` ("A4" or "Letter") should match the DOCX.

@@ -233,7 +233,8 @@ When a check fails, the tailor gets the reason and tries again, up to 3 times. A
 | Source | What it reads |
 |---|---|
 | Alert emails | LinkedIn and Totaljobs alerts you already get, saved by Claude's mail tool, read from your mailbox (read-only IMAP), or dropped in as `.eml` files |
-| Greenhouse, Lever, Ashby | The public job boards of companies you list |
+| Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee | The public job boards of companies you list |
+| Reed | A UK job site, searched by job title with your own free key |
 | By hand | Any job you add with `add` |
 
 Alert emails don't include the job description, so the engine looks for it in this order:

@@ -19,7 +19,6 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
 from jobinthebag import bulletedit, db, fileedit, gapwrite, profileedit, tomledit
 from jobinthebag.config import (
@@ -40,6 +39,7 @@ from jobinthebag.resume import docx_template, model
 from jobinthebag.resume.tracer import SkillMatcher, claim_hit, numbers_in
 from jobinthebag.resume.validate import validate_profile_data
 from jobinthebag.resumetext import Source, clean, date
+from jobinthebag.sourceedit import board
 
 TEMPLATE = Path(__file__).parent / "data" / "profile.example.toml"
 PREFERENCES = ("locations", "remote_ok", "contracts_ok", "salary_floor", "currency", "include_titles", "stack_words")
@@ -631,28 +631,6 @@ def _choose_limits(home: Path, value: Any, now: datetime) -> str:
 
 
 # ---------------------------------------------------------------- step 3: where jobs come from
-
-_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
-def board(link: str) -> tuple[str, str]:
-    """(source, board name) from the address of a company's job board, or of one job on it."""
-    url = urlsplit(link if "://" in link else "https://" + link)
-    host, parts = (url.hostname or "").lower(), [p for p in url.path.split("/") if p]
-    source, token = "", parts[0] if parts else ""
-    if host in ("boards.greenhouse.io", "job-boards.greenhouse.io"):
-        source = "greenhouse"
-        if token == "embed":
-            token = parse_qs(url.query).get("for", [""])[0]
-    elif host == "jobs.lever.co":
-        source = "lever"
-    elif host == "jobs.ashbyhq.com":
-        source = "ashby"
-    if not source or not _TOKEN.fullmatch(token):
-        raise JobInTheBagError(f"this link is not a Greenhouse, Lever or Ashby job board: {_short(link)} Open one of the company's jobs and "
-                               "copy an address that starts with boards.greenhouse.io, jobs.lever.co or jobs.ashbyhq.com")
-    return source, token
-
 
 def _sources(home: Path, value: Any, now: datetime) -> str:
     _need(isinstance(value, dict) and isinstance(value.get("email"), bool), "the app could not read the choices")

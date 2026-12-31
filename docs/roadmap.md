@@ -9,7 +9,6 @@ JobInTheBag is in alpha. The whole pipeline works end to end: collecting, filter
 
 ## Later
 - An Indeed alert-email parser.
-- More company job boards: Workable and SmartRecruiters.
 
 ## Ideas
 - Preferred companies: list the companies you would most like to work for, and rank their jobs higher in the shortlist.

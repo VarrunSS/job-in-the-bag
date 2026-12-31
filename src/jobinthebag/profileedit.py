@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from jobinthebag import fileedit, tomledit, workflow
+from jobinthebag import fileedit, sourceedit, tomledit, workflow
 from jobinthebag.config import (
     Profile,
     bullets_path,
@@ -53,6 +53,11 @@ FIELDS: dict[str, tuple[str, str, str]] = {
     "spacing": ("render", "spacing", "Spacing"),
     "look": ("render", "look", "Resume look"),              # "builtin", "file" or "word", see _look
     "own": ("look", "file", "Look of the Word file"),       # all of [look], as JSON text; "" without one
+    "email_on": ("sources", "email_alerts", "Job alert emails"),        # these five are read and written by sourceedit
+    "reed_on": ("sources", "reed", "Reed"),
+    "reed_searches": ("sources", "reed", "Searches"),
+    "reed_agencies": ("sources", "reed", "Include jobs from agencies"),
+    "boards": ("sources", "boards", "Company job boards"),              # as text: "lever:testco,workable:sampleworks"
     "read_pages": ("jd", "chain", "Read job pages in Claude's browser"),     # a switch for one name in the list
 }
 MAX_NUMBER = 1_000_000_000
@@ -84,6 +89,8 @@ def _own_text(own: Own) -> str:
 
 
 def _value(home: Path, profile: Profile, name: str) -> Any:
+    if name in sourceedit.NAMES:
+        return sourceedit.value(profile, name)
     if name == "look":
         return _look(home, profile)
     if name == "own":
@@ -97,6 +104,8 @@ def _value(home: Path, profile: Profile, name: str) -> Any:
 
 def _clean(name: str, value: Any) -> Any:
     label = FIELDS[name][2]
+    if name in sourceedit.NAMES:
+        return sourceedit.clean(name, value)
     if name == "read_pages" and not isinstance(value, bool):
         raise JobInTheBagError(f"{label} must be on or off")
     if isinstance(value, list):
@@ -155,6 +164,7 @@ def current(home: Path) -> dict[str, Any]:
     own = profile.render.own
     return {"base": base, "values": {name: _value(home, profile, name) for name in FIELDS},
             "can_undo": fileedit.can_undo(home, profile_path(home), base), "scores": _scores(home),
+            "sources": sourceedit.info(home, profile),
             "look": {"word": _imported(home, profile), "file": _shown(home, profile, lookfile.Found(own)) if own.file else None,
                      "edits": bool(docx_convert.find_libreoffice() or docx_convert.find_word())}}
 
@@ -224,7 +234,10 @@ def save(home: Path, base: Any, changes: Any, now: datetime) -> str:
              if value != _value(home, profile, name) or isinstance(value, bool) != isinstance(_value(home, profile, name), bool)}
     if not clean:
         return "no changes to save"
-    text = tomledit.set_values(raw.decode("utf-8"), {k: v for n, value in clean.items() for k, v in _written(home, profile, n, value).items()})
+    text = tomledit.set_values(raw.decode("utf-8"), {k: v for n, value in clean.items() if n not in sourceedit.NAMES
+                                                           for k, v in _written(home, profile, n, value).items()})
+    if sources := {n: clean[n] for n in sourceedit.NAMES if n in clean}:
+        text = sourceedit.write(home, text, profile, tomllib.loads(text), sources)
     try:
         new = parse_profile(tomllib.loads(text))
     except ProfileError as e:

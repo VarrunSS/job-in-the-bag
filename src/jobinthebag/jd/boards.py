@@ -1,4 +1,4 @@
-"""`boards` resolver: find the company's public Greenhouse, Lever or Ashby board by name and take
+"""`boards` resolver: find the company's public board by name, on the sites of `sources.BOARDS`, and take
 the JD of the posting with the same title. Found boards and misses are cached in the `boards` table."""
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ from datetime import datetime, timedelta
 from jobinthebag import db, triage
 from jobinthebag.jd.base import Blocked, Job
 from jobinthebag.models import JDResult
-from jobinthebag.sources.ashby import AshbySource
-from jobinthebag.sources.greenhouse import GreenhouseSource
+from jobinthebag.sources import board_classes
 from jobinthebag.sources.http import HttpGet
-from jobinthebag.sources.lever import LeverSource
+from jobinthebag.sources.smartrecruiters import PAGE, SmartRecruitersSource
 
-_KINDS = {"greenhouse": GreenhouseSource, "lever": LeverSource, "ashby": AshbySource}
+_KINDS = board_classes()
+_NAMED = {"workable", "smartrecruiters", "recruitee"}      # here the board must also have the company's name
+_SEEN = ",".join(_KINDS)     # kept with a miss: a company is looked up again when there are new kinds of board
 _TRAILING = {"ai", "labs", "io", "hq"}       # "Sample AI" is often just "sample" on a board
 MISS_DAYS = 14
 _NO_BOARD: list = []   # sentinel: checked with `is`
@@ -65,11 +66,11 @@ class BoardsResolver:
             if cached["kind"]:
                 postings = self._postings(cached["kind"], cached["token"])
                 if postings is not _NO_BOARD:
-                    return _match(postings or [], job["role"])
+                    return self._match(cached["kind"], cached["token"], postings or [], job["role"])
                 # The board is gone: the company may have moved to another one, so look again.
             else:
                 checked = db.parse_ts(cached["checked_at"])
-                if checked is not None and self.now - checked < timedelta(days=MISS_DAYS):
+                if checked is not None and cached["token"] == _SEEN and self.now - checked < timedelta(days=MISS_DAYS):
                     return None
         fallback = _fallback_token(job["company"])
         unsure = False
@@ -81,13 +82,13 @@ class BoardsResolver:
                     continue
                 if postings is _NO_BOARD:
                     continue
-                if token == fallback and not any(triage.normalize_company(p.company) == company
+                if (token == fallback or kind in _NAMED) and not any(triage.normalize_company(p.company) == company
                                                  for p in postings):
-                    continue   # a board under the shorter name that is not this company's
+                    continue   # a board that is not this company's
                 db.set_board(self.conn, company, kind, token, self.now)
-                return _match(postings, job["role"])
+                return self._match(kind, token, postings, job["role"])
         if not unsure:   # only a clean "no such board" everywhere is cached as a miss
-            db.set_board(self.conn, company, "", "", self.now)
+            db.set_board(self.conn, company, "", _SEEN, self.now)
         return None
 
     def _postings(self, kind: str, token: str):
@@ -104,9 +105,7 @@ class BoardsResolver:
             return _NO_BOARD
         except OSError:
             return None
-        if kind == "lever" and not isinstance(data, list):
-            return _NO_BOARD
-        if kind != "lever" and not (isinstance(data, dict) and isinstance(data.get("jobs"), list)):
+        if not cls.is_board(data):
             return _NO_BOARD
         try:
             return cls([], self.http_get).parse(token, data)
@@ -114,10 +113,18 @@ class BoardsResolver:
             return _NO_BOARD
 
 
-def _match(postings: list, role: str) -> JDResult | None:
-    """The board is the company's own, so the title alone decides."""
-    want = triage.normalize_title(role)
-    for p in postings:
-        if want and triage.normalize_title(p.role) == want and p.jd_text:
-            return JDResult(text=p.jd_text)
-    return None
+    def _match(self, kind: str, token: str, postings: list, role: str) -> JDResult | None:
+        """The board is the company's own, so the title alone decides."""
+        want, src = triage.normalize_title(role), _KINDS[kind]([], self.http_get)
+        same = [p for p in postings if want and triage.normalize_title(p.role) == want]
+        try:
+            if want and not same and len(postings) >= PAGE and isinstance(src, SmartRecruitersSource):
+                same = [p for p in src.search(token, role) if triage.normalize_title(p.role) == want]
+            found = (src.fetch_jd(p) for p in same)
+            return next((jd for jd in found if jd is not None and jd.open), None)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                raise Blocked(f"{kind} HTTP 429") from e
+            return None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None

@@ -29,7 +29,7 @@ The first time, the app takes you through three steps. **Finish later** keeps wh
    - A scanned PDF has no text, so Claude reads pictures of its first 5 pages. Nothing can be compared then, and you confirm everything.
    - Then it recommends the most bullets for each company that keep a resume within 2 pages. Keep the numbers, change them, or choose **No limit**.
    - If the app cannot ask Claude, it gives you a command to finish this step in a Claude chat.
-3. **Job sources:** job alert emails, company job boards on Greenhouse, Lever or Ashby, or both. How alert emails are read, and reading public job pages, are still set with `/jobinthebag:setup` or in the file.
+3. **Job sources:** job alert emails, company job boards on Greenhouse, Lever, Ashby, Workable, SmartRecruiters or Recruitee, or both. Reed can be added later, in Preferences. How alert emails are read, and reading public job pages, are still set with `/jobinthebag:setup` or in the file.
 
 The last screen has the scout's card, so you can find your first jobs from there.
 
@@ -74,6 +74,13 @@ When jobs ask for skills your resume does not show, one line above the list says
 ## Change your preferences
 
 The **Preferences** tab holds the search settings from `profile.toml`: locations, remote work, minimum salary, title words, blocked companies, what a run does and, under **More**, the rest. You can add to or remove from every list.
+
+**Job sources** says where a run looks, and what the last run got from each place or why it could not be read:
+- **Job alert emails:** on or off.
+- **Reed:** a UK job site, searched by job title in the places you set. It needs your own free key from reed.co.uk/developers: paste it there and choose **Save key**. **Test searches** says how many jobs each search finds, before you save. A run takes at most 50 new jobs from each search.
+- **Company job boards:** paste a link to any job at a company you follow. The app looks the company up and says how many jobs it has open.
+
+The key is saved at once, on this computer only. **Undo last save** does not touch it, **Remove key** deletes it, and so does **Clear everything**, without a backup.
 
 **Runs** shows what happens at each score on one line. Drag a handle, or use the arrow keys, to set from which score a job is shortlisted, gets a resume, and has that resume exported. The marks on the line are your last scored jobs, so you see what a change would do. Two sliders set how many job descriptions and resumes one run handles. More resumes per run means higher cost.
 

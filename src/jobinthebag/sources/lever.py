@@ -11,6 +11,10 @@ class LeverSource(AtsSource):
     prefix = "lv"
     url_template = "https://api.lever.co/v0/postings/{board}?mode=json"
 
+    @classmethod
+    def is_board(cls, data) -> bool:
+        return isinstance(data, list)
+
     def parse(self, board: str, data) -> list[RawJob]:
         jobs = []
         for item in data:

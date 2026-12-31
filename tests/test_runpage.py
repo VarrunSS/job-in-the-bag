@@ -98,6 +98,7 @@ class CardTest(unittest.TestCase):
         self.says(html, "Your email was not read: saving was &lt;b&gt;refused&lt;/b&gt;. The next run looks back over those days.")
         self.assertNotIn("Connect Gmail", html)
         self.says(self.card("finished", notes=[{"code": "source"}]), "could not be read")
+        self.says(self.card("finished", notes=[{"code": "boards", "names": ["Reed", "Workable"]}]), "Not everything could be read from Reed and Workable.")
         self.says(self.card("finished", notes=[{"code": "mailbox"}]), "Your mailbox was not read")
 
     def test_look_further_back(self):

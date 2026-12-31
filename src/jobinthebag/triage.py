@@ -11,6 +11,7 @@ from typing import Any
 from jobinthebag.config import Profile
 from jobinthebag.db import parse_ts, to_utc
 from jobinthebag.models import DROPPED, JUDGE, QUEUED
+from jobinthebag.sources.reed import NEAR
 from jobinthebag.sources.salary import parse_salary
 
 _LEGAL_SUFFIXES = {"ltd", "limited", "inc", "incorporated", "llc", "llp", "lp", "plc", "gmbh",
@@ -145,7 +146,7 @@ def _salary_drop(job: Any, profile: Profile) -> str:
 def _location_drop(job: Any, profile: Profile) -> str:
     s = profile.search
     loc = str(_field(job, "location", "")).strip()
-    if not s.locations or not loc:
+    if not s.locations or not loc or NEAR in _flags(job):
         return ""
     if first_term(loc, s.locations):
         return ""

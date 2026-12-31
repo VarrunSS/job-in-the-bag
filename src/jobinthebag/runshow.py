@@ -191,4 +191,6 @@ def _notes(counts: dict[str, Any], state: dict[str, Any], profile: Profile) -> l
     refused = [n for n in state.get("refused") or [] if isinstance(n, str)] if isinstance(state.get("refused"), list) else []
     mail = "mailbox" if profile.sources.get("email_alerts", {}).get("mode") == "imap" else "mail"
     notes: list[dict[str, Any]] = [{"code": mail, "why": _text(counts[workflow._MAIL_WHY])}] if counts.get(workflow._MAIL_WHY) else [{"code": "source"}] if counts.get(workflow._UNREAD) else []
+    if counts.get(workflow._BOARDS_FAILED):
+        notes.append({"code": "boards", "names": [_text(n) for n in counts[workflow._BOARDS_FAILED]]})
     return notes + ([{"code": "refused", "names": refused}] if refused else []) + ([{"code": "budget"}] if counts.get(workflow._BUDGET) else [])

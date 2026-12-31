@@ -248,6 +248,8 @@ def _finished(info: dict[str, Any]) -> str:
         if n["code"] == "refused":
             what = " or ".join(dict.fromkeys(_TOOLS.get(name) or f"use {esc(name)}" for name in n["names"]))
             notes.append(_note(f"Claude was not allowed to {what}, so it went on without that."))
+        elif n["code"] == "boards":
+            notes.append(_note(f"Not everything could be read from {esc(' and '.join(dict.fromkeys(n['names'])))}. Job sources in Preferences says why, and the next run tries again."))
         elif n["code"] == "mail" and not re.search(r"no mail tool|connect|sign", n["why"], re.I):
             notes.append(_note(f"Your email was not read: {esc(n['why'].rstrip('.'))}. The next run looks back over those days."))
         elif n["code"] in _NOTES:

@@ -1,4 +1,4 @@
-"""Shared plumbing for the ATS board sources (Greenhouse, Lever, Ashby)."""
+"""Shared plumbing for the company board sources (Greenhouse, Lever, Ashby and the others)."""
 from __future__ import annotations
 
 import json
@@ -42,33 +42,41 @@ class AtsSource:
     name = ""
     prefix = ""
     url_template = ""
+    list_key = "jobs"        # where the answer has its list of jobs
 
     def __init__(self, boards: list[str], http_get: HttpGet | None = None) -> None:
         self.boards = [b.strip() for b in boards if b and b.strip()]
         self.http_get = http_get or PoliteHttp()
         self.errors: list[str] = []
+        self.failed: list[str] = []      # the boards that could not be read
+
+    @classmethod
+    def is_board(cls, data) -> bool:
+        """Is this the answer for a company that has a board here?"""
+        return isinstance(data, dict) and isinstance(data.get(cls.list_key), list)
+
+    def load(self, board: str, cutoff: datetime):
+        return json.loads(self.http_get(self.url_template.format(board=board)))
 
     def parse(self, board: str, data) -> list[RawJob]:
         raise NotImplementedError
 
     def collect(self, since: datetime) -> list[RawJob]:
-        self.errors = []
+        self.errors, self.failed = [], []
         cutoff = to_utc(since)
         jobs: list[RawJob] = []
-        failed = 0
         for board in self.boards:
             try:
-                data = json.loads(self.http_get(self.url_template.format(board=board)))
-                found = self.parse(board, data)
+                found = self.parse(board, self.load(board, cutoff))
             except Exception as exc:  # one failing board never stops the others
-                failed += 1
+                self.failed.append(board)
                 self.errors.append(f"{self.name}:{board}: {type(exc).__name__}: {exc}")
                 continue
             for job in found:
                 if job.posted_at is not None and to_utc(job.posted_at) < cutoff:
                     continue
                 jobs.append(job)
-        if self.boards and failed == len(self.boards):
+        if self.boards and len(self.failed) == len(self.boards):
             raise SourceError(f"{self.name}: every board failed ({'; '.join(self.errors)})")
         return jobs
 

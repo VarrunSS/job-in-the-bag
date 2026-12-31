@@ -13,6 +13,7 @@ Everything personal lives in your profile folder: `$JOBINTHEBAG_HOME`, or `~/.jo
 | `work/`, `out/` | Tailoring plans and critiques, finished resumes with a copy of each job description, the dashboard |
 | `backups/` | Your `profile.toml`, `bullets.toml` and `facts.toml` as they were before the last save in the dashboard app, or the last gap answer |
 | `setup.json` | The date you chose your job sources |
+| `reed.key` | Your Reed key, if you added one. It is not in a backup or in `profile.toml`, a background run may not read it, and **Clear everything** deletes it |
 | `run/` | The scout's run in the background: when it started and ended, why, process numbers, your yes to what it may do, and the last error lines of a run that failed. No email or job text is put there |
 | `cleared/` | Backups of what you cleared, each a full copy of that data, until you delete it in the dashboard app or with `jobinthebag data delete` |
 | `inbox/` | Alert emails saved for parsing (moved to `inbox/done/` after parsing) |
@@ -20,7 +21,8 @@ Everything personal lives in your profile folder: `$JOBINTHEBAG_HOME`, or `~/.jo
 Delete the folder to remove everything, backups included. **Clear everything** in the dashboard app only moves your data into a backup, so delete that backup too if you want the data gone.
 
 ## What leaves your machine
-- **Requests to public job board APIs** (Greenhouse, Lever, Ashby): the boards you list, and, for jobs from alert emails, boards guessed from the company's name. Each one carries only a board name.
+- **Requests to public job board APIs** (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee): the boards you list, and, for jobs from alert emails, boards guessed from the company's name. Each one carries only a board name, and sometimes a job title.
+- **Searches on Reed,** only when you turn it on: your search titles and places, with your key, over https to www.reed.co.uk and nowhere else.
 - **Requests for public job pages.** Off unless you turn it on. The `browser` step opens them in the Claude app's browser pane, signed out of LinkedIn, and the `linkedin` step requests them directly. The sites then see your IP address and which job was opened, as with any visit. The default, `[jd] chain = ["boards"]`, uses neither.
 - **A connection to your own mail server, only in `imap` mode.** The engine logs in over TLS with an app password it reads from an environment variable (never from a file), opens one folder read-only, and reads the alert emails from the senders you list. It parses them in memory and writes nothing to disk; no model sees them.
 - **Whatever Claude processes during a run:** your resume text, the job descriptions and the alert emails it saves. This follows your Claude account's data settings.

@@ -490,6 +490,11 @@ class SourcesTest(SetupTest):
                          (True, ["jobs@example.com"], ["testco"]))
         self.assertTrue(setupedit.done(self.home)["sources"])
 
+    def test_a_kind_of_board_that_a_new_profile_does_not_name(self):
+        self.save(sources={"email": False, "boards": ["https://apply.workable.com/sampleworks/j/A1/", "https://testco.recruitee.com/"]})
+        got = load_profile(self.home).sources
+        self.assertEqual((got["workable"]["boards"], got["recruitee"]["boards"]), (["sampleworks"], ["testco"]))
+
     def test_choices_that_would_find_nothing(self):
         self.refused("at least one place", sources={"email": False, "boards": []})
         self.refused("job alerts come from", sources={"email": True, "senders": [], "boards": []})

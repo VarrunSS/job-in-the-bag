@@ -44,7 +44,7 @@ function open(what,button){
   document.getElementById('cleartitle').textContent=what==='all'?'Clear everything?':'Clear your profile?';
   var list=document.getElementById('clearlist');list.textContent='';
   data.clear[what].forEach(function(t){var li=document.createElement('li');li.textContent=t;list.appendChild(li);});
-  var stays=(what==='all'?'':'Your jobs and the resumes made for them stay. ')+(data.outside.length?'These stay too, as they are not in your profile folder: '+data.outside.join(', ')+'. ':'')+
+  var stays=(what==='all'?(data.key?'Your Reed key is deleted, and is not in the backup. ':''):'Your jobs and the resumes made for them stay. ')+(data.outside.length?'These stay too, as they are not in your profile folder: '+data.outside.join(', ')+'. ':'')+
     (document.getElementById('savebar').hidden?'':'Your unsaved changes on this page are lost.');
   document.getElementById('clearstays').textContent=stays;
   box.showModal();word.focus();
@@ -85,7 +85,7 @@ def _backup(b: dict[str, Any]) -> str:
 def card(state: dict[str, Any]) -> str:
     """For `mydata.current(home)`: the card, its question and its data."""
     kept = "".join(_backup(b) for b in state["backups"])
-    data = dashboard._json_block({k: state[k] for k in ("clear", "outside", "running")})
+    data = dashboard._json_block({k: state[k] for k in ("clear", "outside", "running", "key")})
     return f"""<section class="card" id="data"><h2>Your data</h2>
 <p class="muted small">Clearing makes a backup on this computer first, so you can bring it back.</p>
 <div class="line"><div><p>Clear my profile</p><p class="muted small">Preferences, resume, bullets, facts and gap answers. Your jobs stay.</p></div>

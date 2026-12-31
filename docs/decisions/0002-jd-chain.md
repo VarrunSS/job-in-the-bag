@@ -7,7 +7,7 @@ Alert emails carry no job description. Under 0001 the only automatic source of o
 
 ## Decision
 A job's description comes from a chain of resolvers, tried in the order of `[jd] chain` in `profile.toml`. The first one that finds it wins.
-1. `boards`: finds the company's public Greenhouse, Lever or Ashby board by name and takes the posting with the same title. Found boards and misses are cached, and misses are retried after 14 days. A cached board that no longer exists is looked up again.
+1. `boards`: finds the company's public board by name, on the job board sites that JobInTheBag knows, and takes the posting with the same title. Found boards and misses are cached, and misses are retried after 14 days. A cached board that no longer exists is looked up again.
 2. `linkedin`: reads the public LinkedIn job page for jobs from LinkedIn alerts. It sends JobInTheBag's own User-Agent and spaces its requests. It stops for the run at the first block (HTTP 429, a login wall, or three empty pages in a row), and never retries, disguises itself or uses proxies.
 3. `browser`: the `jobinthebag:fetch` agent reads the remaining public pages in the Claude app's built-in browser pane, which must not be signed in to LinkedIn. It reads at most `max_per_run` pages (15), `gap_seconds` apart (20), doubles the wait after an HTTP 429, and stops for the run at a sign-in wall or security check. It never clicks, types, signs in or out, or applies.
 4. Paste: `jobinthebag add --key KEY --jd-file FILE`, as before.

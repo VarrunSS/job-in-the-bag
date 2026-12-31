@@ -105,7 +105,7 @@ def permissions(python: str, script: Path, home: Path) -> tuple[list[str], list[
     allowed += [f"{tool}({mine}/{folder}/**)" for tool in ("Write", "Edit") for folder in ("work", "inbox")]
     allowed += [f"Read({mine}/**)", f"Read({plugin}/**)", f"Skill({SKILL})", "ToolSearch"]
     allowed += [f"Agent(jobinthebag:{name})" for name in _HELPERS] + [_MAIL + name for name in _READ_MAIL]
-    return allowed, [f"Bash({engine} submit *--accept-data-change*)", *_NEVER]
+    return allowed, [f"Bash({engine} submit *--accept-data-change*)", f"Read({mine}/reed.key)", *_NEVER]
 
 
 def _rule_path(path: Path) -> str:

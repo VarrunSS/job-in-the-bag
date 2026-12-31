@@ -378,9 +378,15 @@ Sources in core:
 | `greenhouse` | `gh:<board>:<id>` | `https://boards-api.greenhouse.io/v1/boards/<board>/jobs?content=true` | Included in collect |
 | `lever` | `lv:<board>:<id>` | `https://api.lever.co/v0/postings/<board>?mode=json` | Included |
 | `ashby` | `ab:<board>:<id>` | `https://api.ashbyhq.com/posting-api/job-board/<board>?includeCompensation=true` | Included |
+| `workable` | `wk:<board>:<id>` | `https://apply.workable.com/api/v1/widget/accounts/<board>?details=true` | Included |
+| `smartrecruiters` | `sr:<board>:<id>` | `https://api.smartrecruiters.com/v1/companies/<board>/postings`, in pages of 100 | A request for each job that passes the filters |
+| `recruitee` | `rc:<board>:<id>` | `https://<board>.recruitee.com/api/offers/` | Included |
+| `reed` | `rd:<id>` | `https://www.reed.co.uk/api/1.0/search`, with the key in `reed.key` (see `docs/design/job-sources.md`) | A request for each job that passes the filters |
 | `manual` | `mn:<sha1 of url or text>[:10]` | `jobinthebag add --url URL [--jd-file F]` | From the file or stdin |
 
-**Enrich:** for a job with no JD, the engine looks for the same company in the profile's ATS watchlist and matches the title (normalized). A match copies the JD. Otherwise the job is `needs_jd`, listed in the report so the user can paste it with `jobinthebag add --key <key> --jd-file F`.
+**Enrich:** for a job with no JD, the engine looks for the same company in the profile's ATS watchlist and matches the title (normalized). A match copies the JD. When the same job was also found on a site that gives descriptions, such as Reed, it takes that one. Otherwise the job is `needs_jd`, listed in the report so the user can paste it with `jobinthebag add --key <key> --jd-file F`.
+
+What the last run got from each source is kept in the `meta` table, for the Job sources card. Boards and Reed are read as far back as `search.max_age_hours`, and one that fails does not make the next run read the mail again.
 
 The sources never browse a job site. HTTP sources send a descriptive User-Agent, honour a 1 second gap between requests to one host, and time out after 20 seconds.
 

@@ -239,11 +239,11 @@ def set_table(text: str, path: Path, values: dict[str, Any]) -> str:
 
 
 def add_table(text: str, path: tuple[str, ...], values: dict[str, Any], comment: str, many: bool = False) -> str:
-    """`text` with a new [table], or [[table]] when `many`, at the end, under a one-line comment."""
+    """`text` with a new [table], or [[table]] when `many`, at the end, under a one-line comment when there is one."""
     def edit(lines: list[str], cr: str, data: dict[str, Any]) -> list[str]:
         name = ".".join(_key(p) for p in path)
         header = f"[[{name}]]" if many else f"[{name}]"
-        _append(lines, [comment, header, *(f"{_key(k)} = {toml_value(v)}" for k, v in values.items())], cr)
+        _append(lines, [*([comment] if comment else []), header, *(f"{_key(k)} = {toml_value(v)}" for k, v in values.items())], cr)
         node = data
         for part in path[:-1]:
             node = node.setdefault(part, {})
@@ -253,7 +253,7 @@ def add_table(text: str, path: tuple[str, ...], values: dict[str, Any], comment:
             node[path[-1]] = dict(values)
         return []
 
-    return _checked(text, f"this {path[0]} entry", edit, new=(comment,))
+    return _checked(text, f"this {path[0]} entry", edit, new=(comment,) if comment else ())
 
 
 def remove_table(text: str, path: Path, own: tuple[str, ...] = ()) -> str:

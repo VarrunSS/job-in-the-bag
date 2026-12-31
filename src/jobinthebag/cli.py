@@ -30,6 +30,7 @@ from jobinthebag import (
     runshow,
     setupedit,
     skillask,
+    sourceedit,
     stats,
     workflow,
 )
@@ -55,6 +56,7 @@ from jobinthebag.resume import docx_template as rtemplate
 from jobinthebag.resume import model as rmodel
 from jobinthebag.resume import render as rrender
 from jobinthebag.resume.validate import validate_profile_data
+from jobinthebag.sources.reed import read_key
 
 
 def _read_text(path: str) -> str:
@@ -300,6 +302,11 @@ def cmd_profile_set(args: argparse.Namespace) -> int:
 
 def cmd_profile_look(args: argparse.Namespace) -> int:
     print(json.dumps(profileedit.read_look(get_home(), _json_arg(args)), ensure_ascii=True))
+    return 0
+
+
+def cmd_profile_source(args: argparse.Namespace) -> int:
+    print(json.dumps(sourceedit.ask(get_home(), _json_arg(args)), ensure_ascii=True))
     return 0
 
 
@@ -655,6 +662,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         line("ok", f"mail: read-only IMAP, host {host}, folder {folder}")
         line("ok" if os.environ.get(env) else "FAIL",
              f"IMAP password variable {env} is " + ("set" if os.environ.get(env) else "not set"))
+    if profile and sourceedit.value(profile, "reed_on"):
+        line("ok" if read_key(home) else "warn", "Reed key " + ("saved" if read_key(home) else "missing: add it in the app under Preferences, Job sources"))
     try:
         import jobinthebag.sources  # noqa: F401
         line("ok", "sources available")
@@ -814,6 +823,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = psub.add_parser("look", help='print the look of a Word file, without keeping either: {"docx": "<base64>", "name": "CV.docx"}')
     s.add_argument("--file", required=True)
     s.set_defaults(func=cmd_profile_look, json=None)
+    s = psub.add_parser("source", help='look at a company board {"board": "<link>"}, save or remove the Reed key {"key": ""}, or test searches {"try": {...}}')
+    s.add_argument("--file", required=True)      # never as an argument: a key would show in the list of processes
+    s.set_defaults(func=cmd_profile_source, json=None)
     psub.add_parser("undo", help="put back the profile as it was before the last save").set_defaults(func=cmd_profile_undo)
     g = sub.add_parser("setup", help="the first-time setup steps, as the desktop app does them")
     ssub = g.add_subparsers(dest="setup_command", required=True)

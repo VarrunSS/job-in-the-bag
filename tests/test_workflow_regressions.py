@@ -603,10 +603,17 @@ class LookBackTest(WorkflowCase):
         self.finish(NOW + 3 * self.DAY, skip=True)
         self.assertEqual(self.since(NOW + 4 * self.DAY), NOW - self.DAY)
 
-    def test_a_source_that_failed_counts_as_unread(self):
+    def test_a_mail_source_that_failed_counts_as_unread(self):
+        class BrokenMail(BrokenSource):
+            name = "email_alerts"
+        self.finish(NOW)
+        self.finish(NOW + 3 * self.DAY, sources=[BrokenMail()])
+        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW - self.DAY)
+
+    def test_a_board_that_failed_does_not(self):
         self.finish(NOW)
         self.finish(NOW + 3 * self.DAY, sources=[BrokenSource()])
-        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW - self.DAY)
+        self.assertEqual(self.since(NOW + 4 * self.DAY), NOW + 2 * self.DAY)
 
     def test_the_look_back_is_never_more_than_seven_days(self):
         for day in range(10):
