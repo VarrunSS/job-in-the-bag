@@ -257,6 +257,8 @@ def cmd_template_import(args: argparse.Namespace) -> int:
         return 1
     print(f"imported: {dest}\nmap: {rtemplate.map_path(dest)}\nYour original file was not touched. "
           f"Run `jobinthebag render KEY` on a job to see the result.")
+    if profile.render.template != "auto":
+        print("To use it, choose My imported layout under Resume look in Preferences, or set `template = \"auto\"` in [render].")
     return 0
 
 
@@ -293,6 +295,11 @@ def cmd_profile_set(args: argparse.Namespace) -> int:
     home = get_home()
     print(profileedit.save(home, *_base_and_changes(args, "profile"), db.utcnow()))
     _refresh_dashboard(home)
+    return 0
+
+
+def cmd_profile_look(args: argparse.Namespace) -> int:
+    print(json.dumps(profileedit.read_look(get_home(), _json_arg(args)), ensure_ascii=True))
     return 0
 
 
@@ -804,6 +811,9 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--json")
     x.add_argument("--file")
     s.set_defaults(func=cmd_profile_set)
+    s = psub.add_parser("look", help='print the look of a Word file, without keeping either: {"docx": "<base64>", "name": "CV.docx"}')
+    s.add_argument("--file", required=True)
+    s.set_defaults(func=cmd_profile_look, json=None)
     psub.add_parser("undo", help="put back the profile as it was before the last save").set_defaults(func=cmd_profile_undo)
     g = sub.add_parser("setup", help="the first-time setup steps, as the desktop app does them")
     ssub = g.add_subparsers(dest="setup_command", required=True)

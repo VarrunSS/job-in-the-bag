@@ -76,7 +76,7 @@ def limits(home: Path, bank: list[model.Bullet]) -> dict[str, dict[str, Any]]:
         mine, paper = most.get(t.name, {}), profile.export.paper
         out[t.name] = {"most": mine, "fits": fit.recommend(track, bank, t.name, paper, chosen(profile.render)),
                        "pages": round(fit.longest_pages(track, bank, t.name, mine, paper, chosen(profile.render)), 1),
-                       "template": track_docx_path(home, t).is_file()}
+                       "template": profile.render.template == "auto" and track_docx_path(home, t).is_file()}
     return out
 
 

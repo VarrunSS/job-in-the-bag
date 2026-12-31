@@ -355,8 +355,9 @@ def keyword_hit(phrase: str, text: str) -> str:
 def estimate_pages(resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT) -> float:
     """A rough page count from the text, in the built-in layout."""
     def rows(text: str, width: int) -> int:
-        return max(1, math.ceil(len(text) / width))
+        return max(1, math.ceil(len(text) / (width * columns)))
 
+    columns = look.columns(paper)
     b = resume.get("basics", {})
     lines = 5.0 + rows(b.get("label", ""), 90) + rows(b.get("summary", ""), 105) + 1.5
     if b.get("rightToWork"):

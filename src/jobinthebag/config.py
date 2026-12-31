@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from jobinthebag.errors import ProfileError
-from jobinthebag.resume.look import COLORS, FONTS, SPACINGS
+from jobinthebag.resume.look import COLORS, FONTS, KINDS, RANGES, SPACINGS, Own, own_problems
 
 DEFAULT_TITLE_GUIDANCE = """\
 Keep hands-on software engineering roles.
@@ -101,6 +101,8 @@ class Render:
     color: str = "blue"            # how the built-in look looks, see resume/look.py
     font: str = "calibri"
     spacing: str = "normal"
+    look: str = "choices"          # "choices": the three above; "file": the look of a Word file, in [look]
+    own: Own = field(default_factory=Own, repr=False)      # [look]
 
 
 @dataclass
@@ -410,6 +412,26 @@ def _load_section(cls: type, data: Any, name: str, errors: list[str], warnings: 
     return obj
 
 
+def _load_look(data: Any, errors: list[str], warnings: list[str]) -> Own:
+    """[look]: the look of a Word file, as the app read it."""
+    usual = {f.name: getattr(Own(), f.name) for f in dataclasses.fields(Own)}
+    if data is None:
+        return Own()
+    if not isinstance(data, dict):
+        errors.append("[look] must be a table")
+        return Own()
+    before, values = len(errors), {}
+    for key, value in data.items():
+        if key in usual:
+            default = float(usual[key]) if key in RANGES else usual[key]
+            values[key] = _check(value, default, f"look.{key}", errors)
+        else:
+            warnings.append(f"unknown key look.{key} ignored")
+    if len(errors) == before:
+        errors += [f"look.{x}" for x in own_problems(values)]
+    return Own(**values) if len(errors) == before else Own()
+
+
 EMAIL_MODES = ("agent", "imap", "dir")
 IMAP_DEFAULTS = {"imap_host": "imap.gmail.com", "imap_folder": "INBOX"}
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
@@ -464,7 +486,7 @@ def parse_profile(data: dict[str, Any]) -> Profile:
     errors: list[str] = []
     warnings: list[str] = []
     top = {"candidate", "search", "thresholds", "limits", "run", "export", "render", "review", "costs", "stats",
-           "tracks", "sources", "jd"}
+           "tracks", "sources", "jd", "look"}
     for key in data:
         if key not in top:
             warnings.append(f"unknown section {key} ignored")
@@ -476,6 +498,7 @@ def parse_profile(data: dict[str, Any]) -> Profile:
     p.run = _load_section(Run, data.get("run"), "run", errors, warnings)
     p.export = _load_section(Export, data.get("export"), "export", errors, warnings)
     p.render = _load_section(Render, data.get("render"), "render", errors, warnings)
+    p.render.own = _load_look(data.get("look"), errors, warnings)
     p.review = _load_section(Review, data.get("review"), "review", errors, warnings)
     p.jd = _load_jd(data.get("jd"), errors, warnings)
     p.costs = _load_section(Costs, data.get("costs"), "costs", errors, warnings)
@@ -542,7 +565,7 @@ def parse_profile(data: dict[str, Any]) -> Profile:
         errors.append(f"export.renderer must be one of {list(RENDERERS)}")
     if p.render.docx_converter not in DOCX_CONVERTERS:
         errors.append(f"render.docx_converter must be one of {list(DOCX_CONVERTERS)}")
-    for key, can in (("color", tuple(COLORS)), ("font", FONTS), ("spacing", SPACINGS)):
+    for key, can in (("color", tuple(COLORS)), ("font", FONTS), ("spacing", SPACINGS), ("look", KINDS)):
         if getattr(p.render, key) not in can:
             errors.append(f"render.{key} must be one of {list(can)}")
     if p.render.template not in TEMPLATES:

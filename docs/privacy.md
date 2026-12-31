@@ -5,7 +5,7 @@ Everything personal lives in your profile folder: `$JOBINTHEBAG_HOME`, or `~/.jo
 
 | File | Holds |
 |---|---|
-| `profile.toml` | Your search settings |
+| `profile.toml` | Your search settings. If you took the look of a Word file, its fonts, sizes and colours and the name of the file, but not the file or its words |
 | `tracks/` | Your resumes, one per track, and your DOCX templates |
 | `facts.toml`, `bullets.toml` | Your facts ledger and approved bullets |
 | `jobinthebag.db` | Jobs, scores, run history, your application outcomes |

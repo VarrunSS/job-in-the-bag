@@ -96,6 +96,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `forget KEY [--yes]` | Deletes a job and the data and files kept for it. |
 | `dashboard [--app [--view V]]` | Writes the offline dashboard page to `out/dashboard.html`. `--app` prints a page for the desktop app as JSON instead: `jobs` (the default), `resume`, `bullets`, `facts`, `gaps`, `preferences` or `setup`. |
 | `profile show`, `set`, `undo` | Reads, changes and restores the search preferences, as the desktop app does. |
+| `profile look --file FILE` | Prints the look of a Word file, sent as JSON with its bytes, for the desktop app. Keeps nothing. |
 | `resume show`, `set`, `undo` | Reads the main resume in parts, changes one of them, and restores it, as the desktop app does. |
 | `bullets show`, `set`, `undo` | Reads the bullet bank, adds, edits or deletes one bullet or merges several wordings into one, and restores them, as the desktop app does. |
 | `facts show`, `set`, `undo` | Reads the facts, changes one skill, never-claim entry or list of numbers, and restores them, as the desktop app does. |
@@ -184,7 +185,7 @@ A track can carry a DOCX template (`tracks/<name>.docx` plus `<name>.docx.map.js
 
 ## The Word file and the PDF
 
-`wordfile.ensure` puts `<Name>_Resume.docx` (or `[export] file_name`) and the job description into the job's output folder when a job becomes `ready` or `needs_review`. It comes from the track's DOCX template, or from the built-in layout in `resume/word.py`, which looks like `data/templates/resume.html`. Every new file is read back and must say what the built resume says. A file that cannot be written is an error in the report, never a failed job.
+`wordfile.ensure` puts `<Name>_Resume.docx` (or `[export] file_name`) and the job description into the job's output folder when a job becomes `ready` or `needs_review`. It comes from the track's DOCX template, or from the built-in layout in `resume/word.py`, which looks like `data/templates/resume.html`. Its look comes from `resume/look.py`: the choices in `[render]`, or the values in `[look]` that `resume/lookfile.py` read from a Word file. Every new file is read back and must say what the built resume says. A file that cannot be written is an error in the report, never a failed job.
 
 `work/<key>/word.json` records the file's SHA-256 and the plan it was made from:
 - **A file the user changed** is kept as it is for as long as the job has the same plan, and `export` converts it. The message says that the changes were not checked against the facts.

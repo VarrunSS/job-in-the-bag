@@ -77,7 +77,7 @@ function label(name){return document.querySelector('label[for="f-'+name+'"]').te
 function changed(){return Object.keys(saved).filter(function(n){return !same(now[n],saved[n]);});}
 function lists(){return Object.keys(saved).filter(function(n){return Array.isArray(saved[n]);});}
 function show(){
-  var n=changed().length+lists().filter(function(l){return el(l).value.trim();}).length;   /* typed, not added yet */
+  var c=changed(),n=c.filter(function(k){return k!=='own'||c.indexOf('look')<0;}).length+lists().filter(function(l){return el(l).value.trim();}).length;   /* a new file and its choice are one; typed, not added yet */
   bar.hidden=!n;msg.className='';msg.textContent=n===1?'1 unsaved change':n+' unsaved changes';
   send({type:'dirty',value:n>0});
   window.scoreline();window.look();
@@ -172,7 +172,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
     cards = "".join(f'<section class="card"><h2>{esc(title)}</h2>{fields(names)}</section>' for title, names in _CARDS)
     undo = '<button type="button" id="undo">Undo last save</button>' if state["can_undo"] else ""
     card, script = (datapage.card(mine), datapage.SCRIPT) if mine else ("", "")
-    data = dashboard._json_block({"base": state["base"], "values": values, "scores": state["scores"]})
+    data = dashboard._json_block({"base": state["base"], "values": values, "scores": state["scores"], "look": state["look"]})
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -190,7 +190,7 @@ def render(state: dict[str, Any], mine: dict[str, Any] | None = None) -> str:
 <div id="prefs">
 <div class="cards">{cards}</div>
 {scoreline.card(values, len(state["scores"]))}
-{lookcard.card(values)}
+{lookcard.card(values, state["look"])}
 <details class="card"><summary>More</summary>{fields(_MORE)}</details>
 <div id="savebar" hidden><div><span id="savemsg" role="status" aria-live="polite"></span>
 <button type="button" id="discard">Discard</button><button type="button" class="primary" id="save">Save changes</button></div></div>

@@ -89,7 +89,9 @@ file_name = ""                       # exported file name without extension; "" 
 template = "auto"                    # "auto" = use a track's DOCX template when it has one; "builtin" = always the built-in look
 docx_converter = "auto"              # DOCX to PDF: "auto" (LibreOffice, then Word on Windows), "libreoffice", "word" or "none"
                                      # (none keeps the DOCX and makes the PDF with [export] renderer)
-# The built-in look, for a track without a template of its own:
+# The look of resumes for a track without a template of its own:
+look = "choices"                     # "choices" = the three below; "file" = the look of a Word file, which the dashboard app
+                                     # reads in Preferences and keeps in a [look] section (the file itself is not kept)
 color = "blue"                       # "blue", "navy", "green", "burgundy" or "black"
 font = "calibri"                     # "calibri" or "arial"
 spacing = "normal"                   # "compact", "normal" or "roomy"; tighter by itself when that saves a page

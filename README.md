@@ -162,6 +162,7 @@ Run these from the plugin folder as `python scripts/jobinthebag.py <command>`, o
 | `run start`, `show`, `stop`, `pages` | Starts, shows and stops a scout run in the background, as the dashboard app does |
 | `setup show`, `docx`, `draft`, `keep`, `set` | The steps of the first-time setup, as the dashboard app does them |
 | `profile show`, `set`, `undo` | Reads, changes and restores your search preferences, as the dashboard app does |
+| `profile look --file FILE` | Prints the look of a Word file, sent as JSON, without keeping it |
 | `resume show`, `set`, `undo` | Reads your main resume, changes one part of it, and restores it |
 | `bullets show`, `set`, `undo` | Reads your bullet bank, adds, edits or deletes one bullet, and restores it |
 | `facts show`, `set`, `undo` | Reads your facts, changes one skill, never-claim entry or list of numbers, and restores them |
@@ -297,7 +298,7 @@ Making one needs LibreOffice, Word on Windows, Chrome, Edge, Chromium or typst. 
 The honesty check failed 3 times, usually because a job asks for something your facts don't show. Check the job, add the true facts with `/jobinthebag:gaps`, and run `tailor KEY` again.
 
 **Can my resume keep its own design?**
-Yes. Setup can import your DOCX as the template for a track, so tailored resumes keep its fonts and layout. This needs LibreOffice, or Word on Windows.
+Yes, in two ways. In the dashboard app, add a Word file under **Resume look** in **Preferences**: new resumes take its fonts, colours, margins and spacing, in one column, on Windows, Mac and Linux. Or import your own DOCX with `template import` to keep its whole layout. That needs LibreOffice, or Word on Windows.
 
 **How do I update or remove it?**
 Update with `/plugin marketplace update jobinthebag`, and remove it with `/plugin uninstall jobinthebag@jobinthebag`. Removing the plugin leaves your data in `~/.jobinthebag`. Delete that folder yourself if you want it gone, or use **Your data** in the dashboard app to clear it with a backup.

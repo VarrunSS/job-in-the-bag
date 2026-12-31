@@ -79,7 +79,15 @@ The **Preferences** tab holds the search settings from `profile.toml`: locations
 
 - **Export strong matches automatically** is off until you turn it on. It then exports new resumes that pass their review and score 75 or more. The others wait for **Export**, including one you asked for with **Tailor it** that scores lower. Resumes that were ready before stay as they are.
 
-**Resume look** sets the colour of the headings and links, the font and the spacing of resumes in the built-in layout, with a sample that changes as you pick. It applies to new resumes and to ready ones that you have not exported or changed in Word. When tighter spacing saves a page, the resume gets it by itself. A track with a Word template of its own keeps the look of that template.
+**Resume look** sets the colour of the headings and links, the font and the spacing of resumes in the built-in layout, with a sample that changes as you pick. It applies to new resumes and to ready ones that you have not exported or changed in Word. When tighter spacing saves a page, the resume gets it by itself. If you use a Word layout from `template import`, it is a third choice here, **My imported layout**. The latest choice counts, and choosing one does not delete the others.
+
+**From a Word file** takes the look of any Word resume or template you like: its fonts, sizes, colours, margins and spacing, and how the name, headings, dates and bullets are set. The card lists what it found and shows a sample, and nothing changes until you save.
+
+- **Only the look is kept.** The file is read on your computer, without Claude, and then forgotten. Its words are never used.
+- **Your resumes stay in one column, in your order of sections.** Columns, tables, text boxes and pictures are left out, so that job sites can read them. The card says so when a file has them.
+- **Text that is too pale or too small is made readable,** and the card says so.
+- **No Word?** In Google Docs, use **File > Download > Microsoft Word**. In Pages, use **File > Export To > Word**. Any template saved as a `.docx`, `.dotx` or `.docm` will do. An old `.doc`, a PDF or a file with a password will not.
+- **Fonts come from your computer.** If one is missing, the card names it, and the PDF has another font in its place.
 
 - **Each save is checked first.** If something is wrong, nothing is written, the page says why, and what you typed stays.
 - **Your comments in the file stay.** Only the values you changed are rewritten.

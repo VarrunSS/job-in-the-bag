@@ -354,6 +354,17 @@ const tests = {
     app.say({ type: "read", name: "cv.txt", data: new TextEncoder().encode("plain").buffer }); await app.settle();
     assert.deepEqual(app.sent.map(m => [m.text, m.pictures]), [["from word", 0], ["plain", 0]]); assert.equal(app.calls.length, 1);
   },
+  async "the look of a word file is read by the engine, for the preferences page alone"() {
+    const look = { own: "{}", file: "CV.docx" }, file = { type: "look", id: 3, name: "CV.docx", data: new TextEncoder().encode("PK").buffer };
+    const app = await preferences({ replies: { "profile look": [{ out: JSON.stringify(look) }, { code: 1, err: "error: there is no text in that Word file" }] } });
+    app.say(file); await app.settle();
+    assert.deepEqual(app.calls.at(-1), ["profile", "look", "--file", "-"]); assert.deepEqual(JSON.parse(app.input[0]), { docx: "UEs=", name: "CV.docx" });
+    assert.deepEqual(app.sent.at(-1), { jitb: 1, type: "look", id: 3, look });
+    app.say({ ...file, id: 4 }); await app.settle();
+    assert.equal(app.sent.at(-1).type, "failed"); assert.equal(app.sent.at(-1).id, 4); assert.match(app.sent.at(-1).error, /no text/);
+    app.say({ ...file, id: 5, data: "x" }); await app.settle(); assert.match(app.sent.at(-1).error, /could not be read/);
+    const other = await open(); other.calls.length = 0; other.say(file); await other.settle(); assert.deepEqual([other.calls, other.sent], [[], []]);
+  },
   async "a setup step is saved through standard input"() {
     const app = await setup(), big = "x".repeat(50000);
     app.say({ type: "save", what: "setup", data: { base: "", changes: { resume: { text: big } } } }); await app.settle();

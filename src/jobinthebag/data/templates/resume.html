@@ -7,22 +7,23 @@
 <style>
 /* Single column, system fonts, real text: friendly to applicant tracking systems. No external files.
    The variables come from resume/look.py. Space is padding, not margin, so that it adds up as it does in Word. */
-@page { size: $paper; margin: 13mm 15mm; }
+@page { size: $paper; margin: $margins; }
 :root { $look }
 * { box-sizing: border-box; }
 body { font-family: var(--font); font-size: var(--size-base); line-height: var(--line); color: var(--text); margin: 0 auto; max-width: 190mm; padding: 8mm 6mm; }
 h1, h2, h3, p, ul, li { margin: 0; padding: 0; }
-h1 { font-size: var(--size-name); line-height: 1.2; color: var(--accent); padding-bottom: var(--name); }
-h2 { font-size: var(--size-section); color: var(--accent); border-bottom: 0.75pt solid var(--accent); padding-bottom: 1pt; margin: var(--section-before) 0 var(--section-after) 0; break-after: avoid; page-break-after: avoid; }
-h3 { font-size: var(--size-base); padding: var(--entry-before) 0 var(--entry-after) 0; break-after: avoid; page-break-after: avoid; }
+h1 { font-family: var(--heading-font); font-size: var(--size-name); font-weight: var(--name-weight); text-transform: var(--name-caps); line-height: 1.2; color: var(--name-color); padding-bottom: var(--name); }
+header { text-align: var(--name-align); }
+h2 { font-family: var(--heading-font); font-size: var(--size-section); font-weight: var(--section-weight); text-transform: var(--section-caps); text-align: var(--section-align); color: var(--accent); border-top: var(--rule-above); border-bottom: var(--rule-below); padding: 1pt 0; margin: var(--section-before) 0 var(--section-after) 0; break-after: avoid; page-break-after: avoid; }
+h3 { font-size: var(--size-base); font-weight: var(--entry-weight); color: var(--entry-color); padding: var(--entry-before) 0 var(--entry-after) 0; break-after: avoid; page-break-after: avoid; }
 h2 + article h3 { padding-top: 0; }
 h3.row { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; column-gap: 8pt; }
 .when { font-size: var(--size-dates); font-weight: normal; color: var(--muted); margin-left: auto; }
 p { padding-bottom: var(--text-after); orphans: 2; widows: 2; }
-ul { padding: 0 0 calc(var(--last) - var(--bullet)) 14pt; }
+ul { list-style-type: var(--marker); padding: 0 0 calc(var(--last) - var(--bullet)) 14pt; }
 li { padding-bottom: var(--bullet); break-inside: avoid; page-break-inside: avoid; }
 li::marker { color: var(--text); }
-a { color: var(--accent); text-decoration: underline; }
+a { color: var(--link); text-decoration: underline; }
 .headline { font-size: var(--size-label); padding-bottom: var(--label); }
 .contact, .rtw { padding-bottom: var(--contact); }
 .meta, .role-summary, .desc, .techstack { color: var(--muted); }

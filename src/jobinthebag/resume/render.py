@@ -192,7 +192,7 @@ def render_html(resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT,
     title = title or f"Resume {b.get('name', '')}".strip()
     right = "".join(f"<strong>{_e(t)}</strong>" if bold else _e(t) for t, bold in right_to_work(b.get("rightToWork") or ""))
     return Template((TEMPLATES / "resume.html").read_text(encoding="utf-8")).safe_substitute(
-        title=_e(title), paper=_e(paper), look=look.css(), name=_e(b.get("name", "")),
+        title=_e(title), paper=_e(paper), margins=f"{look.sheet.top_mm:g}mm {look.sheet.side_mm:g}mm", look=look.css(), name=_e(b.get("name", "")),
         label=f'<p class="headline">{_e(b["label"])}</p>\n' if b.get("label") else "",
         contact=(f'<p class="contact">{" | ".join(contact)}</p>\n' if contact else "")
         + (f'<p class="rtw">{right}</p>\n' if b.get("rightToWork") else ""),
@@ -289,8 +289,20 @@ def render_typst(resume: dict[str, Any], paper: str = "A4", look: Look = DEFAULT
     for s in resume.get("sections", []):
         secs.append((SECTION + s["name"], [f"#heading(level: 2)[#{_ts(s['name'])}]", *(f"#{_ts(t)}" for t in s["lines"])]))
     body += [line for lines in _arranged(resume, secs) for line in lines]
+    o = look.sheet
+    # the built-in look has its own sizes here
+    sizes = (o.name_size, o.section_size) if look.own else (20, 12.5)
+    line = f'0.7pt + rgb("{o.section_color}")'
+
+    def words(caps: bool) -> str:
+        return "upper(it.body)" if caps else "it.body"
     return Template((TEMPLATES / "resume.typ").read_text(encoding="utf-8")).safe_substitute(
-        accent=look.accent, font=_ts(look.type.word), size=look.type.base, doc_title=_ts(title or f"Resume {b.get('name', '')}".strip()), doc_author=_ts(b.get("name", "")),
+        accent=o.section_color, name_color=o.name_color, text_color=o.text_color, font=_ts(o.font), heading_font=_ts(o.heading_font or o.font), size=f"{o.size:g}",
+        name_size=f"{sizes[0]:g}", section_size=f"{sizes[1]:g}", side=f"{o.side_mm:g}", top=f"{o.top_mm:g}", bullet=_ts(o.bullet),
+        name_align=o.name_align, section_align=o.section_align, name_weight="bold" if o.name_bold else "regular",
+        section_weight="bold" if o.section_bold else "regular", entry_weight="bold" if o.entry_bold else "regular", entry_color=o.entry_color,
+        name_words=words(o.name_caps), section_words=words(o.section_caps), rule={"below": f"(bottom: {line})", "above": f"(top: {line})"}.get(o.rule, "none"),
+        doc_title=_ts(title or f"Resume {b.get('name', '')}".strip()), doc_author=_ts(b.get("name", "")),
         paper="us-letter" if paper == "Letter" else "a4", body="\n\n".join(body))
 
 

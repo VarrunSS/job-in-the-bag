@@ -592,6 +592,14 @@ async function readFile(m) {
   return { text: new TextDecoder().decode(m.data), pictures: [] };
 }
 
+// The look of a Word file for Preferences. The engine reads it; the file itself is not kept.
+async function readLook(m) {
+  if (!(m.data instanceof ArrayBuffer) || m.data.byteLength > 10e6) throw new Error("That file could not be read.");
+  const r = await engine(["profile", "look", "--file", "-"], JSON.stringify({ docx: base64(new Uint8Array(m.data)), name: String(m.name || "").slice(0, 300) }));
+  if (r.code !== 0) throw new Error(reason(r));
+  return JSON.parse(r.out);
+}
+
 const ASK = {   // what to say for each way asking Claude can fail
   not_granted: "Claude was not allowed for this app.", sampling_disabled: "Claude is not available to apps on your account.",
   rate_limited: "Claude is busy, or you have reached your usage limit. Try again later.",
@@ -912,6 +920,11 @@ window.addEventListener("message", e => {
   if (m.type === "help") {
     if (view !== shown || !["bullets", "gaps"].includes(view) || !Number.isInteger(m.id) || !m.about || typeof m.about !== "object") return;
     reading(async signal => { const drafts = await helpWrite(m.about, signal); return drafts && { type: "drafts", id: m.id, drafts }; }, m.id);
+    return;
+  }
+  if (m.type === "look") {
+    if (view !== shown || view !== "preferences" || !Number.isInteger(m.id)) return;
+    reading(async () => ({ type: "look", id: m.id, look: await readLook(m) }), m.id);
     return;
   }
   if (m.type === "stop" && ["bullets", "gaps"].includes(view)) { stopAsking(); return; }

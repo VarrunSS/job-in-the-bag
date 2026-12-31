@@ -8,7 +8,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from jobinthebag import dashboard, db, prefspage, profileedit, scoreline
+from jobinthebag import dashboard, db, lookcard, prefspage, profileedit, scoreline
 from jobinthebag.config import db_path
 from jobinthebag.errors import JobInTheBagError
 from jobinthebag.resume import look
@@ -40,7 +40,7 @@ class PrefsPageTest(unittest.TestCase):
         state = profileedit.current(self.home)
         html = prefspage.render(state)
         block = re.search(r'<script type="application/json" id="state">(.*?)</script>', html, re.S).group(1)
-        self.assertEqual(json.loads(block), {"base": state["base"], "values": state["values"], "scores": []})
+        self.assertEqual(json.loads(block), {"base": state["base"], "values": state["values"], "scores": [], "look": state["look"]})
 
     def test_the_runs_section(self):
         html = self.page()
@@ -92,6 +92,23 @@ class PrefsPageTest(unittest.TestCase):
         r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("score_line.mjs"))], input=scoreline.SCRIPT,
                            capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_card_shares_no_id_with_the_jobs_page(self):
+        """The styles of the Jobs page are on every page, so a shared id can hide a part of the card."""
+        mine = set(re.findall(r' id="([\w-]+)"', lookcard.card(profileedit.current(self.home)["values"], {"word": True, "edits": False})))
+        self.assertEqual(mine & set(re.findall(r"#([a-z][\w-]*)[^{};]*\{", dashboard._CSS)), set())
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_look_script(self):
+        r = subprocess.run([shutil.which("node"), str(Path(__file__).with_name("look_card.mjs"))], input=lookcard.SCRIPT,
+                           capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_the_imported_layout_is_a_choice_only_when_there_is_one(self):
+        state = profileedit.current(self.home)
+        self.assertNotIn("My imported layout", prefspage.render(state))
+        state["look"]["word"] = True
+        self.assertIn("My imported layout", prefspage.render(state))
 
     def test_hostile_values_are_inert(self):
         bad = '</script><img src=x onerror=alert(1)>"><i>'

@@ -41,7 +41,7 @@ def _read(file: Path) -> dict[str, Any]:
 
 def _source(resume: dict[str, Any], template: rtemplate.Template | None, paper: str, look: Look) -> str:
     """What the file is made from. The same source gives the same file."""
-    made = rtemplate.sha256_file(template.path) if template else f"built-in {word.LAYOUT} {paper} {look}"
+    made = rtemplate.sha256_file(template.path) if template else f"built-in {word.LAYOUT} {paper} {look}{look.own or ''}"
     return hashlib.sha256((made + json.dumps(resume, sort_keys=True)).encode("utf-8")).hexdigest()
 
 
