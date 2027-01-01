@@ -53,7 +53,7 @@ def which_only(*names):
 class SelectionTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
+        self.dir = Path(self.tmp.name).resolve()
         self.docx = self.dir / "r.docx"
         shutil.copyfile(EXAMPLE_DOCX, self.docx)
         self.pdf = self.dir / "r.pdf"
@@ -175,7 +175,7 @@ class WordSafetyTests(unittest.TestCase):
     def test_paths_with_quotes_and_spaces_are_separate_arguments(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        d = Path(tmp.name) / "my docs 'x' & y"
+        d = Path(tmp.name).resolve() / "my docs 'x' & y"      # the temp folder is behind another name on macOS and some Windows
         d.mkdir()
         docx = d / "r.docx"
         shutil.copyfile(EXAMPLE_DOCX, docx)
@@ -194,10 +194,10 @@ class WordSafetyTests(unittest.TestCase):
     def test_a_timeout_kills_only_the_word_this_run_started_and_by_pid(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        docx = Path(tmp.name) / "r.docx"
+        docx = Path(tmp.name).resolve() / "r.docx"
         shutil.copyfile(EXAMPLE_DOCX, docx)
         run = FakeRun(word_timeout=True)
-        res = dc.convert(docx, Path(tmp.name) / "r.pdf", "word", runner=run, which=which_only("powershell"),
+        res = dc.convert(docx, Path(tmp.name).resolve() / "r.pdf", "word", runner=run, which=which_only("powershell"),
                          exists=lambda p: False, env={}, platform="win32", word_probe=lambda: True)
         self.assertEqual(res.converter, "none")
         self.assertIn("timed out", " ".join(res.tried))
@@ -209,7 +209,7 @@ class WordSafetyTests(unittest.TestCase):
     def test_a_timeout_with_no_word_started_kills_nothing(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        docx = Path(tmp.name) / "r.docx"
+        docx = Path(tmp.name).resolve() / "r.docx"
         shutil.copyfile(EXAMPLE_DOCX, docx)
 
         class Hang(FakeRun):
@@ -220,7 +220,7 @@ class WordSafetyTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, "", "")
 
         run = Hang()
-        dc.convert(docx, Path(tmp.name) / "r.pdf", "word", runner=run, which=which_only("powershell"),
+        dc.convert(docx, Path(tmp.name).resolve() / "r.pdf", "word", runner=run, which=which_only("powershell"),
                    exists=lambda p: False, env={}, platform="win32", word_probe=lambda: True)
         self.assertFalse(any(os.path.basename(c[0]).lower().startswith("taskkill") for c in run.calls))
 
@@ -276,9 +276,9 @@ class RealWordTests(unittest.TestCase):
         before = dc.word_pids()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        docx = Path(tmp.name) / "r.docx"
+        docx = Path(tmp.name).resolve() / "r.docx"
         shutil.copyfile(EXAMPLE_DOCX, docx)
-        res = dc.convert(docx, Path(tmp.name) / "r.pdf", "word")
+        res = dc.convert(docx, Path(tmp.name).resolve() / "r.pdf", "word")
         self.assertEqual(res.converter, "word", res.tried)
         self.assertGreaterEqual(render.count_pdf_pages(res.pdf), 1)
         self.assertTrue(res.pdf.read_bytes().startswith(b"%PDF"))
@@ -290,9 +290,9 @@ class RealLibreOfficeTests(unittest.TestCase):
     def test_libreoffice_converts_the_example(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        docx = Path(tmp.name) / "r.docx"
+        docx = Path(tmp.name).resolve() / "r.docx"
         shutil.copyfile(EXAMPLE_DOCX, docx)
-        res = dc.convert(docx, Path(tmp.name) / "r.pdf", "libreoffice")
+        res = dc.convert(docx, Path(tmp.name).resolve() / "r.pdf", "libreoffice")
         self.assertEqual(res.converter, "libreoffice", res.tried)
         self.assertGreaterEqual(render.count_pdf_pages(res.pdf), 1)
 
