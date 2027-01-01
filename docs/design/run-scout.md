@@ -41,7 +41,7 @@ A card at the top of the Jobs tab, above the headline, replaces the **Run scout*
 | Quiet | the same, and "Nothing has moved for 20 minutes. It may be stuck." | **Stop** |
 | Running elsewhere | the same steps, "Started in a Claude chat", when it last moved | none; **Take over** after 30 quiet minutes |
 | Stopped early | which step, and why when known | **Continue** |
-| Finished | what is ready, how long it took, anything it could not do | **See this run**, and **Continue in Claude** when jobs wait for a page read |
+| Finished | what is ready, how long it took, anything it could not do | **See this run**, and **Continue in Claude** when jobs wait for a page read. **Add descriptions** instead when page reading is off or a site blocked it |
 | Cannot start | what is missing and how to fix it | **Try again**, or a link to the setup step |
 
 **Not now** closes the list and leaves **Run scout** in place. **Finished** goes back to **Ready** when the user closes it or a new run starts.

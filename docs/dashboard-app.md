@@ -46,7 +46,7 @@ The card at the top of **Jobs** starts a full run in the background: read your a
 - **One run at a time.** While the app's run goes, a Claude chat or a schedule cannot join it. A run that a chat started shows here too. When it has not moved for 30 minutes you can **Take over**; close that chat first.
 - **Your edits wait.** Saving in Preferences, Resume or Gaps is refused while a scoring or resume step is open, and works again when you stop the run.
 - **Email** needs the Gmail connector in Claude, or the `imap` mode (see [scheduling](scheduling.md#reading-mail-without-a-model)). Without either, the run goes on with your job boards and says that your email was not read. The next run looks back over those days.
-- **Job pages that Claude has to read** wait for a Claude chat, because a background run has no browser. This is off unless you turn on **Read job pages in Claude's browser** under **More** in Preferences. When jobs wait for it, **Continue in Claude** opens a chat with the command typed in. Press Enter there: it reads those pages, scores the jobs and writes resumes, and nothing else.
+- **Job pages that Claude has to read** wait for a Claude chat, because a background run has no browser. This is off unless you turn on **Read job pages in Claude's browser** under **More** in Preferences. When jobs wait for it, **Continue in Claude** opens a chat with the command typed in. Press Enter there: it reads those pages, scores the jobs and writes resumes, and nothing else. LinkedIn sometimes answers with a sign-in page. Claude stops there, and for a week the card says so and offers **Add descriptions** instead.
 
 The job list follows by itself when a resume is ready and when the run ends. macOS and Linux run the same code and the same automatic tests, but nobody has tried a background run there by hand yet.
 
@@ -59,7 +59,8 @@ The **Jobs** tab opens with how many resumes are ready to send. Each job shows i
 - **Export** makes the PDF from that Word file, with your changes. They are not checked against your facts. If you change the file after the export, **Export** comes back.
 - When a job is tailored again, a Word file you had changed is kept in **Earlier versions** in the job's folder.
 - With no LibreOffice, and no Word on Windows, the PDF cannot include your changes. Save it as a PDF from the program you changed it in.
-- **Tailor it**, **See issues** and **Paste description** are there when a job needs them.
+- **Paste description** opens a box under a job that came without one. Open the posting in your browser, copy the description, paste it and choose **Save description**. The next scout run scores the job. Until then, **Change description** replaces the text.
+- **Tailor it** and **See issues** are there when a job needs them.
 - **The status label is a menu.** Use it to record a reply, an interview, an offer or a rejection.
 - **...** has **Open folder** and **Remove**. Double-clicking a row opens its folder too.
 - **Follow up** lists applications with no reply after 14 days. **Mark all as no reply** asks first.

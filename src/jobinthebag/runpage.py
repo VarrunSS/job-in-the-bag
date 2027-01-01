@@ -74,7 +74,7 @@ document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('button[data-scout]');if(!b)return;
   var act=b.getAttribute('data-scout');
   if(act==='later'||act==='open'){rootEl.setAttribute('data-scout',act==='open'?'1':'later');to(act==='open'?'allow':'open');}
-  if(act==='see'){var chip=document.querySelector('[data-filter-chip=run]'),q=document.getElementById('q');if(chip){q.value='';chip.click();chip.focus({preventScroll:true});chip.scrollIntoView({block:'start'});return;}}
+  if(act==='see'||act==='describe'){var chip=document.querySelector(act==='see'?'[data-filter-chip=run]':'[data-filter-chip=jd]'),q=document.getElementById('q');if(chip){q.value='';chip.click();chip.focus({preventScroll:true});chip.scrollIntoView({block:'start'});return;}}
   if(act==='start'){var since=picked();if(since!==null)tell(act,since);return;}
   tell(act);
 });
@@ -120,9 +120,9 @@ _NOTES = {
 _TOOLS = {"Bash": "run another command", "PowerShell": "run another command", "Write": "write outside its folders", "Edit": "write outside its folders",
           "Read": "read outside its folders", "WebFetch": "open a web page", "WebSearch": "search the web"}
 _LABELS = {"allow": "Allow and run", "later": "Not now", "open": "Run scout", "start": "Run scout", "stop": "Stop", "continue": "Continue",
-           "takeover": "Take over", "pages": "Continue in Claude", "close": "Close", "again": "Try again", "see": "See this run",
+           "takeover": "Take over", "pages": "Continue in Claude", "describe": "Add descriptions", "close": "Close", "again": "Try again", "see": "See this run",
            "setup": "Continue setup", "asusual": "Look back as usual", "guide": "How to install it", "copy": "Copy the command"}
-_MAIN = ("allow", "open", "start", "continue", "again", "see", "setup")
+_MAIN = ("allow", "open", "start", "continue", "again", "see", "setup", "describe")
 
 
 def card(info: dict[str, Any]) -> str:
@@ -196,7 +196,8 @@ def _ready(info: dict[str, Any]) -> str:
                     ("start", "asusual"))
     gap = f"{_day(b['missed'][0])} to {_day(b['missed'][1])}" if b["missed"] else ""
     lines = [_last(info), f'Looks for jobs since <span id="lookfrom">{_day(b["usual"])}</span>.' + (f" No run has read the days from {gap}." if gap else "")]
-    return _top("Find new jobs", lines, ("start",)) + _further(b, gap)
+    blocked = info["walled"] and info["undescribed"]      # a Claude chat tried to read their pages
+    return _top("Find new jobs", lines, ("start", "describe") if blocked else ("start",)) + _further(b, gap) + (_undescribed(info) if blocked else "")
 
 
 def _further(b: dict[str, Any], gap: str) -> str:
@@ -236,14 +237,24 @@ def _took(seconds: int) -> str:
     return "less than a minute" if seconds < 60 else _n(minutes, "minute") if minutes < 60 else f"{_n(minutes // 60, 'hour')} {_n(minutes % 60, 'minute')}"
 
 
+def _undescribed(info: dict[str, Any]) -> str:
+    n = info["undescribed"]
+    jobs = _n(n, "job has", "jobs have") + " no description"
+    why = f"{info['walled']}, so {jobs}." if info["walled"] else f"{jobs}, so {'it was' if n == 1 else 'they were'} not scored."
+    return _note(f"{why} " + ("Paste it here, and the next run scores it." if n == 1 else "Paste it for the ones you like, and the next run scores them."))
+
+
 def _finished(info: dict[str, Any]) -> str:
     unread = any(n["code"] in ("mail", "mailbox", "source") for n in info["notes"])
     found = [_n(info["ready"], "resume") + " written"] if info["ready"] else []
     found.append(_n(info["new"], "new job") if info["new"] else ("no" if found else "No") + " new jobs" + ("" if unread else f" since {_day(info['looked'])}" if info["looked"] else " since the last run"))
     if info["brought"]:
         found.append(_n(info["brought"], "older job") + " brought back")
-    wait = info["pages_waiting"]
+    wait = 0 if info["walled"] else info["pages_waiting"]
+    paste = bool(info["undescribed"]) and not wait
     notes = [_note(f"{_n(wait, 'job waits', 'jobs wait')} for {'its' if wait == 1 else 'their'} page to be read. That works only in a Claude chat.")] if wait else []
+    if paste:
+        notes.append(_undescribed(info))
     for n in info["notes"]:
         if n["code"] == "refused":
             what = " or ".join(dict.fromkeys(_TOOLS.get(name) or f"use {esc(name)}" for name in n["names"]))
@@ -254,7 +265,7 @@ def _finished(info: dict[str, Any]) -> str:
             notes.append(_note(f"Your email was not read: {esc(n['why'].rstrip('.'))}. The next run looks back over those days."))
         elif n["code"] in _NOTES:
             notes.append(_note(_NOTES[n["code"]]))
-    acts = (("see",) if info["jobs"] else ()) + (("pages",) if wait else ()) + ("close",)
+    acts = (("see",) if info["jobs"] else ()) + (("pages",) if wait else ("describe",) if paste else ()) + ("close",)
     return _top("The scout is finished", [f"{', '.join(found)}. It took {_took(info['took'])}."], acts) + _steps(info) + "".join(notes)
 
 

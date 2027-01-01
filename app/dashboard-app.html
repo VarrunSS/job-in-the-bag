@@ -750,6 +750,20 @@ const readResume = m => step(async () => {
   say(`Opened the resume${who}. If you change it, save it in Word before you export.`, "ok");
 });
 
+// The description that the user pasted for a job. The box under the job hears how it went, so a text that is refused stays there.
+async function describe(m) {
+  if (typeof m.key !== "string" || !KEY.test(m.key) || typeof m.text !== "string") { say("The app does not save that.", "bad"); return; }
+  const heard = error => tell({ type: "described", key: m.key, ...(error ? { error } : {}) });
+  if (busy) { heard("Wait for the current step to finish, then try again."); return; }
+  await step(async () => {
+    const r = await engine(["describe", m.key], m.text.slice(0, 70000));
+    if (r.code !== 0) { heard(reason(r)); return; }
+    heard();
+    const line = `Saved the description for ${typeof m.label === "string" && m.label ? m.label.slice(0, 120) : "this job"}. The next scout run scores it.`;
+    if (await load(line, line.slice(0, -1))) say(line, "ok");
+  });
+}
+
 // Open the posting and the folder with the resume, and remember it, so the job's next step is Mark applied.
 const applyTo = m => step(async () => {
   if (typeof m.key !== "string" || !KEY.test(m.key)) { say("The app does not open that.", "bad"); return; }
@@ -884,7 +898,7 @@ const SCOUT = {   // what the buttons of the card do
   takeover: () => ask("Close the Claude chat that started this run first. Otherwise both may work on it.", "Take over", "Cancel", () => startScout("--take-over")),
   close: () => { saved.seen = run.started; keep(); look(); },
   later: () => fold(true), open: () => fold(false),
-  see: () => leaving(() => { saved.hash = "f=run"; openTab("jobs"); }), setup: () => leaving(() => openTab("setup")),
+  see: () => leaving(() => { saved.hash = "f=run"; openTab("jobs"); }), describe: () => leaving(() => { saved.hash = "f=jd"; openTab("jobs"); }), setup: () => leaving(() => openTab("setup")),
   guide: () => { openUrl(GUIDE); }, copy: () => copyIt(COMMAND),
   pages: async () => {
     if (!(await runScout(["pages"], "Asking for the job pages..."))) return;
@@ -952,7 +966,8 @@ window.addEventListener("message", e => {
   if (m.type === "open") { openPath(m.path).then(why => { if (why) say(why, "bad"); }); return; }
   if (m.type === "url") { const why = openUrl(m.url); if (why) say(why, "bad"); return; }
   if (m.type === "scout") { if (view === shown && ["jobs", "setup"].includes(view) && typeof m.act === "string" && Object.hasOwn(SCOUT, m.act)) SCOUT[m.act](m); return; }
-  if (!["run", "apply", "word"].includes(m.type) || view !== "jobs") return;
+  if (!["run", "apply", "word", "describe"].includes(m.type) || view !== "jobs") return;
+  if (m.type === "describe") { describe(m); return; }
   if (busy) { say("Wait for the current step to finish."); return; }
   if (m.type === "word") { readResume(m); return; }
   if (m.type === "apply") { applyTo(m); return; }

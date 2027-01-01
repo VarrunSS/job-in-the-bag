@@ -879,6 +879,25 @@ const tests = {
     app.say({ type: "run", args: ["export", "li:1"], label: "Acme" }); await app.settle();
     assert.equal(app.$("msg").textContent, "Exported the resume for Acme. R.docx is open in Word. The PDF has the changes you made in Word.");
   },
+  async "a pasted description goes to the engine, and the box hears how it went"() {
+    const app = await open({ replies: { "describe li:1": [{ code: 1, err: "error: that is only a link" }, { out: "li:1: saved" }] } });
+    app.calls.length = app.sent.length = app.input.length = 0;
+    app.say({ type: "describe", key: "li:1", text: "https://example.com/", label: "Acme" }); await app.settle();
+    assert.deepEqual(app.sent.filter(m => m.type === "described"), [{ jitb: 1, type: "described", key: "li:1", error: "That is only a link" }]);
+    assert.deepEqual(app.calls, [["describe", "li:1"]]); assert.deepEqual(app.input, ["https://example.com/"]);
+    app.calls.length = app.sent.length = 0;
+    app.say({ type: "describe", key: "li:1", text: "About the role", label: "Acme" }); await app.settle();
+    assert.deepEqual(app.sent.map(m => m.type).filter(t => t !== "card"), ["described", "page"]);   // the box closes before the rows change
+    assert.match(app.$("msg").textContent, /Saved the description for Acme\. The next scout run scores it\./);
+    app.calls.length = app.sent.length = 0;
+    app.say({ type: "describe", key: "--force", text: "x" }); app.say({ type: "describe", key: "li:1", text: 5 }); await app.settle();
+    assert.deepEqual(app.calls, []);
+  },
+  async "a pasted description waits its turn, with a word in the box"() {
+    const app = await open({ hold: true }); app.sent.length = 0;
+    app.say({ type: "describe", key: "li:1", text: "About the role" });
+    assert.match(app.sent.find(m => m.type === "described").error, /Wait for the current step/);
+  },
   async "open resume says what is wrong"() {
     const app = await open({ replies: { "word li:1": [{ code: 1, err: "error: the resume cannot be built: x" }, { out: "{}" }, { out: JSON.stringify({ path: "../x.docx" }) }] } });
     for (const why of [/cannot be built/, /Update JobInTheBag/, /opens only resumes/]) {

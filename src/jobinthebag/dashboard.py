@@ -33,7 +33,7 @@ from jobinthebag.config import (
     out_dir,
 )
 from jobinthebag.errors import JobInTheBagError
-from jobinthebag.models import DROPPED, EXPORTED, NEEDS_JD, NEEDS_REVIEW, READY, USER_STATUSES
+from jobinthebag.models import DROPPED, EXPORTED, NEEDS_JD, NEEDS_REVIEW, PASTED, READY, USER_STATUSES
 
 # Plain-language status names shown on the page. Statuses the user never sees named (queued, fetched,
 # judge) read as "Waiting": the next run goes on with them.
@@ -144,6 +144,8 @@ def _commands(key: str, group: str, status: str, pdf: str, reason: str = "",
                 [{"label": "Tailor it", "command": f"jobinthebag tailor {key}"}])
     if group == "jd":
         return [{"label": "Paste description", "command": f"jobinthebag add --key {key} --jd-file FILE"}]
+    if status == "fetched" and reason == PASTED:
+        return [{"label": "Change description", "command": f"jobinthebag add --key {key} --jd-file FILE"}]
     if status == "shortlisted":
         return [{"label": "Tailor it", "command": f"jobinthebag tailor {key}"}]
     return []
@@ -212,7 +214,7 @@ def collect(conn: sqlite3.Connection, home: Path, profile: Profile, now: datetim
         elif when:
             note = f"Applied {_day(when)}, " + ("from email" if key in from_email else "marked by you")
         else:
-            note = f"Found {_day(r['found_at'])}"
+            note = f"Found {_day(r['found_at'])}" + (", description added, scored in the next run" if status == "fetched" and r["reason"] == PASTED else "")
         url = (r["url"] or "").strip()
         details, stale = _details(r, group, now)
         quiet = _age_days(when, now) if key in waiting else None
@@ -505,7 +507,9 @@ document.addEventListener('newpage',function(e){
     var n=fresh[r.getAttribute('data-key')];if(!n)return;
     r.className=n.className;r.next=n;
     ['data-folder','title'].forEach(function(a){if(n.hasAttribute(a))r.setAttribute(a,n.getAttribute(a));else r.removeAttribute(a);});
+    var typed=r.querySelector('.paste');if(typed)typed.remove();   /* a description that is not saved yet stays */
     if(r.innerHTML!==n.innerHTML)r.innerHTML=n.innerHTML;
+    if(typed&&n.querySelector('[data-paste]'))r.appendChild(typed);
   });
   document.querySelector('header>div').innerHTML=d.querySelector('header>div').innerHTML;
   between(document,function(n){n.remove();});
@@ -577,7 +581,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenus(n
 window.addEventListener('scroll',function(){closeMenus(null);},true);
 document.addEventListener('dblclick',function(e){   /* double-click a row to open its folder */
   var t=e.target,row=t.closest&&t.closest('li.job[data-folder]');
-  if(!row||t.closest('button,a,select,summary,.menu'))return;
+  if(!row||t.closest('button,a,select,summary,.menu,.paste'))return;
   var f=row.querySelector('.menu .folder');if(!f)return;
   if(window.getSelection)window.getSelection().removeAllRanges();
   f.click();
@@ -623,7 +627,7 @@ window.addEventListener('message',function(e){
 /* A page that comes by itself, after a run, waits until no menu is open. */
 var held='';
 function show(html){document.dispatchEvent(new CustomEvent('newpage',{detail:new DOMParser().parseFromString(String(html),'text/html')}));}
-function inUse(){var a=document.activeElement;return !!document.querySelector('details.more[open]')||!!(a&&a.classList&&a.classList.contains('markas'));}
+function inUse(){var a=document.activeElement;return !!document.querySelector('details.more[open]')||!!(a&&a.classList&&(a.classList.contains('markas')||a.closest('.paste')));}
 function free(){setTimeout(function(){if(held&&!inUse()){var h=held;held='';show(h);}},0);}
 document.addEventListener('toggle',free,true);document.addEventListener('focusout',free);
 var y=parseInt(root.getAttribute('data-scroll')||'0',10);if(y>0)window.scrollTo(0,y);   /* back where the user was */
@@ -632,8 +636,67 @@ var t;window.addEventListener('scroll',function(){clearTimeout(t);
 })();
 """
 
-# Engine commands the app may run from a button. Everything else (tailor, paste a JD, the gap interview)
-# needs Claude or a file, so it stays a copy button.
+# The box under a job for its description. The text stays in the page until the engine has saved it: a new page that
+# comes meanwhile leaves the box where it is.
+_PASTE_BOX = """<template id="pastebox"><form class="paste"><label><span>Job description</span>
+<textarea rows="8" maxlength="60000" placeholder="Open the posting, copy the whole description and paste it here"></textarea></label>
+<p class="why" role="alert"></p><div class="acts"><button type="button" data-box="url">Open posting</button>
+<button type="button" data-box="close">Cancel</button><button type="submit" class="primary">Save description</button></div></form></template>
+"""
+_PASTE_CSS = """.paste{grid-column:2/-1;margin-top:10px}
+.paste label span{display:block;font-weight:600;margin-bottom:6px}
+.paste textarea{display:block;width:100%;box-sizing:border-box;min-height:140px;resize:vertical;padding:10px 12px;font:inherit;color:inherit;
+background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.paste .why{margin:8px 0 0;color:var(--bad);font-weight:600}
+.paste .why:empty{display:none}
+.job .paste .acts{margin-top:10px;justify-content:flex-end}
+.paste [data-box=url]{margin-right:auto}
+.job:has(>.paste) [data-paste]{display:none}   /* one main button at a time */
+"""
+_PASTE_SCRIPT = """
+(function(){
+var unsaved=false;
+function send(m){m.jitb=1;try{parent.postMessage(m,'*');}catch(e){}}
+function all(s){return Array.prototype.slice.call(document.querySelectorAll(s));}
+function tellUnsaved(){
+  var now=all('.paste textarea').some(function(t){return t.value.trim()!=='';});
+  if(now!==unsaved){unsaved=now;send({type:'dirty',value:now});}
+}
+function find(key){return all('li.job').filter(function(r){return r.getAttribute('data-key')===key;})[0];}
+function wait(f,on){var b=f.querySelector('[type=submit]');b.disabled=on;b.textContent=on?'Saving...':'Save description';}
+function shut(f){var b=f.parentNode.querySelector('[data-paste]');f.remove();tellUnsaved();if(b)b.focus({preventScroll:true});}
+document.addEventListener('click',function(e){
+  var b=e.target.closest&&e.target.closest('[data-paste],[data-box]');if(!b)return;
+  var row=b.closest('li.job'),f=row.querySelector('.paste');
+  if(b.getAttribute('data-box')==='close'){shut(f);return;}
+  if(b.getAttribute('data-box')==='url'){send({type:'url',url:row.querySelector('.role').getAttribute('data-url')});return;}
+  if(f){if(f.querySelector('textarea').value.trim())f.querySelector('textarea').focus();else shut(f);return;}
+  row.appendChild(document.importNode(document.getElementById('pastebox').content,true));
+  f=row.querySelector('.paste');
+  f.querySelector('[data-box=url]').hidden=!row.querySelector('.role').hasAttribute('data-url');
+  f.querySelector('textarea').focus();
+});
+document.addEventListener('input',function(e){
+  var f=e.target.closest&&e.target.closest('.paste');if(f){f.querySelector('.why').textContent='';tellUnsaved();}
+});
+document.addEventListener('submit',function(e){
+  var f=e.target,row=f.closest('li.job');e.preventDefault();
+  var text=f.querySelector('textarea').value;
+  if(!text.trim()){f.querySelector('.why').textContent='Paste the job description first.';f.querySelector('textarea').focus();return;}
+  wait(f,true);f.querySelector('.why').textContent='';
+  send({type:'describe',key:row.getAttribute('data-key'),text:text,label:row.querySelector('.company').textContent});
+});
+window.addEventListener('message',function(e){
+  var m=e.data;if(e.source!==parent||!m||m.jitb!==1||m.type!=='described')return;
+  var row=find(String(m.key)),f=row&&row.querySelector('.paste');if(!f)return;
+  if(m.error){wait(f,false);f.querySelector('.why').textContent=String(m.error);}else shut(f);
+});
+document.addEventListener('newpage',tellUnsaved);
+})();
+"""
+
+# Engine commands the app may run from a button. Everything else (tailor, the gap interview)
+# needs Claude, so it stays a copy button.
 RUNNABLE = ("mark", "mark-stale", "remove", "unremove", "restore", "export", "check")
 
 
@@ -659,6 +722,7 @@ _ACT_ICONS = {
     "Mark applied": _svg('<path d="M3 8.5l3.2 3L13 4.5"/>'),
     "See issues": _svg('<path d="M1 8s2.5-4.5 7-4.5S15 8 15 8s-2.5 4.5-7 4.5S1 8 1 8z"/><circle cx="8" cy="8" r="2"/>'),
     "Paste description": _svg('<path d="M5 3h6v3H5zM4 5v8a2 2 0 002 2h4a2 2 0 002-2V5"/>'),
+    "Change description": _svg('<path d="M11 2l3 3-8.5 8.5H2.5v-3z"/>'),
     "Mark no reply": _svg('<circle cx="8" cy="8" r="6.5"/><path d="M8 4.5V8l2.5 1.5"/>'),
     "Remove": _svg('<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5a1 1 0 001 .9h4.6a1 1 0 001-.9L12 4"/>'),
     "Undo": _svg('<path d="M2.5 3v3.5H6M2.8 6.5A5.5 5.5 0 113 10"/>'),
@@ -741,7 +805,8 @@ def _link(j: dict[str, Any], what: str, label: str, app: bool, cls: str = "btn")
 
 def _command_button(c: dict[str, str], prefix: str, app: bool, cls: str) -> str:
     run = _run_args(c["command"]) if app else None
-    target = (f'data-run="{esc(json.dumps(run))}"' if run else
+    paste = re.fullmatch(r"jobinthebag add --key (\S+) --jd-file FILE", c["command"]) if app else None
+    target = (f'data-paste="{esc(paste.group(1))}"' if paste else f'data-run="{esc(json.dumps(run))}"' if run else
               f'data-cmd="{esc(_full_command(c["command"], prefix))}"')
     return (f'<button type="button" class="{cls}" {target}>'
             f'{_ACT_ICONS.get(c["label"], "")}{esc(c["label"])}</button>')
@@ -763,7 +828,7 @@ def _main_step(j: dict[str, Any], prefix: str, app: bool) -> str:
                 f'title="Opens the posting and the folder with your resume">{_ACT_ICONS["Open posting"]}Open to apply</button>')
     if not j["commands"] or j["group"] == "applied" and not j["removed"]:
         return ""
-    quiet = j["removed"] or j["group"] == "dropped"
+    quiet = j["removed"] or j["group"] == "dropped" or j["status"] == "fetched"
     return _command_button(j["commands"][0], prefix, app, "needs-js" if quiet else "needs-js primary")
 
 
@@ -855,8 +920,8 @@ def render(data: dict[str, Any], app: bool = False, setup: str = "", card: bool 
               f'Updated {_updated(data["updated"])}. Read-only page: changes happen in the terminal; run <code>{esc(data["command_prefix"])} dashboard</code>'
               " to refresh it.")
     scout = '<button type="button" class="noscout" data-cmd="/jobinthebag:scout">Run scout</button>' if app and not setup else ""
-    app_script = f"<script>{_APP_SCRIPT}{runpage.SCRIPT}</script>\n" if app else ""
-    css, slot = (runpage.CSS, f"{runpage.SLOT}\n" if card else "") if app else ("", "")
+    app_script = f"<script>{_APP_SCRIPT}{_PASTE_SCRIPT}{runpage.SCRIPT}</script>\n" if app else ""
+    css, slot = (runpage.CSS + _PASTE_CSS, f"{runpage.SLOT}\n" if card else "") if app else ("", "")
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -891,7 +956,7 @@ def render(data: dict[str, Any], app: bool = False, setup: str = "", card: bool 
 <p class="muted small">{footer}</p>
 </main>
 <script>{_SCRIPT}</script>
-{app_script}</body>
+{_PASTE_BOX if app else ""}{app_script}</body>
 </html>
 """
 

@@ -34,6 +34,7 @@ from jobinthebag.config import (
     work_dir,
 )
 from jobinthebag.errors import JobInTheBagError, ResumeError, WorkflowError
+from jobinthebag.jd.check import LOGIN_PAGE, looks_like_jd
 from jobinthebag.models import (
     CLOSED,
     DROPPED,
@@ -42,6 +43,7 @@ from jobinthebag.models import (
     JUDGE,
     NEEDS_JD,
     NEEDS_REVIEW,
+    PASTED,
     QUEUED,
     READY,
     REQUEST_FLAG,
@@ -1398,7 +1400,6 @@ def _page_url(job: sqlite3.Row) -> str:
 def _submit_fetch_pages(conn, home, profile, action, payload, result, now, **_) -> str:
     """Jobs the browser agent read. Each saved page must pass the JD check; one that does not stays
     `needs_jd` with the reason, and the rest go through. The JD text is never echoed."""
-    from jobinthebag.jd.check import looks_like_jd
     if not isinstance(result, dict):
         raise _problems(['expected {"saved": [keys], "closed": [keys], "failed": [{"key", "reason"}]}'])
     saved, closed, failed = result.get("saved", []), result.get("closed", []), result.get("failed", [])
@@ -1561,7 +1562,7 @@ def add_manual(home: Path, url: str = "", company: str = "", role: str = "", loc
             path = save_jd(home, dict(job), jd_text)
             db.update_job(conn, key, now=now, jd_path=path)
             if job["status"] in (NEEDS_JD, QUEUED):
-                db.set_status(conn, key, FETCHED, "JD pasted", None, now)
+                db.set_status(conn, key, FETCHED, PASTED, None, now)
             else:
                 db.add_event(conn, key, "jd_replaced", {}, now)
             conn.commit()
@@ -1584,6 +1585,39 @@ def add_manual(home: Path, url: str = "", company: str = "", role: str = "", loc
         return f"{key}: added, status {status}"
     finally:
         conn.close()
+
+
+MIN_PASTED, MAX_PASTED = 200, 60_000
+_WHOLE_PAGE = 1500         # a text this long is the whole page with its menu, where "Sign in" means nothing
+
+
+def describe(home: Path, key: str, text: str, now: datetime | None = None) -> str:
+    """Save the description that the user pasted for a waiting job, or a better one while it is not scored yet.
+    Says what is wrong with a text that is no description."""
+    text = (text or "").strip()
+    if not text:
+        raise WorkflowError("Paste the job description first")
+    if re.fullmatch(r"(https?://|www\.)\S+", text, re.I):
+        raise WorkflowError("that is only a link. Open it, then copy the text of the job description")
+    if len(text) < MIN_PASTED:
+        raise WorkflowError(f"that is only {len(text)} characters. Copy the whole job description")
+    if len(text) < _WHOLE_PAGE and looks_like_jd(text) == LOGIN_PAGE:
+        raise WorkflowError("that looks like a sign-in page, not the job. Open the job first, then copy its description")
+    if len(text) > MAX_PASTED:
+        raise WorkflowError("that is too long for one job description. Copy only the description")
+    conn = db.connect(db_path(Path(home)))
+    try:
+        job = db.get_job(conn, key)
+    finally:
+        conn.close()
+    if job is None:
+        raise WorkflowError(f"no job {key}")
+    if job["score"] is not None or job["status"] in (SHORTLISTED, SKIPPED):
+        raise WorkflowError("this job has already been scored, so its description was not changed")
+    if job["status"] not in (NEEDS_JD, FETCHED):
+        raise WorkflowError("this job no longer waits for a description")
+    add_manual(home, key=key, jd_text=text, now=now)
+    return f"{key}: description saved. The next run scores it"
 
 
 def last_report(home: Path) -> str | None:

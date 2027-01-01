@@ -636,7 +636,7 @@ class AppModeTests(DashboardCase):
         self.add("needs_jd", key="ap:j")
         html = self.page()
         self.assertRegex(html, r'data-cmd="[^"]* tailor ap:t"')
-        self.assertRegex(html, r'data-cmd="[^"]* add --key ap:j --jd-file FILE"')
+        self.assertIn('data-paste="ap:j"', html)
         self.assertNotIn('"tailor"', " ".join(re.findall(r'data-run="[^"]*"', html)))
 
     def test_app_title_link_and_applied_row(self):

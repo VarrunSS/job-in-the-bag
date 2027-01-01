@@ -76,6 +76,7 @@ Run `jobinthebag --help`, or `jobinthebag COMMAND --help`, for every option. Whe
 | `report` | Shows the last run report. |
 | `status [--status S] [--limit N]` | Lists jobs, optionally of one status. |
 | `add` | Adds a job by hand (`--url`, `--company`, `--role`, `--location`), or pastes a description for a `needs_jd` job (`--key`, with `--jd-file` or `--jd-text`). |
+| `describe KEY` | Saves the description of a waiting job from stdin, for the app's **Paste description**. Refuses a link, a sign-in page and a text that is too short, and a job that has been scored. |
 | `tailor KEY` | Queues a manual tailor for a job, outside the per-run cap. |
 | `check KEY [--plan F] [--track T]` | Runs the honesty, keyword and length checks on a job's plan. |
 | `render KEY [--plan F] [--track T]` | Writes the job's resume as a Word file and a PDF into its output folder. |

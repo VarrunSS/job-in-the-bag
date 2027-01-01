@@ -158,6 +158,12 @@ def cmd_add(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_describe(args: argparse.Namespace) -> int:
+    home = get_home()
+    print(workflow.describe(home, args.key, sys.stdin.read()))
+    return 0
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     conn = db.connect(db_path(get_home()))
     try:
@@ -754,6 +760,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--jd-file")
     g.add_argument("--jd-text", help="the JD text, or - to read it from stdin")
     s.set_defaults(func=cmd_add)
+    s = sub.add_parser("describe", help="save the description of a waiting job, read from stdin")
+    s.add_argument("key")
+    s.set_defaults(func=cmd_describe)
     s = sub.add_parser("status", help="list jobs")
     s.add_argument("--status")
     s.add_argument("--limit", type=int, default=100)

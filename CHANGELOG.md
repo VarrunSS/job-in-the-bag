@@ -11,6 +11,7 @@ The first public version.
 - **Sources:** LinkedIn and Totaljobs alert emails (through Claude's mail tool, read-only IMAP, or `.eml` files), public Greenhouse, Lever and Ashby boards, and jobs added by hand.
 - **More job sources:** searches on Reed with your own key, and company boards on Workable, SmartRecruiters and Recruitee. The **Job sources** card in Preferences turns each on or off, looks a company up from a link, tests a search, and says what the last run found. A board that fails no longer makes the next run read your mail again.
 - **Job descriptions:** a configurable chain. By default it tries only the company's public board. A signed-out browser pane and the public LinkedIn page are opt-in. Reading public LinkedIn pages is off unless you turn it on.
+- **Paste a description:** in the app, a job that came without a description has a box for it, and the next run scores the job. When LinkedIn asks Claude for a sign-in, the scout's card says so and leads to those jobs. The command behind it is `describe`.
 - **Tailoring:** resumes built from an approved bullet bank, with a headline and summary written for the job's main needs, and checked by an honesty tracer against a facts ledger.
 - **Review:** an independent critic, one round of fixes, and an optional recheck.
 - **Word file first:** tailoring saves each resume as a Word file, from your own DOCX or the built-in layout. You can read and change it, and **Open resume** in the app opens it.

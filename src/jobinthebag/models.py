@@ -6,6 +6,7 @@ from datetime import datetime
 
 # Pipeline statuses the engine sets.
 NEW = "new"
+PASTED = "JD pasted"       # the reason of a job whose description was pasted and that is not scored yet
 DROPPED = "dropped"
 JUDGE = "judge"
 QUEUED = "queued"

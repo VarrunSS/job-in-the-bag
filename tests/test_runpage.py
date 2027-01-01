@@ -19,7 +19,7 @@ BACK = {"usual": "2026-12-28", "asked": "", "missed": [], "week": "2026-12-22", 
 def info(state, **more):
     return {"state": state, "run": 4, "started": "2026-12-29T09:10:00Z", "moved": "2026-12-29T09:20:00Z", "took": 720, "why": "", "resets": "", "redo": "",
             "steps": STEPS if state in ("running", "quiet", "elsewhere", "paused", "finished") else [], "ready": 2, "shortlisted": 5, "new": 31, "jobs": 33,
-            "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None, "looked": "", "brought": 0, "back": BACK} | more
+            "pages_waiting": 0, "undescribed": 0, "walled": "", "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None, "looked": "", "brought": 0, "back": BACK} | more
 
 
 class CardTest(unittest.TestCase):
@@ -100,6 +100,25 @@ class CardTest(unittest.TestCase):
         self.says(self.card("finished", notes=[{"code": "source"}]), "could not be read")
         self.says(self.card("finished", notes=[{"code": "boards", "names": ["Reed", "Workable"]}]), "Not everything could be read from Reed and Workable.")
         self.says(self.card("finished", notes=[{"code": "mailbox"}]), "Your mailbox was not read")
+
+    def test_jobs_without_a_description(self):
+        html = self.card("finished", undescribed=23)
+        self.says(html, "23 jobs have no description, so they were not scored. Paste it for the ones you like, and the next run scores them.", ">Add descriptions<")
+        self.assertEqual(self.acts(html), ["see", "describe", "close"])
+        html = self.card("finished", undescribed=23, pages_waiting=23)
+        self.assertEqual(self.acts(html), ["see", "pages", "close"])
+        html = self.card("finished", undescribed=23, pages_waiting=23, walled="LinkedIn asked for a sign-in")
+        self.says(html, "LinkedIn asked for a sign-in, so 23 jobs have no description. Paste it")
+        self.assertEqual(self.acts(html), ["see", "describe", "close"])
+        self.says(self.card("finished", undescribed=1), "1 job has no description, so it was not scored. Paste it here, and the next run scores it.")
+
+    def test_after_a_chat_was_blocked_the_ready_card_says_so(self):
+        ready = {"last": {"when": "2026-12-29T09:10:00Z", "new": 0, "ready": 0}}
+        html = self.card("ready", undescribed=23, walled="LinkedIn asked for a sign-in", **ready)
+        self.says(html, "LinkedIn asked for a sign-in, so 23 jobs have no description.")
+        self.assertEqual(self.acts(html), ["start", "describe"])
+        self.assertEqual(self.acts(self.card("ready", undescribed=23, **ready)), ["start"])
+        self.assertEqual(self.acts(self.card("ready", walled="LinkedIn asked for a sign-in", **ready)), ["start"])
 
     def test_look_further_back(self):
         html = self.card("ready")

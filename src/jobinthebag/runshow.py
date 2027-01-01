@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -22,7 +23,7 @@ def show(home: Path, now: datetime, seen: str = "", check: bool = False) -> dict
     home, state = Path(home), runlock.read_state(home)
     info: dict[str, Any] = {
         "state": "ready", "run": None, "started": "", "moved": "", "took": 0, "why": "", "resets": "", "redo": "", "steps": [], "ready": 0,
-        "shortlisted": 0, "new": 0, "jobs": 0, "pages_waiting": 0, "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None, "back": _back(None, now), "looked": "", "brought": 0}
+        "shortlisted": 0, "new": 0, "jobs": 0, "pages_waiting": 0, "undescribed": 0, "walled": "", "notes": [], "can_take_over": False, "watcher_lost": False, "bill": "", "last": None, "back": _back(None, now), "looked": "", "brought": 0}
     held = runlock.held(home)
     conn = _open(home)
     try:
@@ -79,6 +80,8 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
          seen: str) -> sqlite3.Row | None:
     """Fill in what the database says about the run to show. Returns that run, if any."""
     info["back"] = _back(conn, now)
+    waiting = [j for j in db.jobs_by_status(conn, workflow.NEEDS_JD) if db.REMOVED_FLAG not in db.job_flags(j)]
+    info.update(undescribed=len(waiting), walled=_walled(conn, waiting, now))
     last = db.last_finished_run(conn)
     if last is not None:
         c = json.loads(last["counts"])
@@ -115,6 +118,20 @@ def _run(conn: sqlite3.Connection, info: dict[str, Any], state: dict[str, Any], 
     else:
         info.update(state="elsewhere", can_take_over=now - moved >= runner.TAKE_OVER)
     return run
+
+
+def _walled(conn: sqlite3.Connection, waiting: list[sqlite3.Row], now: datetime) -> str:
+    """What a job site did when Claude last tried to read job pages, or "" when it let it, or that was over a week ago."""
+    for r in conn.execute("SELECT counts FROM runs WHERE started_at >= ? ORDER BY id DESC", (db.iso(now - timedelta(days=7)),)):
+        counts = json.loads(r["counts"])
+        stopped = str(counts.get("_browser_stopped") or "")
+        if not stopped and not counts.get("jd_browser"):
+            continue      # this run read no pages
+        site = "LinkedIn" if all(j["key"].startswith("li:") for j in waiting) else "The job site"
+        if re.search(r"sign.?in|log.?in|join|auth.?wall", stopped, re.I):
+            return f"{site} asked for a sign-in"
+        return f"{site} blocked the page reader" if re.search(r"security|verif|human|captcha|429|too many", stopped, re.I) else ""
+    return ""
 
 
 def _back(conn: sqlite3.Connection | None, now: datetime) -> dict[str, Any]:

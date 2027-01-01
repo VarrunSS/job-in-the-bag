@@ -25,7 +25,7 @@ function open(card, chip = null) {
   page.document = {
     documentElement: root, activeElement: null, addEventListener: (k, f) => { on[k] = f; }, importNode: n => n,
     getElementById: id => (id === "scout" ? page.card : id === "scoutsaid" ? line : id === "q" ? page.search : null),
-    querySelector: s => (assert.equal(s, "[data-filter-chip=run]"), chip),
+    querySelector: s => { page.asked = s; return chip; },
   };
   let next = null;
   class DOMParser { parseFromString() { return { getElementById: () => next }; } }
@@ -55,7 +55,10 @@ const tests = {
     open(c, { click() { assert.equal(page.search.value, ""); picked++; }, focus() {}, scrollIntoView() {} }).click(c.buttons[0]);
     assert.equal(picked, 1); assert.equal(page.sent.length, 0);
     open(c).click(c.buttons[0]);
-    assert.equal(page.sent[0].act, "see");
+    assert.equal(page.sent[0].act, "see"); assert.equal(page.asked, "[data-filter-chip=run]");
+    const d = section(["describe"]);
+    open(d, { click() { picked++; }, focus() {}, scrollIntoView() {} }).click(d.buttons[0]);
+    assert.equal(picked, 2); assert.equal(page.asked, "[data-filter-chip=jd]"); assert.equal(page.sent.length, 0);
   },
   "run scout passes the chosen day on, and waits for a missing date"() {
     const c = section(["start"]), p = open(c), find = c.querySelector, date = { value: "", asked: 0, checkValidity: () => true, focus() {}, reportValidity() { this.asked++; } };

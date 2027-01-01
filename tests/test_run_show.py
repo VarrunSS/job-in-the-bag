@@ -56,6 +56,41 @@ class ShowTest(TailorCase):
         self.submit(a, {})
         self.write(run=a["run_id"], ended=db.iso(NOW + timedelta(minutes=12)))
 
+    def waiting(self, *keys):
+        conn = db.connect(db_path(self.home))
+        for key in keys:
+            db.insert_job(conn, dict(key=key, source="email_alerts", company="Acme", role="Engineer", url="https://www.linkedin.com/jobs/view/1/"), NOW)
+            db.set_status(conn, key, "needs_jd", "", None, NOW)
+        conn.commit()
+        conn.close()
+
+    def test_a_page_reader_that_was_blocked(self):
+        self.agree()
+        self.waiting("li:901", "li:902")
+        self.finished(_browser_stopped="after 0 page(s) (sign-in wall)")
+        info = self.show(20)
+        self.assertEqual((info["undescribed"], info["walled"]), (2, "LinkedIn asked for a sign-in"))
+        self.assertEqual(self.show(8 * 24 * 60)["walled"], "")       # it may work again after a week
+        self.counts(_browser_stopped="after 3 page(s) (security check)")
+        self.assertEqual(self.show(20)["walled"], "LinkedIn blocked the page reader")
+        self.counts(_browser_stopped="after 0 page(s) (browser pane is signed in to LinkedIn)")      # the user can put that right
+        self.assertEqual(self.show(20)["walled"], "")
+
+    def test_the_last_try_at_the_pages_counts(self):
+        self.waiting("li:901", "tj:902")
+        self.finished(_browser_stopped="after 0 page(s) (sign-in wall)")
+        self.assertEqual(self.show(20)["walled"], "The job site asked for a sign-in")
+        later = NOW + timedelta(minutes=30)
+        conn = db.connect(db_path(self.home))
+        db.start_run(conn, later, NOW)
+        conn.commit()
+        conn.close()
+        self.assertNotEqual(self.show(40)["walled"], "")      # that run read no pages
+        self.counts(jd_browser=2)
+        self.assertEqual(self.show(40)["walled"], "")
+        workflow.remove(self.home, "li:901", now=later)
+        self.assertEqual(self.show(40)["undescribed"], 1)
+
     def test_a_finished_run_says_how_many_jobs_it_can_show(self):
         self.finished()
         before = self.show()["jobs"]
